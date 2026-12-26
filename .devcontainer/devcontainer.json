@@ -32,10 +32,9 @@
         "python.analysis.autoImportCompletions": true,
         "python.analysis.autoSearchPaths": true,
         "python.analysis.extraPaths": [
-          "/workspace/backend",
-          "/app",
-          "/app/rag_solution",
-          "/app/vectordbs"
+          "./backend",
+          "./backend/rag_solution",
+          "./backend/vectordbs"
         ],
         "files.exclude": {
           "**/__pycache__": true,
@@ -55,11 +54,13 @@
           "source.fixAll.ruff": "explicit"
         },
         "terminal.integrated.defaultProfile.linux": "bash",
+        "makefile.buildBeforeLaunch": false,
         "makefile.launchConfigurations": [
           {
-            "cwd": "/workspace",
-            "binaryPath": "make",
-            "binaryArgs": ["dev-status"]
+            "name": "Local development status",
+            "cwd": "${workspaceFolder}",
+            "binaryPath": "/usr/bin/make",
+            "binaryArgs": ["local-dev-status"]
           }
         ]
       }
