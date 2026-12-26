@@ -7,8 +7,17 @@ on:
       - ".devcontainer/**"
       - "docker-compose.dev.yml"
       - "docker-compose.hotreload.yml"
-      # Removed 'backend/**' and 'tests/**' to prevent duplicate builds
-      # This workflow tests dev container setup, not feature changes
+      # docker-compose.dev.yml includes the infrastructure compose file.
+      - "docker-compose-infra.yml"
+      - ".github/workflows/dev-environment-ci.yml"
+      # Build Development Images uses the canonical backend image and root context.
+      - "backend/Dockerfile.backend"
+      - "backend/Dockerfile.backend.dockerignore"
+      - "pyproject.toml"
+      - "poetry.lock"
+      - ".dockerignore"
+      # Do not add broad backend/frontend/test globs: routine feature PRs use
+      # the existing lint, security and unit workflows rather than this build.
   workflow_dispatch:
 jobs:
   test-dev-environment:
