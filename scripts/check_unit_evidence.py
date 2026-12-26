@@ -2,7 +2,8 @@
 
 Baseline: main d0bff4b, Unit Tests run 52007181611 (2026-12-26):
 2316 passing tests, 21 existing skips, coverage 10702/20777 (51.51%).
-The coverage floor is enforced by pytest-cov in 04-pytest.yml.
+The coverage floor is enforced by pytest-cov in 04-pytest.yml (#689/#690).
+A new skip or xfail requires explicit review; neither counts as a passing test.
 """
 
 import sys
@@ -66,9 +67,15 @@ def verify_unit_evidence(path: Path) -> None:
             if key not in KNOWN_SKIPS:
                 unexpected.append(f"{key[0]}::{key[1]}")
     if unexpected:
-        raise ValueError(f"Unexpected skipped tests: {', '.join(unexpected)}")
+        raise ValueError(
+            f"Unexpected skipped tests (including xfails): {', '.join(unexpected)}. "
+            "Investigate; change the allowlist only with explicit reviewer approval."
+        )
     if passed < MINIMUM_PASSES:
-        raise ValueError(f"Expected at least {MINIMUM_PASSES} passing tests, got {passed}")
+        raise ValueError(
+            f"Expected at least {MINIMUM_PASSES} passing tests, got {passed}. "
+            "Investigate missing or skipped tests; any approved test removal must update the baseline explicitly."
+        )
     print(f"Verified full-unit evidence: {passed} passed, {len(cases) - passed} known skipped")
 
 

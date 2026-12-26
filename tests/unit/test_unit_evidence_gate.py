@@ -61,3 +61,28 @@ def test_workflow_gate_scope_and_precision() -> None:
     assert "-rs" in command["run"]
     assert "check_unit_evidence.py unit-junit.xml" in command["run"]
     assert not command.get("continue-on-error", False)
+
+
+@pytest.mark.parametrize("kind", ["failure", "error", "malformed"])
+def test_failed_or_malformed_report_rejected(tmp_path: Path, kind: str) -> None:
+    path = tmp_path / "unit-junit.xml"
+    if kind == "malformed":
+        path.write_text("<testsuite")
+    else:
+        suite = ElementTree.Element("testsuite")
+        for i in range(2316):
+            ElementTree.SubElement(suite, "testcase", name=f"test_{i}")
+        failing = ElementTree.SubElement(suite, "testcase", name="test_failure")
+        ElementTree.SubElement(failing, kind)
+        ElementTree.ElementTree(suite).write(path)
+    result = subprocess.run([sys.executable, str(CHECKER), str(path)], capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "Invalid full-unit test evidence" in result.stderr
+    if kind != "malformed":
+        assert "JUnit contains failed tests or errors" in result.stderr
+
+
+def test_missing_argument_rejected() -> None:
+    result = subprocess.run([sys.executable, str(CHECKER)], capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "Invalid full-unit test evidence" in result.stderr
