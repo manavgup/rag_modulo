@@ -23,7 +23,7 @@
         "ms-toolsai.vscode-jupyter-slideshow"
       ],
       "settings": {
-        "python.defaultInterpreterPath": "/usr/local/bin/python",
+        "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
         "python.linting.enabled": true,
         "python.linting.ruffEnabled": true,
         "python.formatting.provider": "none",
@@ -74,9 +74,6 @@
     },
     "ghcr.io/devcontainers/features/node:1": {
       "version": "lts"
-    },
-    "ghcr.io/devcontainers/features/python:1": {
-      "version": "3.12"
     },
     "ghcr.io/devcontainers/features/common-utils:2": {
       "installZsh": true,
