@@ -3,24 +3,67 @@ name: Development Environment CI
 on:
   pull_request:
     branches: [main, develop]
-    paths:
-      - ".devcontainer/**"
-      - "docker-compose.dev.yml"
-      - "docker-compose.hotreload.yml"
-      # docker-compose.dev.yml includes the infrastructure compose file.
-      - "docker-compose-infra.yml"
-      - ".github/workflows/dev-environment-ci.yml"
-      # Build Development Images uses the canonical backend image and root context.
-      - "backend/Dockerfile.backend"
-      - "backend/Dockerfile.backend.dockerignore"
-      - "pyproject.toml"
-      - "poetry.lock"
-      - ".dockerignore"
-      # Do not add broad backend/frontend/test globs: routine feature PRs use
-      # the existing lint, security and unit workflows rather than this build.
   workflow_dispatch:
+
 jobs:
+  classify-backend-build:
+    name: Classify backend build inputs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      required: ${{ steps.classify.outputs.required }}
+    steps:
+      - name: Checkout complete PR history for exact change detection
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Determine whether a backend build is required
+        id: classify
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$EVENT_NAME" != "pull_request" ||
+                ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ||
+                ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid or unavailable PR comparison SHAs" >&2
+            exit 1
+          fi
+
+          # Compare the actual PR changes from its merge base. NUL separation
+          # handles unusual filenames; no-renames includes both old/new paths.
+          # Keep git diff outside the loop so any comparison failure blocks CI.
+          changes=$(mktemp "$RUNNER_TEMP/backend-build-inputs.XXXXXX")
+          trap 'rm -f "$changes"' EXIT
+          git diff --no-ext-diff --name-only -z --no-renames "$BASE_SHA...$HEAD_SHA" -- > "$changes"
+
+          required=false
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              backend/*.md|backend/docs/*|backend/*/docs/*|.devcontainer/*.md)
+                continue ;;
+              backend/*|.devcontainer/*|pyproject.toml|poetry.lock|.dockerignore)
+                required=true ;;
+              docker-compose.dev.yml|docker-compose.hotreload.yml|docker-compose-infra.yml|scripts/init-s3-bucket.sh)
+                required=true ;;
+              Makefile|env.example|.env.example|.env.dev|.github/workflows/dev-environment-ci.yml)
+                required=true ;;
+            esac
+          done < "$changes"
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
   test-dev-environment:
+    needs: classify-backend-build
+    if: needs.classify-backend-build.outputs.required == 'true'
     runs-on: ubuntu-latest
     name: Test Development Environment Setup
 
@@ -239,3 +282,35 @@ jobs:
           echo "make dev-build"
           echo "make dev-up"
           echo "\`\`\`"
+
+  backend-build-verification:
+    # Require this stable check in branch protection, not the conditional job.
+    name: Backend build verification
+    needs: [classify-backend-build, test-dev-environment]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Enforce backend build result
+        shell: bash
+        env:
+          CLASSIFIER_RESULT: ${{ needs.classify-backend-build.result }}
+          BUILD_REQUIRED: ${{ needs.classify-backend-build.outputs.required }}
+          BUILD_RESULT: ${{ needs.test-dev-environment.result }}
+        run: |
+          case "$CLASSIFIER_RESULT:$BUILD_REQUIRED:$BUILD_RESULT" in
+            success:true:success)
+              message="Backend build required and passed."
+              status=0 ;;
+            success:false:skipped)
+              message="Backend build not required: no applicable backend build inputs changed."
+              status=0 ;;
+            *)
+              message="Backend build verification failed: classifier=$CLASSIFIER_RESULT, required=$BUILD_REQUIRED, build=$BUILD_RESULT."
+              status=1 ;;
+          esac
+          echo "$message"
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
