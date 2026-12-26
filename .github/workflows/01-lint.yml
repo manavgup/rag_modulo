@@ -163,6 +163,16 @@ jobs:
       - name: 📥 Checkout code
         uses: actions/checkout@v5
 
+      - name: 🧹 Free Up Disk Space
+        if: |
+          contains(matrix.id, 'ruff') || contains(matrix.id, 'mypy') ||
+          contains(matrix.id, 'pylint') || contains(matrix.id, 'pydocstyle')
+        run: |
+          echo "Initial: $(df -h / | awk 'NR==2 {print $4}') available"
+          # Preserve the hosted Python tool cache used by setup-python.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          echo "After cleanup: $(df -h / | awk 'NR==2 {print $4}') available"
+
       - name: 🐍 Set up Python 3.12
         if: |
           contains(matrix.id, 'ruff') || contains(matrix.id, 'mypy') ||
@@ -172,15 +182,6 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
-
-      - name: 🧹 Free Up Disk Space
-        if: |
-          contains(matrix.id, 'ruff') || contains(matrix.id, 'mypy') ||
-          contains(matrix.id, 'pylint') || contains(matrix.id, 'pydocstyle')
-        run: |
-          echo "Initial: $(df -h / | awk 'NR==2 {print $4}') available"
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
-          echo "After cleanup: $(df -h / | awk 'NR==2 {print $4}') available"
 
       - name: 🔍 Install jq for JSON linting
         if: matrix.id == 'jsonlint'
