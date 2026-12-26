@@ -100,14 +100,17 @@ def test_compose_uses_shared_init_and_new_volume(compose_file, suffix, bucket):
     init = compose["services"]["createbuckets" + suffix]
     volume = "rustfs" + suffix.replace("-", "_") + "_data"
     assert server["image"].startswith("ghcr.io/rustfs/rustfs:1.1.0@sha256:")
-    assert server["volumes"] == [f"{volume}:/data"]
     if not suffix:
+        assert server["volumes"] == [
+            {"type": "volume", "source": volume, "target": "/data", "volume": {"nocopy": True}}
+        ]
         assert compose["volumes"][volume]["driver_opts"] == {
             "type": "none",
             "device": "${PWD}/volumes/rustfs",
             "o": "bind",
         }
     else:
+        assert server["volumes"] == [f"{volume}:/data"]
         assert not compose["volumes"][volume]
     assert init["image"].startswith("amazon/aws-cli:2.44.8@sha256:")
     assert init["depends_on"]["minio" + suffix]["condition"] == "service_healthy"
@@ -127,7 +130,7 @@ def test_dev_volume_initializer_guards_existing_milvus_metadata(tmp_path):
     assert initializer["user"] == "0:0"
     assert initializer["network_mode"] == "none"
     assert initializer["volumes"] == [
-        "rustfs_data:/data",
+        {"type": "volume", "source": "rustfs_data", "target": "/data", "volume": {"nocopy": True}},
         "etcd_data:/existing-etcd:ro",
         "milvus_data:/existing-milvus:ro",
     ]
