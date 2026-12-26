@@ -43,6 +43,7 @@ def workspace(tmp_path):
         "from pathlib import Path\n"
         "args = sys.argv[1:]\n"
         "with Path('docker-calls.jsonl').open('a') as f: f.write(json.dumps(args) + '\\n')\n"
+        "if args == ['compose', 'version', '--short']: print(os.environ.get('TEST_COMPOSE_VERSION', '2.40.3')); sys.exit(int(os.environ.get('TEST_VERSION_EXIT', '0')))\n"
         "if args[:1] == ['ps']: print(os.environ.get('TEST_CONTAINERS', ''))\n"
         "if args[:2] == ['volume', 'ls']: print(os.environ.get('TEST_VOLUMES', ''))\n"
         "if args[:2] == ['volume', 'inspect']: print(os.environ.get('TEST_SPEC', 'local|null|rag-modulo-codespaces|postgres_data'))\n"
@@ -231,3 +232,32 @@ def test_real_compose_config_parser_when_available():
         assert local["volumes"][key]["driver_opts"]["o"] == "bind"
         assert not cloud["volumes"][key].get("driver_opts")
         assert cloud["volumes"][key]["name"] == f"{PROJECT}_{key}"
+
+
+@pytest.mark.parametrize("project", ["rag-modulo", "rag-modulo-dev", "rag-modulo-hotreload", "custom-from-env"])
+@pytest.mark.parametrize("service", ["postgres", "mlflow-server"])
+def test_legacy_compose_project_variant_without_fixed_services_is_rejected(workspace, project, service):
+    result = run(workspace, "bash", SELECTOR, "up", TEST_CONTAINERS=f"{project}-{service}-1 {project} {service}")
+    assert result.returncode != 0 and f"{project}-{service}-1" in result.stderr
+    assert not compose_calls(workspace, "up")
+
+
+@pytest.mark.parametrize("version", ["2.24.3", "v2.23.9", "1.29.2", "unknown"])
+def test_unsupported_compose_fails_closed_before_startup(workspace, version):
+    result = run(workspace, "bash", SELECTOR, "up", TEST_COMPOSE_VERSION=version)
+    assert result.returncode != 0 and "2.24.4" in result.stderr
+    assert not compose_calls(workspace, "up")
+
+
+@pytest.mark.parametrize("version", ["2.24.4", "v2.40.3", "2.40.3-desktop.1", "5.0.0"])
+def test_supported_compose_versions(workspace, version):
+    result = run(workspace, "bash", SELECTOR, "up", TEST_COMPOSE_VERSION=version)
+    assert result.returncode == 0, result.stderr
+    assert compose_calls(workspace, "up")
+
+
+@pytest.mark.parametrize("codespaces", ["true", "false"])
+def test_missing_compose_clear_diagnostic(workspace, codespaces):
+    result = run(workspace, "bash", SELECTOR, "up", CODESPACES=codespaces, TEST_VERSION_EXIT="1")
+    assert result.returncode != 0 and "Docker Compose V2 not found" in result.stderr
+    assert not compose_calls(workspace, "up")

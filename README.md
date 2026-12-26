@@ -246,6 +246,11 @@ make prod-start
 3. **Start coding** in browser-based VS Code
 4. **Run**: `make venv && make local-dev-infra`
 
+The supported Codespaces lane is containerless development (`local-dev-*` and
+`logs`), with Docker Compose 2.24.4 or newer. The fullstack Compose files and
+`dev-full-*` targets still use their existing local bind-backed infrastructure
+and are not supported by this Codespaces storage selector.
+
 Codespaces development infrastructure uses a separate Docker-managed volume project
 (`rag-modulo-codespaces`), avoiding workspace ownership changes that can corrupt
 PostgreSQL and RustFS access. Use `make local-dev-infra`, `make local-dev-status`,

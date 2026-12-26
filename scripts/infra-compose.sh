@@ -3,8 +3,25 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
+if ! compose_version=$(docker compose version --short 2>/dev/null); then
+    echo 'ERROR: Docker Compose V2 not found. Install docker-compose-plugin.' >&2
+    exit 1
+fi
+
 if [[ "${CODESPACES:-}" != true ]]; then
     exec docker compose -f docker-compose-infra.yml "$@"
+fi
+
+# Require a release tested to clear driver_opts with the Compose !reset tag.
+# Refuse an unknown/old parser rather than risking workspace bind reuse.
+minimum=2.24.4
+if [[ ! "$compose_version" =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+)([-+].*)?$ ]]; then
+    echo "ERROR: Codespaces requires Docker Compose >= $minimum (cannot determine installed version)." >&2
+    exit 1
+fi
+if (( 10#${BASH_REMATCH[1]} < 2 || (10#${BASH_REMATCH[1]} == 2 && (10#${BASH_REMATCH[2]} < 24 || (10#${BASH_REMATCH[2]} == 24 && 10#${BASH_REMATCH[3]} < 4))) )); then
+    echo "ERROR: Codespaces requires Docker Compose >= $minimum for managed infrastructure volumes." >&2
+    exit 1
 fi
 
 project=rag-modulo-codespaces
@@ -52,14 +69,14 @@ case "$1" in
                 minio|milvus-etcd|milvus-standalone|redis|mcp-context-forge)
                     block "container $name belongs to another or unknown Compose project" ;;
             esac
-            # Also catch legacy project-scoped services, including Postgres
-            # and MLflow, before they can collide on the published host ports.
-            if [[ "$owner" == "${COMPOSE_PROJECT_NAME:-${PWD##*/}}" ]]; then
-                case "$service" in
-                    postgres|rustfs-volume-init|minio|milvus-etcd|milvus-standalone|createbuckets|mlflow-server|redis|mcp-context-forge)
-                        block "legacy project container $name exists" ;;
-                esac
-            fi
+            # In the dedicated Codespaces daemon, reject another project's
+            # infrastructure services even when fixed-name services are absent.
+            # Compose project names can be changed via .env, so do not infer
+            # ownership from a workspace basename or shell variables.
+            case "$service" in
+                postgres|rustfs-volume-init|minio|milvus-etcd|milvus-standalone|createbuckets|mlflow-server|redis|mcp-context-forge)
+                    block "foreign infrastructure container $name exists" ;;
+            esac
         done <<< "$containers"
 
         # The distinct project avoids the old bind-backed names. If somebody

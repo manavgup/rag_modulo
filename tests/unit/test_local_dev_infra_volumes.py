@@ -55,6 +55,9 @@ class TestLocalDevInfraVolumes(unittest.TestCase):
                 from pathlib import Path
 
                 args = sys.argv[1:]
+                if args == ["compose", "version", "--short"]:
+                    print("2.40.3")
+                    sys.exit(0)
                 if args in (["compose", "version"], ["buildx", "version"]):
                     sys.exit(0)
                 if args[:1] == ["ps"]:
