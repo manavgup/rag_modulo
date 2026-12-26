@@ -10,6 +10,7 @@ fail() {
 [[ -n "${GH_TOKEN:-}" ]] || fail "CODESPACES_TEST_TOKEN is not configured; no runtime was tested"
 [[ "${CODESPACE_NAME:-}" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]*$ ]] || fail "invalid Codespace name"
 [[ "${GITHUB_SHA:-}" =~ ^[a-f0-9]{40}$ ]] || fail "invalid workflow commit SHA"
+command -v jq >/dev/null 2>&1 || fail "jq is required on the workflow runner; no runtime was tested"
 
 # Do not provision, start, stop or delete a Codespace. Confirm the selected one
 # already exists in the repository and is running. The API can fail independently

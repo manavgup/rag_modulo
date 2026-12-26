@@ -1,6 +1,7 @@
 """Exercise the optional Codespace smoke without provisioning or contacting GitHub."""
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -10,6 +11,13 @@ import yaml
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 SHA = "a" * 40
+
+
+@pytest.fixture(scope="module", autouse=True)
+def require_host_tools() -> None:
+    """Fail clearly on an incomplete development setup; do not silently skip tests."""
+    for command in ("bash", "jq"):
+        assert shutil.which(command), f"Codespace smoke regression tests require {command} on PATH"
 
 
 def make_stub(directory: Path, name: str, contents: str) -> None:
@@ -97,8 +105,13 @@ esac
         "dirty",
         "lock-failure",
         "health-failure",
+        "health-503",
+        "health-malformed",
         "unknown-database",
+        "unsafe-component-status",
+        "frontend-http-failure",
         "frontend-failure",
+        "frontend-title-failure",
         "cli-failure",
         "success",
     ],
@@ -129,13 +142,19 @@ if [[ "$1" == run && "$MODE" == cli-failure ]]; then exit 2; fi
 case "$*" in
   *8000*)
     if [[ "$MODE" == health-failure ]]; then exit 22; fi
+    if [[ "$MODE" == health-503 ]]; then echo '{"detail":"synthetic-secret-test-only"}'; echo 503; exit 0; fi
+    if [[ "$MODE" == health-malformed ]]; then echo 'not json synthetic-secret-test-only'; echo 200; exit 0; fi
+    if [[ "$MODE" == unsafe-component-status ]]; then echo '{"status":"healthy","components":{"datastore":{"status":"synthetic-secret-test-only"}}}'; echo 200; exit 0; fi
     if [[ "$MODE" == unknown-database ]]; then
       echo '{"status":"healthy","components":{"datastore":{"status":"unknown"}}}'; echo 200
     else
       echo '{"status":"healthy","components":{"vectordb":{"status":"healthy"},"datastore":{"status":"healthy"},"file_system":{"status":"healthy"},"watsonx":{"status":"skipped"}}}'; echo 200
     fi ;;
   *3000*)
-    if [[ "$MODE" == frontend-failure ]]; then echo 'wrong response'; else echo '<html><title>RAG Modulo Agentic Platform</title><div id="root"></div></html>'; fi ;;
+    if [[ "$MODE" == frontend-http-failure ]]; then exit 22; fi
+    if [[ "$MODE" == frontend-failure ]]; then echo 'wrong response';
+    elif [[ "$MODE" == frontend-title-failure ]]; then echo '<html><title>wrong title</title><div id="root"></div></html>';
+    else echo '<html><title>RAG Modulo Agentic Platform</title><div id="root"></div></html>'; fi ;;
   *) exit 99 ;;
 esac
 """,
@@ -161,6 +180,27 @@ esac
     assert (f"CODESPACE_RUNTIME_SMOKE_OK={SHA}" in result.stdout) == (mode == "success")
     if mode == "success":
         assert "Component watsonx: skipped" in result.stdout
+    else:
+        reason = {
+            "wrong-sha": "checkout differs from workflow SHA",
+            "dirty": "checkout is not clean",
+            "lock-failure": "Poetry lock check failed",
+            "health-failure": "Backend health request failed",
+            "health-503": "Backend health HTTP 503",
+            "health-malformed": "Backend health response lacks valid component JSON",
+            "unknown-database": "Backend required component health check failed",
+            "unsafe-component-status": "Backend required component health check failed",
+            "frontend-http-failure": "Frontend HTTP request failed",
+            "frontend-failure": "Frontend HTML missing application root",
+            "frontend-title-failure": "Frontend HTML missing application title",
+            "cli-failure": "CLI help failed",
+        }[mode]
+        assert reason in result.stderr
+        assert "synthetic-secret-test-only" not in result.stdout + result.stderr
+        if mode == "unknown-database":
+            assert "Component datastore: unknown" in result.stdout
+        if mode == "unsafe-component-status":
+            assert "Component datastore: unrecognized" in result.stdout
 
 
 def test_workflow_is_manual_and_reports_required_probe_outcome() -> None:
@@ -182,3 +222,25 @@ def test_summary_rejects_non_success(tmp_path: Path, status: str) -> None:
     env = dict(os.environ, SMOKE=status, GITHUB_STEP_SUMMARY=str(tmp_path / "summary"))
     result = subprocess.run(["bash", "-e", "-c", report], env=env, check=False)
     assert (result.returncode == 0) == (status == "success")
+
+
+@pytest.mark.parametrize("script", ["check_codespace_runtime.sh", "codespace-runtime-probes.sh"])
+def test_missing_jq_fails_with_explicit_prerequisite(tmp_path: Path, script: str) -> None:
+    # Run the actual script with only an absolute Bash interpreter available.
+    # A missing tool must be reported before trying any external connection.
+    bash = shutil.which("bash")
+    assert bash is not None
+    env = dict(
+        os.environ,
+        PATH=str(tmp_path),
+        GH_TOKEN="fixture-token",
+        CODESPACE_NAME="test-space",
+        GITHUB_SHA=SHA,
+        GITHUB_REPOSITORY="manavgup/rag_modulo",
+    )
+    result = subprocess.run(
+        [bash, str(ROOT / "scripts" / script), SHA], env=env, capture_output=True, text=True, check=False
+    )
+    assert result.returncode != 0
+    assert "jq is required" in result.stderr
+    assert "CODESPACE_RUNTIME_SMOKE_OK" not in result.stdout
