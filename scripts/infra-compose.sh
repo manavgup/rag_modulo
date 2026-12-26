@@ -62,9 +62,18 @@ case "$1" in
 
         # Several legacy services have fixed names, independent of project.
         # Refuse even stopped conflicting containers; never remove/reuse them.
-        containers=$(docker ps -a --format '{{.Names}} {{.Label "com.docker.compose.project"}} {{.Label "com.docker.compose.service"}}')
-        while read -r name owner service; do
-            [[ -z "$name" || "$owner" == "$project" ]] && continue
+        containers=$(docker ps -a --format '{{.Names}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}')
+        while IFS= read -r line; do
+            [[ -z "$line" ]] && continue
+            # A missing project label must not shift the service into its slot.
+            # Reject malformed rows rather than trusting ambiguous ownership.
+            if [[ ! "$line" =~ ^([^\|]+)\|([^\|]*)\|([^\|]*)$ ]]; then
+                block 'malformed Docker container listing'
+            fi
+            name=${BASH_REMATCH[1]}
+            owner=${BASH_REMATCH[2]}
+            service=${BASH_REMATCH[3]}
+            [[ "$owner" == "$project" ]] && continue
             case "$name" in
                 minio|milvus-etcd|milvus-standalone|redis|mcp-context-forge)
                     block "container $name belongs to another or unknown Compose project" ;;

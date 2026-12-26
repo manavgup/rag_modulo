@@ -161,9 +161,9 @@ local-dev-frontend:
 
 local-dev-all: venv
 	@echo "$(CYAN)🚀 Starting full local development stack...$(NC)"
+	@$(MAKE) local-dev-infra
 	@PROJECT_ROOT=$$(pwd); \
 	mkdir -p $$PROJECT_ROOT/.dev-pids $$PROJECT_ROOT/logs; \
-	$(MAKE) local-dev-infra; \
 	echo "$(CYAN)🐍 Starting backend in background...$(NC)"; \
 	$(POETRY) run uvicorn main:app --reload --host 0.0.0.0 --port 8000 --app-dir backend > $$PROJECT_ROOT/logs/backend.log 2>&1 & echo $$! > $$PROJECT_ROOT/.dev-pids/backend.pid; \
 	sleep 2; \

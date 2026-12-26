@@ -57,7 +57,7 @@ jobs:
                 continue ;;
               backend/*|.devcontainer/*|pyproject.toml|poetry.lock)
                 required=true ;;
-              docker-compose.dev.yml|docker-compose.hotreload.yml|docker-compose-infra.yml|scripts/init-s3-bucket.sh)
+              docker-compose.dev.yml|docker-compose.hotreload.yml|docker-compose-infra.yml|docker-compose-infra.codespaces.yml|scripts/init-s3-bucket.sh|scripts/infra-compose.sh|scripts/check-infra-compose.py)
                 required=true ;;
               Makefile|env.example|.env.example|.env.dev|.github/workflows/dev-environment-ci.yml)
                 required=true ;;
@@ -151,6 +151,10 @@ jobs:
             echo "❌ docker-compose.dev.yml validation failed" >&2
             exit 1
           fi
+          # Render both ordinary and Codespaces infrastructure models with and
+          # without optional services. Fail closed if the overlay cannot reset
+          # workspace bind driver options; do not dump interpolated secrets.
+          python3 scripts/check-infra-compose.py
 
       - name: Test Makefile Targets
         run: |

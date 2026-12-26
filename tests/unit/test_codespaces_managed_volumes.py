@@ -5,6 +5,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -44,9 +45,12 @@ def workspace(tmp_path):
         "args = sys.argv[1:]\n"
         "with Path('docker-calls.jsonl').open('a') as f: f.write(json.dumps(args) + '\\n')\n"
         "if args == ['compose', 'version', '--short']: print(os.environ.get('TEST_COMPOSE_VERSION', '2.40.3')); sys.exit(int(os.environ.get('TEST_VERSION_EXIT', '0')))\n"
-        "if args[:1] == ['ps']: print(os.environ.get('TEST_CONTAINERS', ''))\n"
-        "if args[:2] == ['volume', 'ls']: print(os.environ.get('TEST_VOLUMES', ''))\n"
-        "if args[:2] == ['volume', 'inspect']: print(os.environ.get('TEST_SPEC', 'local|null|rag-modulo-codespaces|postgres_data'))\n"
+        "if args[:1] == ['ps']:\n"
+        "    rows = os.environ.get('TEST_CONTAINERS', '')\n"
+        "    if '|' not in args[-1]: rows = rows.replace('|', ' ')\n"
+        "    print(os.environ.get('TEST_RAW_CONTAINERS', rows)); sys.exit(int(os.environ.get('TEST_PS_EXIT', '0')))\n"
+        "if args[:2] == ['volume', 'ls']: print(os.environ.get('TEST_VOLUMES', '')); sys.exit(int(os.environ.get('TEST_VOLUME_LS_EXIT', '0')))\n"
+        "if args[:2] == ['volume', 'inspect']: print(os.environ.get('TEST_SPEC', 'local|null|rag-modulo-codespaces|postgres_data')); sys.exit(int(os.environ.get('TEST_VOLUME_INSPECT_EXIT', '0')))\n"
         "if args[:1] == ['compose'] and 'up' in args: sys.exit(int(os.environ.get('TEST_UP_EXIT', '0')))\n"
     )
     docker.chmod(0o700)
@@ -121,7 +125,7 @@ def test_legacy_data_blocks_new_project_and_remains_untouched(workspace, directo
 
 @pytest.mark.parametrize("name", ["minio", "milvus-etcd", "milvus-standalone", "redis", "mcp-context-forge"])
 def test_existing_container_other_project_blocks_start(workspace, name):
-    result = run(workspace, "bash", SELECTOR, "up", "-d", TEST_CONTAINERS=f"{name} rag_modulo")
+    result = run(workspace, "bash", SELECTOR, "up", "-d", TEST_CONTAINERS=f"{name}|rag_modulo|")
     assert result.returncode != 0 and name in result.stderr
     assert not compose_calls(workspace, "up")
 
@@ -133,7 +137,7 @@ def test_same_project_managed_storage_is_reused_not_replaced(workspace):
         SELECTOR,
         "up",
         "-d",
-        TEST_CONTAINERS=f"minio {PROJECT}",
+        TEST_CONTAINERS=f"minio|{PROJECT}|minio",
         TEST_VOLUMES=f"{PROJECT}_postgres_data",
         TEST_SPEC=f"local|null|{PROJECT}|postgres_data",
     )
@@ -173,7 +177,7 @@ def test_actual_codespaces_hook_uses_managed_volumes_and_propagates_failure(work
 
 
 def test_make_codespaces_start_does_not_skip_foreign_etcd_or_fallback(workspace):
-    result = run(workspace, "make", "local-dev-infra", TEST_CONTAINERS="milvus-etcd rag_modulo")
+    result = run(workspace, "make", "local-dev-infra", TEST_CONTAINERS="milvus-etcd|rag_modulo|milvus-etcd")
     assert result.returncode != 0 and "milvus-etcd" in result.stderr
     assert not compose_calls(workspace, "up")
     result = run(workspace, "make", "local-dev-infra", TEST_UP_EXIT="37")
@@ -205,7 +209,7 @@ def test_unowned_or_nonlocal_managed_volume_is_rejected(workspace):
 
 def test_legacy_project_scoped_postgres_container_is_rejected(workspace):
     path, _ = workspace
-    result = run(workspace, "bash", SELECTOR, "up", TEST_CONTAINERS=f"{path.name}-postgres-1 {path.name} postgres")
+    result = run(workspace, "bash", SELECTOR, "up", TEST_CONTAINERS=f"{path.name}-postgres-1|{path.name}|postgres")
     assert result.returncode != 0 and "postgres-1" in result.stderr
     assert not compose_calls(workspace, "up")
 
@@ -219,25 +223,16 @@ def test_real_compose_config_parser_when_available():
     version = subprocess.run([*command, "version"], capture_output=True, text=True, check=False, timeout=10)
     if version.returncode != 0:
         pytest.skip("Docker Compose v2 executable not available")
-    args = [*command, "--env-file", ".env.example", "--profile", "*", "-f", BASE]
-    local = json.loads(subprocess.check_output([*args, "config", "--format", "json"], cwd=ROOT, timeout=20))
-    cloud = json.loads(
-        subprocess.check_output(
-            [*args, "-p", PROJECT, "-f", OVERRIDE, "config", "--format", "json"], cwd=ROOT, timeout=20
-        )
-    )
-    assert set(local["volumes"]) == set(cloud["volumes"]) == set(VOLUMES)
-    assert local["services"] == cloud["services"]
-    for key in VOLUMES:
-        assert local["volumes"][key]["driver_opts"]["o"] == "bind"
-        assert not cloud["volumes"][key].get("driver_opts")
-        assert cloud["volumes"][key]["name"] == f"{PROJECT}_{key}"
+    validator = [sys.executable, "scripts/check-infra-compose.py"]
+    if binary:
+        validator.extend(["--compose-binary", binary])
+    subprocess.run(validator, cwd=ROOT, check=True, timeout=120)
 
 
 @pytest.mark.parametrize("project", ["rag-modulo", "rag-modulo-dev", "rag-modulo-hotreload", "custom-from-env"])
 @pytest.mark.parametrize("service", ["postgres", "mlflow-server"])
 def test_legacy_compose_project_variant_without_fixed_services_is_rejected(workspace, project, service):
-    result = run(workspace, "bash", SELECTOR, "up", TEST_CONTAINERS=f"{project}-{service}-1 {project} {service}")
+    result = run(workspace, "bash", SELECTOR, "up", TEST_CONTAINERS=f"{project}-{service}-1|{project}|{service}")
     assert result.returncode != 0 and f"{project}-{service}-1" in result.stderr
     assert not compose_calls(workspace, "up")
 
@@ -260,4 +255,47 @@ def test_supported_compose_versions(workspace, version):
 def test_missing_compose_clear_diagnostic(workspace, codespaces):
     result = run(workspace, "bash", SELECTOR, "up", CODESPACES=codespaces, TEST_VERSION_EXIT="1")
     assert result.returncode != 0 and "Docker Compose V2 not found" in result.stderr
+    assert not compose_calls(workspace, "up")
+
+
+@pytest.mark.parametrize("service", ["postgres", "mlflow-server"])
+def test_missing_owner_does_not_hide_foreign_infrastructure_service(workspace, service):
+    result = run(workspace, "bash", SELECTOR, "up", TEST_CONTAINERS=f"unowned-{service}||{service}")
+    assert result.returncode != 0 and f"unowned-{service}" in result.stderr
+    assert not compose_calls(workspace, "up")
+
+
+def test_malformed_container_listing_blocks_start(workspace):
+    result = run(workspace, "bash", SELECTOR, "up", TEST_RAW_CONTAINERS="malformed|too|many|fields")
+    assert result.returncode != 0 and "malformed" in result.stderr.lower()
+    assert not compose_calls(workspace, "up")
+
+
+@pytest.mark.parametrize("flag", ["-p", "--project-name", "-f", "--file", "--profile"])
+def test_codespaces_selector_rejects_global_compose_flags(workspace, flag):
+    result = run(workspace, "bash", SELECTOR, flag, "foreign", "up")
+    assert result.returncode != 0 and not compose_calls(workspace, "up")
+
+
+@pytest.mark.parametrize("failure", ["TEST_PS_EXIT", "TEST_VOLUME_LS_EXIT", "TEST_VOLUME_INSPECT_EXIT"])
+def test_daemon_query_failure_does_not_launch_compose(workspace, failure):
+    result = run(workspace, "bash", SELECTOR, "up", TEST_VOLUMES=f"{PROJECT}_postgres_data", **{failure: "17"})
+    assert result.returncode != 0 and not compose_calls(workspace, "up")
+
+
+def test_local_dev_all_does_not_launch_processes_after_storage_guard_failure(workspace):
+    path, _ = workspace
+    (path / ".venv/bin").mkdir(parents=True)
+    (path / ".venv/bin/activate").touch()
+    (path / "frontend").mkdir()
+    (path / "volumes/postgres").mkdir(parents=True)
+    (path / "volumes/postgres/legacy").write_text("keep")
+    for name in ("poetry", "npm", "sleep"):
+        stub = path / "bin" / name
+        stub.write_text(f"#!/bin/sh\necho {name} >> '{path / 'processes-started'}'\n")
+        stub.chmod(0o700)
+    result = run(workspace, "make", "local-dev-all")
+    assert result.returncode != 0 and "legacy data" in result.stderr
+    assert not (path / "processes-started").exists()
+    assert not (path / ".dev-pids").exists()
     assert not compose_calls(workspace, "up")
