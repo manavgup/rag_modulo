@@ -39,6 +39,9 @@ jobs:
             exit 1
           fi
 
+      - name: Test postCreate dependency installation contract
+        run: bash .devcontainer/tests/test-post-create.sh
+
       - name: Setup Environment Files
         run: |
           echo "Setting up environment files..."
