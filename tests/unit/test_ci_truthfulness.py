@@ -1,0 +1,162 @@
+"""Exercise the legacy verification gate with deliberately failing inputs."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+pytestmark = pytest.mark.unit
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = ROOT / ".github/workflows/05-ci.yml"
+JUNIT_CHECK = ROOT / "scripts/check_ci_junit.py"
+
+
+def load_steps(job: str) -> list[dict]:
+    """Load the executable shell snippets, not a reimplementation."""
+    return yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]
+
+
+@pytest.mark.parametrize(
+    ("xml", "expected"),
+    [
+        (None, 1),
+        ("not xml", 1),
+        ("<testsuites/>", 1),
+        ("<testsuite><testcase><skipped/></testcase></testsuite>", 1),
+        ("<testsuite><testcase/><testcase><failure/></testcase></testsuite>", 1),
+        ("<testsuite><testcase/><testcase><error/></testcase></testsuite>", 1),
+        ("<testsuite><testcase/><testcase><skipped/></testcase></testsuite>", 0),
+    ],
+)
+def test_junit_evidence(tmp_path: Path, xml: str | None, expected: int) -> None:
+    path = tmp_path / "junit.xml"
+    if xml is not None:
+        path.write_text(xml)
+    result = subprocess.run(
+        [sys.executable, str(JUNIT_CHECK), str(path)], capture_output=True, check=False
+    )
+    assert result.returncode == expected
+
+
+@pytest.mark.parametrize("required", ["FORMAT", "LINT", "ATOMIC"])
+@pytest.mark.parametrize("outcome", ["failure", "skipped", "cancelled", ""])
+def test_step_summary_rejects_non_success(
+    tmp_path: Path, required: str, outcome: str
+) -> None:
+    summary = next(
+        step
+        for step in load_steps("lint-and-unit")
+        if step.get("name") == "Summarize actual step outcomes"
+    )
+    env = dict(
+        os.environ,
+        FORMAT="success",
+        LINT="success",
+        ATOMIC="success",
+        MYPY="failure",
+        BANDIT="failure",
+        SAFETY="failure",
+        COVERAGE="failure",
+        GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
+    )
+    env[required] = outcome
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", summary["run"]], env=env, check=False
+    )
+    assert result.returncode != 0
+    assert "Atomic coverage 60% target: failure" in (tmp_path / "summary").read_text()
+
+
+@pytest.mark.parametrize("required", ["ISOLATION", "ATOMIC_STATIC"])
+@pytest.mark.parametrize("outcome", ["failure", "skipped", "cancelled", ""])
+def test_job_summary_rejects_non_success(
+    tmp_path: Path, required: str, outcome: str
+) -> None:
+    report = load_steps("report")[0]["run"]
+    env = dict(
+        os.environ,
+        ISOLATION="success",
+        ATOMIC_STATIC="success",
+        GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
+    )
+    env[required] = outcome
+    assert (
+        subprocess.run(
+            ["bash", "-e", "-o", "pipefail", "-c", report], env=env, check=False
+        ).returncode
+        != 0
+    )
+
+
+def test_required_tests_and_checks_do_not_suppress_exit_status() -> None:
+    steps = {step.get("id"): step for step in load_steps("lint-and-unit")}
+    for name in ("format", "lint", "atomic"):
+        assert not steps[name].get("continue-on-error", False)
+    for name in ("mypy", "bandit", "safety", "coverage"):
+        assert steps[name]["continue-on-error"] is True
+    assert "--fail-under=60" in steps["coverage"]["run"]
+    assert "poetry lock" not in WORKFLOW.read_text()
+    assert "poetry check --lock" in WORKFLOW.read_text()
+
+
+def test_all_required_success_does_not_claim_diagnostics_passed(tmp_path: Path) -> None:
+    summary = next(
+        step
+        for step in load_steps("lint-and-unit")
+        if step.get("name") == "Summarize actual step outcomes"
+    )
+    env = dict(
+        os.environ,
+        FORMAT="success",
+        LINT="success",
+        ATOMIC="success",
+        MYPY="failure",
+        BANDIT="failure",
+        SAFETY="failure",
+        COVERAGE="failure",
+        GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
+    )
+    assert (
+        subprocess.run(
+            ["bash", "-e", "-o", "pipefail", "-c", summary["run"]], env=env, check=False
+        ).returncode
+        == 0
+    )
+    text = (tmp_path / "summary").read_text()
+    assert "Atomic coverage 60% target: failure" in text
+    assert "Informational diagnostics" in text
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "xml"),
+    [
+        (2, ""),
+        (0, "<testsuite/>"),
+        (0, "<testsuite><testcase><skipped/></testcase></testsuite>"),
+    ],
+)
+def test_required_atomic_command_rejects_failed_or_empty_execution(
+    tmp_path: Path, exit_code: int, xml: str
+) -> None:
+    # Execute the real workflow shell with a fixture that simulates pytest failing
+    # or exiting zero without any executed passing test.
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/check_ci_junit.py").write_text(JUNIT_CHECK.read_text())
+    stub = tmp_path / "poetry"
+    stub.write_text(
+        f"#!/bin/bash\nprintf '%s' '{xml}' > atomic-junit.xml\nexit {exit_code}\n"
+    )
+    stub.chmod(0o755)
+    env = dict(os.environ, PATH=f"{tmp_path}:{os.environ.get('PATH', '')}")
+    run = next(
+        step["run"]
+        for step in load_steps("lint-and-unit")
+        if step.get("id") == "atomic"
+    )
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", run], cwd=tmp_path, env=env, check=False
+    )
+    assert result.returncode != 0

@@ -1,31 +1,30 @@
-name: Main - Integration Tests & Build
+name: Main - Atomic Tests & Static Checks
 
-# This workflow runs full integration tests and builds containers
-# For fast PR checks, see pr-fast-check.yml
+# Legacy main atomic verification (PR runs only for changes to this gate). Full unit tests run in 04-pytest.yml;
+# this workflow does not perform integration tests or build containers.
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/05-ci.yml"
+      - "scripts/check_ci_junit.py"
+      - "tests/unit/test_ci_truthfulness.py"
   push:
     branches: [main] # Only on merge to main
   workflow_dispatch: # Manual trigger
 
 permissions:
   contents: read
-  packages: write
-  actions: read
 
 env:
-  # Use GHCR images by default
-  BACKEND_IMAGE: ghcr.io/manavgup/rag_modulo/backend:latest
-  FRONTEND_IMAGE: ghcr.io/manavgup/rag_modulo/frontend:latest
-  TEST_IMAGE: ghcr.io/manavgup/rag_modulo/backend:latest
-
   # CI Environment Variables
   TESTING: true
   SKIP_AUTH: true
   DEVELOPMENT_MODE: true
 
 jobs:
-  # Test isolation validation - atomic tests without any environment variables
+  # Existing isolation scan and atomic tests with minimal test environment
   test-isolation:
     runs-on: ubuntu-latest
     steps:
@@ -49,7 +48,11 @@ jobs:
           timeout_minutes: 10
           max_attempts: 3
           retry_wait_seconds: 30
-          command: poetry install --with dev,test
+          command: |
+            set -eu
+            poetry check --lock
+            poetry install --with dev,test
+            git diff --exit-code -- poetry.lock
 
       - name: Run test isolation checker
         run: |
@@ -58,14 +61,23 @@ jobs:
           export DEVELOPMENT_MODE=true
           python scripts/check_test_isolation.py
 
-      - name: Run atomic tests without environment variables
+      - name: Run atomic tests with minimal test environment
         run: |
           export TESTING=true
           export SKIP_AUTH=true
           export DEVELOPMENT_MODE=true
-          poetry run pytest tests/ -m atomic --tb=short -v
+          poetry run pytest tests/ -m atomic --tb=short -v --junitxml=isolation-junit.xml
+          python scripts/check_ci_junit.py isolation-junit.xml
 
-  # Fast feedback - lint and unit tests without infrastructure
+      - name: Upload isolation test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolation-test-evidence
+          path: isolation-junit.xml
+          if-no-files-found: warn
+
+  # Required static and atomic checks without infrastructure
   lint-and-unit:
     runs-on: ubuntu-latest
     needs: [test-isolation]
@@ -102,63 +114,124 @@ jobs:
             ${{ runner.os }}-poetry-
 
       - name: Install dependencies with retry
+        id: install
         uses: nick-fields/retry@v3
         with:
           timeout_minutes: 15
           max_attempts: 3
           retry_wait_seconds: 30
           command: |
+            set -eu
             pip install poetry
             poetry config virtualenvs.in-project true
-            # Regenerate lock file to ensure sync
-            poetry lock
+            # Verify the checked-in lock, never regenerate it in CI.
+            poetry check --lock
             # Install main, dev, and test groups for CI
             poetry install --with dev,test
+            git diff --exit-code -- poetry.lock
 
-      - name: Check formatting
-        run: make format-check
-        continue-on-error: true # Don't fail on format issues initially
+      - name: Check formatting (required)
+        id: format
+        run: poetry run ruff format --check backend --config pyproject.toml
 
-      - name: Run linting (Ruff + MyPy)
-        run: make lint
-        continue-on-error: true # Don't fail on lint issues initially
+      - name: Run Ruff lint (required)
+        id: lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: poetry run ruff check backend --config pyproject.toml
 
-      - name: Run security checks
-        run: make security-check
-        continue-on-error: true # Don't fail on security issues initially
+      - name: Run MyPy (informational)
+        id: mypy
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: poetry run mypy backend --config-file pyproject.toml --ignore-missing-imports
+        continue-on-error: true
 
-      - name: Run unit tests with coverage
+      - name: Run Bandit (informational)
+        id: bandit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: poetry run bandit -r backend/rag_solution/ -ll
+        continue-on-error: true
+
+      - name: Run Safety (informational)
+        id: safety
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: poetry run safety check --file poetry.lock
+        continue-on-error: true
+
+      - name: Run atomic tests (required)
+        id: atomic
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           poetry run pytest tests/ \
             -m "atomic" \
             --cov=rag_solution \
             --cov-report=term-missing \
-            --cov-fail-under=60 \
+            --cov-report=xml:atomic-coverage.xml \
+            --junitxml=atomic-junit.xml \
             --maxfail=5 \
             --tb=short
-        continue-on-error: true # Don't fail on coverage threshold initially
+          python scripts/check_ci_junit.py atomic-junit.xml
+          test -s atomic-coverage.xml
 
-  # NOTE: Build job removed - now handled by 03-build-secure.yml workflow
-  # This eliminates duplicate builds (was building in both ci.yml and 03-build-secure.yml)
-  # Security scanning workflow (03-build-secure.yml) now handles both building AND scanning
+      # The original 60% target was non-blocking and measured only the atomic subset.
+      # Preserve it as a diagnostic, not a full-unit coverage gate or a claimed pass.
+      - name: Evaluate existing atomic coverage target (informational, 60%)
+        id: coverage
+        if: ${{ !cancelled() && steps.atomic.outcome == 'success' }}
+        run: poetry run coverage report --fail-under=60
+        continue-on-error: true
 
-  # Simple reporting without complex XML parsing
+      - name: Upload atomic test and coverage evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atomic-test-evidence
+          path: |
+            atomic-junit.xml
+            atomic-coverage.xml
+          if-no-files-found: warn
+
+      - name: Summarize actual step outcomes
+        if: always()
+        env:
+          FORMAT: ${{ steps.format.outcome }}
+          LINT: ${{ steps.lint.outcome }}
+          ATOMIC: ${{ steps.atomic.outcome }}
+          MYPY: ${{ steps.mypy.outcome }}
+          BANDIT: ${{ steps.bandit.outcome }}
+          SAFETY: ${{ steps.safety.outcome }}
+          COVERAGE: ${{ steps.coverage.outcome }}
+        run: |
+          {
+            echo '## Required checks (actual outcomes)'
+            echo "- Ruff formatting: ${FORMAT:-not-run}"
+            echo "- Ruff lint: ${LINT:-not-run}"
+            echo "- Atomic tests: ${ATOMIC:-not-run}"
+            echo '## Informational diagnostics (not merge gates)'
+            echo "- MyPy: ${MYPY:-not-run}"
+            echo "- Bandit: ${BANDIT:-not-run}"
+            echo "- Safety: ${SAFETY:-not-run}"
+            echo "- Atomic coverage 60% target: ${COVERAGE:-not-run}"
+            echo 'A diagnostic failure means findings or an unavailable/erroring tool, not a pass.'
+            echo 'Atomic coverage is not full-unit coverage. Full unit tests run in 04-pytest.yml.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Missing, skipped or cancelled required checks cannot pass the job.
+          [[ "$FORMAT" == success && "$LINT" == success && "$ATOMIC" == success ]]
+
   report:
-    needs: [lint-and-unit]
+    needs: [test-isolation, lint-and-unit]
     runs-on: ubuntu-latest
     if: always()
     steps:
-      - name: Report results
+      - name: Report required results
+        env:
+          ISOLATION: ${{ needs.test-isolation.result }}
+          ATOMIC_STATIC: ${{ needs.lint-and-unit.result }}
         run: |
-          echo "## CI/CD Results"
-          echo "- Lint and Unit Tests: ${{ needs.lint-and-unit.result }}"
-          echo ""
-          echo "Note: Docker builds handled by 'Secure Docker Build & Scan' workflow"
-          echo "This eliminates duplicate builds and ensures all images are security scanned"
-
-          if [[ "${{ needs.lint-and-unit.result }}" == "failure" ]]; then
-            echo "❌ Lint/unit tests failed"
-            exit 1
-          else
-            echo "✅ Lint and unit tests passed"
-          fi
+          {
+            echo '## Required legacy atomic/static checks'
+            echo "- Isolation and atomic tests: ${ISOLATION:-not-run}"
+            echo "- Atomic tests and Ruff: ${ATOMIC_STATIC:-not-run}"
+            echo 'See individual job summaries for informational diagnostics and coverage.'
+            echo 'This workflow does not verify integration, application startup or builds.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          [[ "$ISOLATION" == success && "$ATOMIC_STATIC" == success ]]
