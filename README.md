@@ -102,8 +102,8 @@ RAG Modulo is a production-ready Retrieval-Augmented Generation platform that pr
 </tr>
 <tr>
 <td><strong>Poetry</strong></td>
-<td>Latest</td>
-<td><code>make venv</code> (auto-installs)<br/>or <code>curl -sSL https://install.python-poetry.org | python3 -</code></td>
+<td>2.5.3 (see <code>.tool-versions</code>)</td>
+<td><code>make venv</code> (auto-installs)<br/>or <code>curl -fsSL https://install.python-poetry.org | python3 - --version 2.5.3</code></td>
 <td>Python dependency management</td>
 </tr>
 <tr>
@@ -958,7 +958,7 @@ make clean-all               # Nuclear option: clean everything
 make venv
 
 # OR install manually
-curl -sSL https://install.python-poetry.org | python3 -
+curl -fsSL https://install.python-poetry.org | python3 - --version 2.5.3
 ```
 
 #### Wrong Python Version

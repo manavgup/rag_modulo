@@ -39,7 +39,7 @@ jobs:
       - name: Install Poetry
         uses: snok/install-poetry@v1
         with:
-          version: latest
+          version: "2.5.3"
           virtualenvs-create: true
           virtualenvs-in-project: true
 
@@ -108,7 +108,7 @@ jobs:
           max_attempts: 3
           retry_wait_seconds: 30
           command: |
-            pip install poetry
+            pip install "poetry==2.5.3"
             poetry config virtualenvs.in-project true
             # Regenerate lock file to ensure sync
             poetry lock
