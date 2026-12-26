@@ -46,6 +46,13 @@ objects require a separately planned, verified migration. Do not delete legacy
 data or simply point RustFS at the old volume. The initializer also refuses to
 attach existing Milvus metadata to an empty RustFS directory.
 
+Use the canonical docker-compose-infra.yml, docker-compose-ci.yml and
+docker-compose-e2e.yml entrypoints. The legacy docker-compose.test.yml and
+docker-compose.hotreload.yml and production deployment definitions are outside
+this development change and have not been validated; environment and test
+follow-up is tracked in #346 and #505. The E2E backend service has a pre-existing
+missing image/build definition, so the complete E2E stack is not yet verified.
+
 
 ---
 

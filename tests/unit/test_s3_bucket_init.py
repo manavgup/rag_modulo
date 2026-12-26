@@ -33,6 +33,13 @@ def aws_stub():
 
                 assert sys.argv[1:4] == ["--endpoint-url", os.environ["S3_ENDPOINT"], "s3api"]
                 operation = sys.argv[4]
+                if operation in ("create-bucket", "head-bucket"):
+                    assert sys.argv[5:] == ["--bucket", os.environ["S3_BUCKET"]]
+                if operation == "list-buckets":
+                    assert sys.argv[5:] == [
+                        "--query", "Buckets[?Name=='" + os.environ["S3_BUCKET"] + "'].Name | [0]",
+                        "--output", "text",
+                    ]
                 with Path(os.environ["S3_LOG"]).open("a") as log:
                     log.write(operation + "\\n")
                 if operation == "list-buckets":
@@ -179,3 +186,26 @@ def test_dev_volume_initializer_guards_existing_milvus_metadata(tmp_path):
     assert result.returncode == 23
     assert log.read_text().splitlines() == ["su"]
     assert (tmp_path / "data" / "object").read_text() == "keep"
+
+
+@pytest.mark.parametrize("invalid_bucket", ["bad'bucket", "bad bucket", "UPPER", "ab", "-bad", "bad..name", "a" * 64])
+def test_invalid_bucket_rejected_before_aws(aws_stub, invalid_bucket):
+    log = aws_stub / "requests"
+    result = subprocess.run(
+        ["/bin/sh", str(SCRIPT)],
+        env={
+            **os.environ,
+            "PATH": f"{aws_stub}{os.pathsep}{os.environ['PATH']}",
+            "S3_LOG": str(log),
+            "S3_ENDPOINT": "http://minio:9000",
+            "S3_BUCKET": invalid_bucket,
+            "S3_LIST_RESULT": "None",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode != 0
+    assert "Invalid S3 bucket name" in result.stderr
+    assert not log.exists()

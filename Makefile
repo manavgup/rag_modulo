@@ -131,7 +131,7 @@ create-infra-volumes:
 	@mkdir -p ./volumes/postgres ./volumes/etcd ./volumes/rustfs ./volumes/milvus ./volumes/redis ./volumes/mcp_tools
 
 local-dev-infra: create-infra-volumes
-	@echo "$(CYAN)🏗️  Starting infrastructure (Postgres, Milvus, MinIO, MLFlow)...$(NC)"
+	@echo "$(CYAN)🏗️  Starting infrastructure (Postgres, Milvus, S3, MLFlow)...$(NC)"
 	@if docker ps --format '{{.Names}}' | grep -q 'milvus-etcd'; then \
 		echo "$(YELLOW)⚠️  Infrastructure containers already running$(NC)"; \
 	else \
@@ -143,7 +143,7 @@ local-dev-infra: create-infra-volumes
 	@echo "$(CYAN)💡 Services:$(NC)"
 	@echo "  PostgreSQL: localhost:5432"
 	@echo "  Milvus:     localhost:19530"
-	@echo "  MinIO:      localhost:9001"
+	@echo "  S3 console: localhost:9001"
 	@echo "  MLFlow:     localhost:5001"
 
 local-dev-backend: venv
