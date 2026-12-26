@@ -29,8 +29,30 @@ poetry shell
 poetry install --with dev,test
 
 # Ensure infrastructure running
-make local-dev-infra  # Start Postgres, Milvus, MinIO, MLFlow
+make local-dev-infra  # Start Postgres, Milvus, RustFS (S3), MLFlow
 ```
+
+Development, integration, and E2E infrastructure use RustFS as the S3-compatible
+object store, retaining existing minio service hostnames and MINIO_ROOT_*
+configuration. Dev RustFS starts with a **new** bind-backed volumes/rustfs directory,
+not the old MinIO on-disk format; it persists alongside Milvus and etcd even if
+the project volume definitions are removed. Existing volumes/minio data is
+never mounted, moved, or removed.
+If this directory contains data, make local-dev-infra and Codespaces startup
+stop before Compose. Stop the old stack and back up the legacy MinIO, etcd and
+Milvus directories together before moving them aside manually, or use a separate
+clean checkout and distinct Compose project. Existing Milvus metadata and MinIO
+objects require a separately planned, verified migration. Do not delete legacy
+data or simply point RustFS at the old volume. The initializer also refuses to
+attach existing Milvus metadata to an empty RustFS directory.
+
+Use the canonical docker-compose-infra.yml, docker-compose-ci.yml and
+docker-compose-e2e.yml entrypoints. The legacy docker-compose.test.yml and
+docker-compose.hotreload.yml and production deployment definitions are outside
+this development change and have not been validated; environment and test
+follow-up is tracked in #346 and #505. The E2E backend service has a pre-existing
+missing image/build definition, so the complete E2E stack is not yet verified.
+
 
 ---
 

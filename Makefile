@@ -121,10 +121,17 @@ local-dev-setup:
 # Keep these directories aligned with docker-compose-infra.yml (including MCP).
 .PHONY: create-infra-volumes
 create-infra-volumes:
-	@mkdir -p ./volumes/postgres ./volumes/etcd ./volumes/minio ./volumes/milvus ./volumes/redis ./volumes/mcp_tools
+	@if [ -d ./volumes/minio ]; then \
+		legacy_data=$$(find ./volumes/minio -mindepth 1 -maxdepth 1 -print -quit) || exit 1; \
+		if [ -n "$$legacy_data" ]; then \
+			echo "Legacy MinIO data found. Stop the old stack and back up MinIO/etcd/Milvus together before moving those directories aside manually, or use a clean isolated checkout/project. No automatic migration." >&2; \
+			exit 1; \
+		fi; \
+	fi
+	@mkdir -p ./volumes/postgres ./volumes/etcd ./volumes/rustfs ./volumes/milvus ./volumes/redis ./volumes/mcp_tools
 
 local-dev-infra: create-infra-volumes
-	@echo "$(CYAN)🏗️  Starting infrastructure (Postgres, Milvus, MinIO, MLFlow)...$(NC)"
+	@echo "$(CYAN)🏗️  Starting infrastructure (Postgres, Milvus, S3, MLFlow)...$(NC)"
 	@if docker ps --format '{{.Names}}' | grep -q 'milvus-etcd'; then \
 		echo "$(YELLOW)⚠️  Infrastructure containers already running$(NC)"; \
 	else \
@@ -136,7 +143,7 @@ local-dev-infra: create-infra-volumes
 	@echo "$(CYAN)💡 Services:$(NC)"
 	@echo "  PostgreSQL: localhost:5432"
 	@echo "  Milvus:     localhost:19530"
-	@echo "  MinIO:      localhost:9001"
+	@echo "  S3 console: localhost:9001"
 	@echo "  MLFlow:     localhost:5001"
 
 local-dev-backend: venv
@@ -821,7 +828,7 @@ create-volumes:
 	# Note: chmod 777 is for LOCAL DEVELOPMENT ONLY to avoid permission issues
 	# For production deployments, use proper user/group mapping with Docker user namespaces
 	# or run containers with specific UIDs/GIDs that match your infrastructure
-	@find ./volumes -maxdepth 1 -type d -exec chmod 777 {} \; 2>/dev/null || true
+	@find ./volumes -maxdepth 1 -type d ! -path ./volumes/rustfs -exec chmod 777 {} \; 2>/dev/null || true
 	@echo "$(GREEN)✅ Volumes created$(NC)"
 
 prod-start: create-volumes
