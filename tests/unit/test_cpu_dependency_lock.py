@@ -2,19 +2,22 @@
 
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 from packaging.markers import Marker
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(scope="module")
-def locked_packages():
+def locked_packages() -> list[dict[str, Any]]:
     """Read the real committed Poetry lock, independently of local hardware."""
     lock_path = Path(__file__).resolve().parents[2] / "poetry.lock"
     return tomllib.loads(lock_path.read_text(encoding="utf-8"))["package"]
 
 
-def _active_packages(locked_packages, system, machine):
+def _active_packages(locked_packages: list[dict[str, Any]], system: str, machine: str) -> list[dict[str, Any]]:
     environment = {"platform_system": system, "platform_machine": machine, "python_version": "3.12"}
     return [
         package
@@ -24,13 +27,13 @@ def _active_packages(locked_packages, system, machine):
     ]
 
 
-def _only_package(packages, name):
+def _only_package(packages: list[dict[str, Any]], name: str) -> dict[str, Any]:
     matches = [package for package in packages if package["name"] == name]
     assert len(matches) == 1, f"Expected exactly one active {name} package, found {matches}"
     return matches[0]
 
 
-def test_linux_x86_64_lock_uses_cpu_wheels(locked_packages):
+def test_linux_x86_64_lock_uses_cpu_wheels(locked_packages: list[dict[str, Any]]) -> None:
     packages = _active_packages(locked_packages, "Linux", "x86_64")
 
     for name in ("torch", "torchvision"):
@@ -52,7 +55,9 @@ def test_linux_x86_64_lock_uses_cpu_wheels(locked_packages):
         ("Windows", "AMD64", "win_amd64"),
     ],
 )
-def test_other_supported_platforms_keep_upstream_wheels(locked_packages, system, machine, wheel_platform):
+def test_other_supported_platforms_keep_upstream_wheels(
+    locked_packages: list[dict[str, Any]], system: str, machine: str, wheel_platform: str
+) -> None:
     linux_cpu = _active_packages(locked_packages, "Linux", "x86_64")
     packages = _active_packages(locked_packages, system, machine)
 
