@@ -246,6 +246,21 @@ make prod-start
 3. **Start coding** in browser-based VS Code
 4. **Run**: `make venv && make local-dev-infra`
 
+Codespaces development infrastructure uses a separate Docker-managed volume project
+(`rag-modulo-codespaces`), avoiding workspace ownership changes that can corrupt
+PostgreSQL and RustFS access. Use `make local-dev-infra`, `make local-dev-status`,
+`make local-dev-stop` and `make logs`, or `bash scripts/infra-compose.sh ps`
+for direct diagnostics; do not run the bare `docker compose -f docker-compose-infra.yml`
+command in Codespaces because that selects the old bind-backed storage. To enable
+MCP, set `COMPOSE_PROFILES=mcp` before calling the selector. Ordinary local
+development continues using the existing bind directories.
+Older Codespaces with nonempty `volumes/` infrastructure data or old containers
+are intentionally blocked: stop the old stack and back up the correlated data
+before an explicit migration or use a clean Codespace. No automatic migration
+or deletion is performed. Managed volumes persist through an ordinary Compose
+stop/down on the same Docker daemon. Back up development data before a Codespace
+rebuild, reset, deletion, or any explicit volume removal.
+
 **When to use:**
 
 - ✅ No local setup required

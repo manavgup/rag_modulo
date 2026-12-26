@@ -1,0 +1,16 @@
+# Codespaces workspace ownership synchronization can change the UID of files
+# under /workspaces after initialization. Keep the local bind configuration
+# unchanged and remove its driver options only in this isolated Compose project.
+volumes:
+  postgres_data:
+    driver_opts: !reset null
+  etcd_data:
+    driver_opts: !reset null
+  rustfs_data:
+    driver_opts: !reset null
+  milvus_data:
+    driver_opts: !reset null
+  redis_data:
+    driver_opts: !reset null
+  mcp_tools:
+    driver_opts: !reset null
