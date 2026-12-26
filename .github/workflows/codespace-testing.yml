@@ -21,6 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     name: Optional Codespace runtime smoke
     timeout-minutes: 15
+    # Future opt-in only: configure this environment with approval and branch
+    # restrictions before adding an environment-scoped, dedicated test token.
+    # Never add a repository-level personal access token for this smoke.
+    environment: codespace-smoke
     steps:
       - uses: actions/checkout@v5
 

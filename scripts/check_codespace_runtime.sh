@@ -26,7 +26,9 @@ fi
 # Execute the real remote probes via non-interactive SSH. Pipefail preserves a
 # genuine remote error even when tee succeeds. The sentinel is emitted only
 # after completion of every probe so a no-op SSH process cannot pass.
-gh codespace ssh --codespace "$CODESPACE_NAME" -- -T "bash -s -- $GITHUB_SHA" \
-  < scripts/codespace-runtime-probes.sh | tee codespace-smoke.log
+if ! gh codespace ssh --codespace "$CODESPACE_NAME" -- -T "bash -s -- $GITHUB_SHA" \
+    < scripts/codespace-runtime-probes.sh 2>&1 | tee codespace-smoke.log; then
+  fail "remote probes failed (see log)"
+fi
 grep -Fx "CODESPACE_RUNTIME_SMOKE_OK=$GITHUB_SHA" codespace-smoke.log >/dev/null \
   || fail "missing remote success evidence"

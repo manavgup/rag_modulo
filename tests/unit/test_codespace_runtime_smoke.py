@@ -75,7 +75,18 @@ esac
         ["bash", "scripts/check_codespace_runtime.sh"], cwd=tmp_path, env=env, capture_output=True, check=False
     )
     assert (result.returncode == 0) == (expected == 0)
-    if expected == 0:
+    if expected:
+        expected_reason = {
+            "missing-token": "CODESPACES_TEST_TOKEN is not configured",
+            "list-error": "Codespaces API inaccessible",
+            "missing-space": "selected Codespace is not running or accessible",
+            "stopped-space": "selected Codespace is not running or accessible",
+            "ssh-error": "remote probes failed",
+            "ssh-noop": "missing remote success evidence",
+            "ssh-failure-after-marker": "remote probes failed",
+        }[mode]
+        assert expected_reason in result.stderr.decode()
+    else:
         assert f"CODESPACE_RUNTIME_SMOKE_OK={SHA}" in (tmp_path / "codespace-smoke.log").read_text()
 
 
@@ -119,12 +130,12 @@ case "$*" in
   *8000*)
     if [[ "$MODE" == health-failure ]]; then exit 22; fi
     if [[ "$MODE" == unknown-database ]]; then
-      echo '{"status":"healthy","components":{"datastore":{"status":"unknown"}}}'
+      echo '{"status":"healthy","components":{"datastore":{"status":"unknown"}}}'; echo 200
     else
-      echo '{"status":"healthy","components":{"vectordb":{"status":"healthy"},"datastore":{"status":"healthy"},"file_system":{"status":"healthy"},"watsonx":{"status":"skipped"}}}'
+      echo '{"status":"healthy","components":{"vectordb":{"status":"healthy"},"datastore":{"status":"healthy"},"file_system":{"status":"healthy"},"watsonx":{"status":"skipped"}}}'; echo 200
     fi ;;
   *3000*)
-    if [[ "$MODE" == frontend-failure ]]; then echo 'wrong response'; else echo '<html>frontend</html>'; fi ;;
+    if [[ "$MODE" == frontend-failure ]]; then echo 'wrong response'; else echo '<html><title>RAG Modulo Agentic Platform</title><div id="root"></div></html>'; fi ;;
   *) exit 99 ;;
 esac
 """,
