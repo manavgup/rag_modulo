@@ -85,13 +85,20 @@ reset_fixture() {
   printf 'python locked fixture\n' > "$ROOT/poetry.lock"
 }
 assert_failed() {
-  local expected="$1"
+  local expected="$1" expected_message="${2:-}"
   local status=0 output
   output="$(run_hook 2>&1)" || status=$?
   [[ "$status" == "$expected" ]]
   [[ "$output" != *"postCreate succeeded"* ]]
+  if [[ -n "$expected_message" && "$output" != *"$expected_message"* ]]; then
+    printf 'Expected failure message: %s\nActual output: %s\n' "$expected_message" "$output" >&2
+    return 1
+  fi
   if [[ "${FAIL_AT:-}" != npm && "${FAIL_AT:-}" != drift && "${FAIL_AT:-}" != poetry_drift ]]; then
-    ! grep -q '^npm ' "$LOG"
+    if grep -q '^npm ' "$LOG"; then
+      echo "npm ran after failure at ${FAIL_AT:-guard}" >&2
+      return 1
+    fi
   fi
 }
 
@@ -126,20 +133,21 @@ done
 
 reset_fixture
 export FAIL_AT=drift
-assert_failed 1
+assert_failed 1 "postCreate failed: dependency lockfile changed"
 reset_fixture
 export FAIL_AT=poetry_drift
-assert_failed 1
+assert_failed 1 "postCreate failed: dependency lockfile changed"
 unset FAIL_AT
 
 reset_fixture
 export STUB_VERSION=2.5.2
-assert_failed 1
+assert_failed 1 "postCreate failed: expected Poetry 2.5.3, got Poetry (version 2.5.2)"
 unset STUB_VERSION
 
 reset_fixture
+mkdir -p "$temp/other-venv"
 export STUB_VENV="$temp/other-venv"
-assert_failed 1
+assert_failed 1 "postCreate failed: expected virtualenv $ROOT/.venv, got $STUB_VENV"
 unset STUB_VENV
 
 echo "postCreate regression checks passed (success + 10 failure paths)"
