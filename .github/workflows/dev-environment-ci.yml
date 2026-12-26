@@ -3,21 +3,81 @@ name: Development Environment CI
 on:
   pull_request:
     branches: [main, develop]
-    paths:
-      - ".devcontainer/**"
-      - "docker-compose.dev.yml"
-      - "docker-compose.hotreload.yml"
-      # Removed 'backend/**' and 'tests/**' to prevent duplicate builds
-      # This workflow tests dev container setup, not feature changes
   workflow_dispatch:
+
 jobs:
+  classify-backend-build:
+    name: Classify backend build inputs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      required: ${{ steps.classify.outputs.required }}
+    steps:
+      - name: Checkout complete PR history for exact change detection
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Determine whether a backend build is required
+        id: classify
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$EVENT_NAME" != "pull_request" ||
+                ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ||
+                ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid or unavailable PR comparison SHAs" >&2
+            exit 1
+          fi
+
+          # Compare the actual PR changes from its merge base. NUL separation
+          # handles unusual filenames; no-renames includes both old/new paths.
+          # Keep git diff outside the loop so any comparison failure blocks CI.
+          changes=$(mktemp "$RUNNER_TEMP/backend-build-inputs.XXXXXX")
+          trap 'rm -f "$changes"' EXIT
+          git diff --no-ext-diff --name-only -z --no-renames "$BASE_SHA...$HEAD_SHA" -- > "$changes"
+
+          # Keep shared backend build-input and documentation exclusions in
+          # sync with publish.yml. This dev check also covers setup/Compose
+          # inputs; frontend has its own gate. The canonical Dockerfile uses
+          # backend/Dockerfile.backend.dockerignore, not a root .dockerignore.
+          required=false
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              backend/*.md|backend/docs/*|backend/*/docs/*|.devcontainer/*.md)
+                continue ;;
+              backend/*|.devcontainer/*|pyproject.toml|poetry.lock)
+                required=true ;;
+              docker-compose.dev.yml|docker-compose.hotreload.yml|docker-compose-infra.yml|scripts/init-s3-bucket.sh)
+                required=true ;;
+              Makefile|env.example|.env.example|.env.dev|.github/workflows/dev-environment-ci.yml)
+                required=true ;;
+            esac
+          done < "$changes"
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
   test-dev-environment:
+    needs: classify-backend-build
+    if: needs.classify-backend-build.outputs.required == 'true'
     runs-on: ubuntu-latest
     name: Test Development Environment Setup
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -83,19 +143,13 @@ jobs:
             exit 1
           fi
 
-          # Validate docker-compose.dev.yml (warnings are OK, errors are not)
-          if docker compose -f docker-compose.dev.yml config > /dev/null 2>&1; then
+          # Trust Compose's exit status, not the formatting of diagnostic
+          # messages. Quiet validation avoids printing resolved configuration.
+          if docker compose -f docker-compose.dev.yml config --quiet; then
             echo "✅ docker-compose.dev.yml is valid"
           else
-            echo "⚠️ docker-compose.dev.yml has warnings or errors:"
-            docker compose -f docker-compose.dev.yml config 2>&1 | grep -E "^(ERROR|error)" || true
-            # Don't fail on warnings, only on actual errors
-            if docker compose -f docker-compose.dev.yml config 2>&1 | grep -qE "^(ERROR|error)"; then
-              echo "❌ docker-compose.dev.yml has errors"
-              exit 1
-            else
-              echo "✅ docker-compose.dev.yml is valid (with warnings)"
-            fi
+            echo "❌ docker-compose.dev.yml validation failed" >&2
+            exit 1
           fi
 
       - name: Test Makefile Targets
@@ -159,38 +213,39 @@ jobs:
           fi
 
       - name: Test Container Startup
+        shell: bash
         run: |
           echo "Testing container startup..."
 
-          # Start only the backend service without infrastructure dependencies
-          # This tests that the development image can be built and run
-          docker compose -f docker-compose.dev.yml up -d --no-deps backend
-
-          # Wait for container to be healthy or running
+          # This is a bounded backend process check, not an application health test.
+          # The infrastructure dependencies are deliberately not started.
+          timeout 120s docker compose -f docker-compose.dev.yml up -d --no-deps backend
           sleep 10
 
-          # Check container status
-          if docker compose -f docker-compose.dev.yml ps backend 2>/dev/null | grep -q "running\|Up"; then
-            echo "✅ Backend container started successfully"
-          else
-            echo "⚠️ Backend container may not be running, checking logs..."
-            docker compose -f docker-compose.dev.yml logs backend || true
-            # Don't fail here as the container build is what's important
-            echo "✅ Container build test completed"
+          # Query the exact service in running state, without parsing a human
+          # status table. A query error or missing/different service must block.
+          if ! running_services=$(timeout 15s docker compose -f docker-compose.dev.yml ps --filter status=running --services backend); then
+            echo "❌ Backend container running-state query failed" >&2
+            exit 1
           fi
+          if [[ "$running_services" != "backend" ]]; then
+            echo "❌ Backend container is not running" >&2
+            timeout 15s docker compose -f docker-compose.dev.yml logs --tail 50 backend || true
+            exit 1
+          fi
+          echo "✅ Backend container is running without dependencies (not an application health test)"
 
       - name: Test Development Tools in Container
+        shell: bash
         run: |
-          echo "Testing development tools in container..."
+          echo "Checking required Python and informational optional runtime tools..."
 
-          # Test Python is available
-          docker compose -f docker-compose.dev.yml exec -T backend python --version
+          # Python execution inside the running container is required.
+          timeout 30s docker compose -f docker-compose.dev.yml exec -T backend python --version
 
-          # Test Poetry is available
-          docker compose -f docker-compose.dev.yml exec -T backend poetry --version || echo "Poetry not installed"
-
-          # Test make is available
-          docker compose -f docker-compose.dev.yml exec -T backend make --version || echo "Make not installed"
+          # The canonical runtime image does not require these development tools.
+          timeout 30s docker compose -f docker-compose.dev.yml exec -T backend poetry --version || echo "Poetry unavailable in runtime image (informational)"
+          timeout 30s docker compose -f docker-compose.dev.yml exec -T backend make --version || echo "Make unavailable in runtime image (informational)"
 
       - name: Cleanup
         if: always()
@@ -207,8 +262,10 @@ jobs:
           echo "- Dev Container configuration is valid"
           echo "- Docker Compose configuration works"
           echo "- Makefile targets are functional"
-          echo "- Development images build successfully"
-          echo "- Containers start properly"
+          echo "- Backend image builds successfully"
+          echo "- Backend container runs without dependencies and executes Python"
+          echo "- Poetry and Make runtime checks are informational only"
+          echo "- Full application health is not tested here"
           echo ""
           echo "### 📝 For Contributors"
           echo ""
@@ -230,3 +287,35 @@ jobs:
           echo "make dev-build"
           echo "make dev-up"
           echo "\`\`\`"
+
+  backend-build-verification:
+    # Require this stable check in branch protection, not the conditional job.
+    name: Backend build verification
+    needs: [classify-backend-build, test-dev-environment]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Enforce backend build result
+        shell: bash
+        env:
+          CLASSIFIER_RESULT: ${{ needs.classify-backend-build.result }}
+          BUILD_REQUIRED: ${{ needs.classify-backend-build.outputs.required }}
+          BUILD_RESULT: ${{ needs.test-dev-environment.result }}
+        run: |
+          case "$CLASSIFIER_RESULT:$BUILD_REQUIRED:$BUILD_RESULT" in
+            success:true:success)
+              message="Backend build required and passed."
+              status=0 ;;
+            success:false:skipped)
+              message="Backend build not required: no applicable backend build inputs changed."
+              status=0 ;;
+            *)
+              message="Backend build verification failed: classifier=$CLASSIFIER_RESULT, required=$BUILD_REQUIRED, build=$BUILD_RESULT."
+              status=1 ;;
+          esac
+          echo "$message"
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"

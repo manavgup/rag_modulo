@@ -4,7 +4,12 @@ on:
   push:
     branches: [main]
     paths:
-      # Only trigger builds when code/dependencies change
+      # Only trigger builds when code, build configuration or dependencies change
+      # The backend Dockerfile uses the project root as its build context.
+      # Its backend/Dockerfile.backend.dockerignore is covered by backend/**.
+      # Keep shared backend inputs aligned with dev-environment-ci.yml.
+      - "pyproject.toml"
+      - "poetry.lock"
       - "backend/**"
       - "frontend/**"
       - ".github/workflows/publish.yml"
