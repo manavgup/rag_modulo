@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+# Explicit Bash enables pipefail as well as errexit on GitHub Actions.
+defaults:
+  run:
+    shell: bash
+
 env:
   # CI Environment Variables
   TESTING: true

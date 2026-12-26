@@ -126,6 +126,9 @@ def test_required_atomic_command_rejects_failed_or_empty_execution(
     coverage_cmd = "printf '<coverage/>' > atomic-coverage.xml" if coverage else ":"
     stub.write_text(f"#!/bin/bash\nprintf '%s' '{xml}' > atomic-junit.xml\n{coverage_cmd}\nexit {exit_code}\n")
     stub.chmod(0o755)
+    # setup-python provides `python` in Actions; reproduce that using the same
+    # interpreter as pytest instead of assuming it exists on the developer PATH.
+    (tmp_path / "python").symlink_to(sys.executable)
     env = dict(os.environ, PATH=f"{tmp_path}:{os.environ.get('PATH', '')}")
     run = next(step["run"] for step in load_steps("lint-and-unit") if step.get("id") == "atomic")
     result = subprocess.run(
@@ -140,3 +143,21 @@ def test_job_report_passes_when_both_jobs_succeed(tmp_path: Path) -> None:
     report = load_steps("report")[0]["run"]
     env = dict(os.environ, ISOLATION="success", ATOMIC_STATIC="success", GITHUB_STEP_SUMMARY=str(tmp_path / "summary"))
     assert subprocess.run(["bash", "-e", "-o", "pipefail", "-c", report], env=env, check=False).returncode == 0
+
+
+@pytest.mark.parametrize(("command", "expected"), [("true | cat", 0), ("false | cat", 1)])
+def test_workflow_shell_preserves_pipeline_failure(tmp_path: Path, command: str, expected: int) -> None:
+    """Derive shell flags from the workflow, not hardcoded strict test flags."""
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    shell = workflow.get("defaults", {}).get("run", {}).get("shell")
+    # Actions uses bash --noprofile --norc -eo pipefail {0} for explicit
+    # shell: bash and bash -e {0} when shell is unspecified on Linux.
+    assert shell in (None, "bash")
+    for job in workflow["jobs"].values():
+        assert job.get("defaults", {}).get("run", {}).get("shell", shell) == shell
+        assert all(step.get("shell", shell) == shell for step in job["steps"] if "run" in step)
+    script = tmp_path / "workflow-step.sh"
+    script.write_text(command + "\n")
+    args = ["bash", "--noprofile", "--norc", "-eo", "pipefail"] if shell == "bash" else ["bash", "-e"]
+    result = subprocess.run([*args, str(script)], capture_output=True, check=False)
+    assert result.returncode == expected
