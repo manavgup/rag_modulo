@@ -2,7 +2,6 @@
 
 import os
 import subprocess
-from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
@@ -19,16 +18,28 @@ def _triggers(workflow: str) -> dict[str, Any]:
     return yaml.load((WORKFLOWS / workflow).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["on"]
 
 
-def _matches_paths(changed_paths: list[str], filters: list[str]) -> bool:
-    """Evaluate the literal and ** patterns used here, including ordered exclusions.
+def _publish_pattern_matches(path: str, pattern: str) -> bool:
+    """Match only the published workflow's current literals and glob forms.
 
-    This covers the patterns used by these two workflows, not the entire Actions
-    glob grammar. GitHub triggers a workflow if any changed path is included.
+    Refuse unfamiliar forms rather than silently modeling them with fnmatch,
+    whose treatment of path separators differs from GitHub Actions.
     """
+    if pattern in ("backend/**", "frontend/**"):
+        return path.startswith(pattern.removesuffix("**"))
+    if pattern == "**/*.md":
+        return path.endswith(".md")
+    if pattern == "**/docs/**":
+        return "docs" in path.split("/")[:-1]
+    assert not any(c in pattern for c in "*?[]+!"), f"Unsupported publish pattern: {pattern}"
+    return path == pattern
+
+
+def _matches_paths(changed_paths: list[str], filters: list[str]) -> bool:
+    """Evaluate inclusion and ordered exclusions for the known publish paths."""
     for path in changed_paths:
         included = False
         for pattern in filters:
-            if fnmatchcase(path, pattern.removeprefix("!")):
+            if _publish_pattern_matches(path, pattern.removeprefix("!")):
                 included = not pattern.startswith("!")
         if included:
             return True
@@ -41,8 +52,9 @@ def _matches_paths(changed_paths: list[str], filters: list[str]) -> bool:
         (["README.md", "docs/development/setup.md", "backend/README.md", "frontend/README.md"], False),
         (["pyproject.toml"], True),
         (["poetry.lock"], True),
-        ([".dockerignore"], True),
+        ([".dockerignore"], False),
         (["backend/rag_solution/services/pipeline_service.py"], True),
+        (["backend/docs/example.py", "frontend/src/docs/example.md"], False),
         (["backend/Dockerfile.backend"], True),
         (["backend/Dockerfile.backend.dockerignore"], True),
         (["frontend/src/App.tsx"], True),
@@ -68,8 +80,20 @@ def _dev_jobs() -> dict[str, Any]:
     return yaml.load((WORKFLOWS / DEV_WORKFLOW).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["jobs"]
 
 
+def _step(job: str, *, step_id: str | None = None, name: str | None = None) -> dict[str, Any]:
+    selector = {"id": step_id} if step_id is not None else {"name": name}
+    matches = [step for step in _dev_jobs()[job]["steps"] if all(step.get(k) == v for k, v in selector.items())]
+    assert len(matches) == 1, f"Expected one step matching {selector} in {job}"
+    return matches[0]
+
+
+def _git_env() -> dict[str, str]:
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    return {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
 def _git(repo: Path, *args: str) -> str:
-    return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+    return subprocess.check_output(["git", *args], cwd=repo, env=_git_env(), text=True).strip()
 
 
 def _commit(repo: Path) -> str:
@@ -82,7 +106,9 @@ def _commit(repo: Path) -> str:
 def git_repo(tmp_path: Path) -> tuple[Path, str]:
     repo = tmp_path / "repo"
     repo.mkdir()
-    _git(repo, "init", "-b", "main")
+    _git(repo, "init", "--template=", "-b", "main")
+    _git(repo, "config", "core.hooksPath", os.devnull)
+    _git(repo, "config", "commit.gpgsign", "false")
     _git(repo, "config", "user.email", "test@example.invalid")
     _git(repo, "config", "user.name", "Test fixture")
     (repo / "README.md").write_text("baseline")
@@ -92,12 +118,12 @@ def git_repo(tmp_path: Path) -> tuple[Path, str]:
 def _classify(
     repo: Path, output: Path, base: str, head: str, event: str = "pull_request"
 ) -> subprocess.CompletedProcess[str]:
-    commands = _dev_jobs()["classify-backend-build"]["steps"][-1]["run"]
+    commands = _step("classify-backend-build", step_id="classify")["run"]
     return subprocess.run(
         ["bash", "-eo", "pipefail", "-c", commands],
         cwd=repo,
         env={
-            **os.environ,
+            **_git_env(),
             "EVENT_NAME": event,
             "BASE_SHA": base,
             "HEAD_SHA": head,
@@ -117,7 +143,7 @@ def _classify(
         (["backend/docs/example.py"], False),
         (["pyproject.toml"], True),
         (["poetry.lock"], True),
-        ([".dockerignore"], True),
+        ([".dockerignore"], False),
         (["backend/Dockerfile.backend"], True),
         (["backend/Dockerfile.backend.dockerignore"], True),
         (["backend/rag_solution/services/pipeline_service.py"], True),
@@ -212,13 +238,14 @@ def test_stable_gate_has_no_event_paths_or_optional_heavy_job() -> None:
     heavy = jobs["test-dev-environment"]
     assert heavy["needs"] == "classify-backend-build"
     assert heavy["if"] == "needs.classify-backend-build.outputs.required == 'true'"
+    assert heavy["permissions"] == {"contents": "read"}
     assert heavy.get("continue-on-error") not in ("true", "True")
     assert all(step.get("continue-on-error") not in ("true", "True") for step in heavy["steps"])
     gate = jobs["backend-build-verification"]
     assert gate["name"] == "Backend build verification"
     assert set(gate["needs"]) == {"classify-backend-build", "test-dev-environment"}
     assert gate["if"] == "always()"
-    assert gate["steps"][0]["env"] == {
+    assert _step("backend-build-verification", name="Enforce backend build result")["env"] == {
         "CLASSIFIER_RESULT": "${{ needs.classify-backend-build.result }}",
         "BUILD_REQUIRED": "${{ needs.classify-backend-build.outputs.required }}",
         "BUILD_RESULT": "${{ needs.test-dev-environment.result }}",
@@ -244,7 +271,7 @@ def test_stable_gate_has_no_event_paths_or_optional_heavy_job() -> None:
     ],
 )
 def test_stable_gate_actual_script(classification: str, required: str, build: str, expected: bool) -> None:
-    commands = _dev_jobs()["backend-build-verification"]["steps"][0]["run"]
+    commands = _step("backend-build-verification", name="Enforce backend build result")["run"]
     result = subprocess.run(
         ["bash", "-eo", "pipefail", "-c", commands],
         env={**os.environ, "CLASSIFIER_RESULT": classification, "BUILD_REQUIRED": required, "BUILD_RESULT": build},
@@ -255,3 +282,112 @@ def test_stable_gate_actual_script(classification: str, required: str, build: st
     assert (result.returncode == 0) == expected, result.stderr
     if expected:
         assert "passed" in result.stdout or "not required" in result.stdout
+
+
+@pytest.fixture
+def docker_cli(tmp_path: Path) -> tuple[Path, dict[str, str], Path]:
+    """Stub the Docker CLI and waits; never start containers in the unit suite."""
+    (tmp_path / "docker-compose.dev.yml").touch()
+    (tmp_path / "docker-compose-infra.yml").touch()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "docker.log"
+    scripts = {
+        "docker": """#!/usr/bin/env bash
+set -eu
+printf '%s\n' "$*" >> "$DOCKER_LOG"
+[[ "$1 $2 $3" == 'compose -f docker-compose.dev.yml' ]] || exit 99
+shift 3
+case "$1" in
+  config) printf '%s\n' "${CONFIG_MESSAGE:-}" >&2; exit "${CONFIG_EXIT:-0}" ;;
+  up) exit "${UP_EXIT:-0}" ;;
+  ps) printf '%s\n' "${PS_OUTPUT-backend}"; exit "${PS_EXIT:-0}" ;;
+  logs) echo 'stub diagnostic log' ;;
+  exec)
+    case "$4" in
+      python) echo 'Python 3.12.16'; exit "${PYTHON_EXIT:-0}" ;;
+      poetry|make) exit "${OPTIONAL_EXIT:-1}" ;;
+      *) exit 99 ;;
+    esac ;;
+  *) exit 99 ;;
+esac
+""",
+        "sleep": "#!/usr/bin/env bash\nexit 0\n",
+        "timeout": '#!/usr/bin/env bash\nshift\nexec "$@"\n',
+    }
+    for name, script in scripts.items():
+        path = bin_dir / name
+        path.write_text(script)
+        path.chmod(0o755)
+    return tmp_path, {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "DOCKER_LOG": str(log)}, log
+
+
+def _run_heavy_step(
+    docker_cli: tuple[Path, dict[str, str], Path], name: str, **overrides: str
+) -> subprocess.CompletedProcess[str]:
+    cwd, env, _ = docker_cli
+    return subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", _step("test-dev-environment", name=name)["run"]],
+        cwd=cwd,
+        env={**env, **overrides},
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=10,
+    )
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "message", "expected"),
+    [
+        ("0", "WARN: deprecated config", True),
+        ("1", "invalid compose configuration", False),
+        ("17", "time=now level=error msg=invalid", False),
+    ],
+)
+def test_compose_config_uses_exit_status(
+    docker_cli: tuple[Path, dict[str, str], Path], exit_code: str, message: str, expected: bool
+) -> None:
+    result = _run_heavy_step(
+        docker_cli, "Test Docker Compose Configuration", CONFIG_EXIT=exit_code, CONFIG_MESSAGE=message
+    )
+    assert (result.returncode == 0) == expected, result.stdout + result.stderr
+    assert docker_cli[2].read_text().splitlines() == ["compose -f docker-compose.dev.yml config --quiet"]
+
+
+@pytest.mark.parametrize(
+    ("up_exit", "ps_exit", "services", "expected"),
+    [
+        ("0", "0", "backend", True),
+        ("0", "0", "", False),
+        ("0", "0", "backend-worker", False),
+        ("0", "0", "backend\nfrontend", False),
+        ("0", "1", "backend", False),
+        ("1", "0", "backend", False),
+    ],
+)
+def test_backend_startup_requires_exact_running_service(
+    docker_cli: tuple[Path, dict[str, str], Path], up_exit: str, ps_exit: str, services: str, expected: bool
+) -> None:
+    result = _run_heavy_step(docker_cli, "Test Container Startup", UP_EXIT=up_exit, PS_EXIT=ps_exit, PS_OUTPUT=services)
+    assert (result.returncode == 0) == expected, result.stdout + result.stderr
+    calls = docker_cli[2].read_text().splitlines()
+    assert calls[0] == "compose -f docker-compose.dev.yml up -d --no-deps backend"
+    if up_exit == "0":
+        assert calls[1] == "compose -f docker-compose.dev.yml ps --filter status=running --services backend"
+    if expected:
+        assert "Backend container is running" in result.stdout
+        assert "not an application health test" in result.stdout
+
+
+def test_python_required_but_poetry_and_make_are_informational(docker_cli: tuple[Path, dict[str, str], Path]) -> None:
+    result = _run_heavy_step(docker_cli, "Test Development Tools in Container", PYTHON_EXIT="0", OPTIONAL_EXIT="1")
+    assert result.returncode == 0, result.stderr
+    assert "Python 3.12.16" in result.stdout
+    assert "Poetry" in result.stdout and "Make" in result.stdout and "informational" in result.stdout
+    docker_cli[2].unlink()
+    result = _run_heavy_step(docker_cli, "Test Development Tools in Container", PYTHON_EXIT="3", OPTIONAL_EXIT="0")
+    assert result.returncode != 0
+    assert docker_cli[2].read_text().splitlines() == [
+        "compose -f docker-compose.dev.yml exec -T backend python --version"
+    ]
