@@ -117,7 +117,13 @@ local-dev-setup:
 	@echo "  3. make local-dev-frontend   # Start frontend (Terminal 2)"
 	@echo "  OR: make local-dev-all       # Start everything in background"
 
-local-dev-infra:
+# Local infrastructure uses named volumes with bind-mounted host paths.
+# Keep these directories aligned with docker-compose-infra.yml (including MCP).
+.PHONY: create-infra-volumes
+create-infra-volumes:
+	@mkdir -p ./volumes/postgres ./volumes/etcd ./volumes/minio ./volumes/milvus ./volumes/redis ./volumes/mcp_tools
+
+local-dev-infra: create-infra-volumes
 	@echo "$(CYAN)🏗️  Starting infrastructure (Postgres, Milvus, MinIO, MLFlow)...$(NC)"
 	@if docker ps --format '{{.Names}}' | grep -q 'milvus-etcd'; then \
 		echo "$(YELLOW)⚠️  Infrastructure containers already running$(NC)"; \
