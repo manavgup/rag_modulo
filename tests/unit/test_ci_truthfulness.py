@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -14,7 +15,7 @@ WORKFLOW = ROOT / ".github/workflows/05-ci.yml"
 JUNIT_CHECK = ROOT / "scripts/check_ci_junit.py"
 
 
-def load_steps(job: str) -> list[dict]:
+def load_steps(job: str) -> list[dict[str, Any]]:
     """Load the executable shell snippets, not a reimplementation."""
     return yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]
 
@@ -35,22 +36,14 @@ def test_junit_evidence(tmp_path: Path, xml: str | None, expected: int) -> None:
     path = tmp_path / "junit.xml"
     if xml is not None:
         path.write_text(xml)
-    result = subprocess.run(
-        [sys.executable, str(JUNIT_CHECK), str(path)], capture_output=True, check=False
-    )
+    result = subprocess.run([sys.executable, str(JUNIT_CHECK), str(path)], capture_output=True, check=False)
     assert result.returncode == expected
 
 
 @pytest.mark.parametrize("required", ["FORMAT", "LINT", "ATOMIC"])
 @pytest.mark.parametrize("outcome", ["failure", "skipped", "cancelled", ""])
-def test_step_summary_rejects_non_success(
-    tmp_path: Path, required: str, outcome: str
-) -> None:
-    summary = next(
-        step
-        for step in load_steps("lint-and-unit")
-        if step.get("name") == "Summarize actual step outcomes"
-    )
+def test_step_summary_rejects_non_success(tmp_path: Path, required: str, outcome: str) -> None:
+    summary = next(step for step in load_steps("lint-and-unit") if step.get("name") == "Summarize actual step outcomes")
     env = dict(
         os.environ,
         FORMAT="success",
@@ -63,18 +56,14 @@ def test_step_summary_rejects_non_success(
         GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
     )
     env[required] = outcome
-    result = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", summary["run"]], env=env, check=False
-    )
+    result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", summary["run"]], env=env, check=False)
     assert result.returncode != 0
     assert "Atomic coverage 60% target: failure" in (tmp_path / "summary").read_text()
 
 
 @pytest.mark.parametrize("required", ["ISOLATION", "ATOMIC_STATIC"])
 @pytest.mark.parametrize("outcome", ["failure", "skipped", "cancelled", ""])
-def test_job_summary_rejects_non_success(
-    tmp_path: Path, required: str, outcome: str
-) -> None:
+def test_job_summary_rejects_non_success(tmp_path: Path, required: str, outcome: str) -> None:
     report = load_steps("report")[0]["run"]
     env = dict(
         os.environ,
@@ -83,12 +72,7 @@ def test_job_summary_rejects_non_success(
         GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
     )
     env[required] = outcome
-    assert (
-        subprocess.run(
-            ["bash", "-e", "-o", "pipefail", "-c", report], env=env, check=False
-        ).returncode
-        != 0
-    )
+    assert subprocess.run(["bash", "-e", "-o", "pipefail", "-c", report], env=env, check=False).returncode != 0
 
 
 def test_required_tests_and_checks_do_not_suppress_exit_status() -> None:
@@ -103,11 +87,7 @@ def test_required_tests_and_checks_do_not_suppress_exit_status() -> None:
 
 
 def test_all_required_success_does_not_claim_diagnostics_passed(tmp_path: Path) -> None:
-    summary = next(
-        step
-        for step in load_steps("lint-and-unit")
-        if step.get("name") == "Summarize actual step outcomes"
-    )
+    summary = next(step for step in load_steps("lint-and-unit") if step.get("name") == "Summarize actual step outcomes")
     env = dict(
         os.environ,
         FORMAT="success",
@@ -119,44 +99,44 @@ def test_all_required_success_does_not_claim_diagnostics_passed(tmp_path: Path) 
         COVERAGE="failure",
         GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
     )
-    assert (
-        subprocess.run(
-            ["bash", "-e", "-o", "pipefail", "-c", summary["run"]], env=env, check=False
-        ).returncode
-        == 0
-    )
+    assert subprocess.run(["bash", "-e", "-o", "pipefail", "-c", summary["run"]], env=env, check=False).returncode == 0
     text = (tmp_path / "summary").read_text()
     assert "Atomic coverage 60% target: failure" in text
     assert "Informational diagnostics" in text
 
 
 @pytest.mark.parametrize(
-    ("exit_code", "xml"),
+    ("exit_code", "xml", "coverage", "expected", "error"),
     [
-        (2, ""),
-        (0, "<testsuite/>"),
-        (0, "<testsuite><testcase><skipped/></testcase></testsuite>"),
+        (2, "", True, 2, ""),
+        (0, "<testsuite/>", True, 1, "Invalid required test evidence"),
+        (0, "<testsuite><testcase><skipped/></testcase></testsuite>", True, 1, "Invalid required test evidence"),
+        (0, "<testsuite><testcase/></testsuite>", True, 0, ""),
+        (0, "<testsuite><testcase/></testsuite>", False, 1, ""),
     ],
 )
 def test_required_atomic_command_rejects_failed_or_empty_execution(
-    tmp_path: Path, exit_code: int, xml: str
+    tmp_path: Path, exit_code: int, xml: str, coverage: bool, expected: int, error: str
 ) -> None:
-    # Execute the real workflow shell with a fixture that simulates pytest failing
-    # or exiting zero without any executed passing test.
+    # Execute the exact workflow step. Supply valid coverage for the JUnit
+    # negative cases so those cannot pass due to missing coverage instead.
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts/check_ci_junit.py").write_text(JUNIT_CHECK.read_text())
     stub = tmp_path / "poetry"
-    stub.write_text(
-        f"#!/bin/bash\nprintf '%s' '{xml}' > atomic-junit.xml\nexit {exit_code}\n"
-    )
+    coverage_cmd = "printf '<coverage/>' > atomic-coverage.xml" if coverage else ":"
+    stub.write_text(f"#!/bin/bash\nprintf '%s' '{xml}' > atomic-junit.xml\n{coverage_cmd}\nexit {exit_code}\n")
     stub.chmod(0o755)
     env = dict(os.environ, PATH=f"{tmp_path}:{os.environ.get('PATH', '')}")
-    run = next(
-        step["run"]
-        for step in load_steps("lint-and-unit")
-        if step.get("id") == "atomic"
-    )
+    run = next(step["run"] for step in load_steps("lint-and-unit") if step.get("id") == "atomic")
     result = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", run], cwd=tmp_path, env=env, check=False
+        ["bash", "-e", "-o", "pipefail", "-c", run], cwd=tmp_path, env=env, check=False, capture_output=True, text=True
     )
-    assert result.returncode != 0
+    assert result.returncode == expected
+    if error:
+        assert error in result.stderr
+
+
+def test_job_report_passes_when_both_jobs_succeed(tmp_path: Path) -> None:
+    report = load_steps("report")[0]["run"]
+    env = dict(os.environ, ISOLATION="success", ATOMIC_STATIC="success", GITHUB_STEP_SUMMARY=str(tmp_path / "summary"))
+    assert subprocess.run(["bash", "-e", "-o", "pipefail", "-c", report], env=env, check=False).returncode == 0

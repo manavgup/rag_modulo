@@ -42,17 +42,19 @@ jobs:
           virtualenvs-create: true
           virtualenvs-in-project: true
 
+      - name: Check committed lock consistency
+        run: poetry check --lock
+
       - name: Install dependencies with retry
         uses: nick-fields/retry@v3
         with:
           timeout_minutes: 10
           max_attempts: 3
           retry_wait_seconds: 30
-          command: |
-            set -eu
-            poetry check --lock
-            poetry install --with dev,test
-            git diff --exit-code -- poetry.lock
+          command: poetry install --with dev,test
+
+      - name: Verify lock was not changed
+        run: git diff --exit-code -- poetry.lock
 
       - name: Run test isolation checker
         run: |
@@ -113,25 +115,27 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-poetry-
 
+      - name: Install Poetry and check committed lock
+        run: |
+          pip install poetry
+          poetry config virtualenvs.in-project true
+          poetry check --lock
+
       - name: Install dependencies with retry
-        id: install
         uses: nick-fields/retry@v3
         with:
           timeout_minutes: 15
           max_attempts: 3
           retry_wait_seconds: 30
-          command: |
-            set -eu
-            pip install poetry
-            poetry config virtualenvs.in-project true
-            # Verify the checked-in lock, never regenerate it in CI.
-            poetry check --lock
-            # Install main, dev, and test groups for CI
-            poetry install --with dev,test
-            git diff --exit-code -- poetry.lock
+          command: poetry install --with dev,test
+
+      - name: Verify lock was not changed
+        id: install
+        run: git diff --exit-code -- poetry.lock
 
       - name: Check formatting (required)
         id: format
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: poetry run ruff format --check backend --config pyproject.toml
 
       - name: Run Ruff lint (required)

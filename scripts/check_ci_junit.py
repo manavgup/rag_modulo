@@ -9,10 +9,7 @@ def verify_junit(path: Path) -> None:
     """Require at least one executed, passing test and no failures/errors."""
     root = ElementTree.parse(path).getroot()
     cases = list(root.iter("testcase"))
-    if any(
-        case.find("failure") is not None or case.find("error") is not None
-        for case in cases
-    ):
+    if any(case.find("failure") is not None or case.find("error") is not None for case in cases):
         raise ValueError("JUnit contains failed tests or errors")
     passed = sum(case.find("skipped") is None for case in cases)
     if not passed:
