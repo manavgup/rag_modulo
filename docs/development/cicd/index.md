@@ -70,7 +70,7 @@ graph TB
 └── specialized/
     ├── dev-environment-ci.yml  # ✅ Dev container validation
     ├── makefile-testing.yml    # ✅ Makefile validation
-    ├── codespace-testing.yml   # ✅ Codespace validation
+    ├── codespace-testing.yml   # Manual, optional runtime smoke
     ├── security.yml            # ✅ Secret scanning
     └── claude-review.yml       # ✅ AI code review
 ```
@@ -211,9 +211,11 @@ graph TB
 **Previously**: Ran on every backend/test change (wasteful)
 **Now**: Only runs when Makefile changes
 
-#### codespace-testing.yml ✅
+#### codespace-testing.yml (manual, optional)
 
-**Purpose**: GitHub Codespaces validation
+**Purpose**: Readiness smoke on a maintainer-selected, already-running dedicated test Codespace at the exact workflow SHA.
+
+**Trigger**: Manual `workflow_dispatch` only. It does not create a Codespace or run automatically on PRs. Unavailable or failed probes fail the run, not pass. Successful smoke checks local backend health, frontend HTTP application HTML, and CLI help; it is not full unit, integration, browser, hot-reload or provider verification. See the [Codespaces guide](../codespaces.md#optional-codespace-runtime-smoke) for prerequisites and protected environment configuration.
 
 #### claude-review.yml ✅
 
