@@ -1,173 +1,56 @@
-name: Codespace Testing
+name: Codespace Runtime Smoke (Manual, Optional)
 
+# An Actions GITHUB_TOKEN cannot create/use user Codespaces. The previous PR
+# workflow returned success without executing any runtime checks (#690).
+# Manual smoke on a maintainer-selected, disposable, already running Codespace
+# is not a required PR check, never creates/deletes a Codespace, and does not
+# replace full unit/integration/browser verification.
 on:
-  pull_request:
-    branches: [main, develop]
-    paths:
-      - "backend/**"
-      - "tests/**"
-      # Temporarily disabled for .devcontainer changes until Codespaces are available
-      # - '.devcontainer/**'
   workflow_dispatch:
+    inputs:
+      codespace_name:
+        description: "Exact name of an already-running dedicated test Codespace at this ref"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
 jobs:
   codespace-testing:
     runs-on: ubuntu-latest
-    name: Run Tests in Codespace Environment
-
+    name: Optional Codespace runtime smoke
+    timeout-minutes: 15
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
 
-      - name: Setup GitHub CLI
+      - name: Verify runtime availability and perform smoke
+        id: smoke
+        env:
+          # Optional setup by the maintainer; do not fall back to an unsupported
+          # Actions installation token or expose credentials in logs.
+          GH_TOKEN: ${{ secrets.CODESPACES_TEST_TOKEN }}
+          CODESPACE_NAME: ${{ inputs.codespace_name }}
+        run: bash scripts/check_codespace_runtime.sh
+
+      - name: Report runtime outcome
+        if: always()
+        env:
+          SMOKE: ${{ steps.smoke.outcome }}
         run: |
-          # GitHub CLI is already installed in GitHub Actions runners
-          gh --version
+          {
+            echo '## Optional manual Codespace runtime smoke'
+            echo "- Actual outcome: ${SMOKE:-not-run}"
+            echo 'Unavailable, skipped or failed checks are not runtime evidence.'
+            echo 'Successful smoke verifies the selected ref and actual API, frontend and CLI probes only.'
+            echo 'It does not verify integration, hot reload, browser behavior or full test coverage.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          [[ "$SMOKE" == success ]]
 
-          # Authenticate GitHub CLI using the GITHUB_TOKEN
-          echo "${{ secrets.GITHUB_TOKEN }}" | gh auth login --with-token
-
-      - name: Create Codespace
-        id: create-codespace
-        continue-on-error: true
-        run: |
-          echo "Creating Codespace for testing..."
-          CODESPACE_NAME="testing-${{ github.run_number }}"
-          echo "codespace-name=$CODESPACE_NAME" >> $GITHUB_OUTPUT
-
-          # Check if codespaces are available
-          if ! gh codespace list > /dev/null 2>&1; then
-            echo "❌ Codespaces not available for this repository or account"
-            echo "codespace-available=false" >> $GITHUB_OUTPUT
-            exit 0
-          fi
-
-          # Create Codespace using GitHub CLI
-          if gh codespace create \
-            --repo ${{ github.repository }} \
-            --branch ${{ github.head_ref || github.ref_name }} \
-            --machine basicLinux32gb \
-            --display-name "$CODESPACE_NAME" \
-            --idle-timeout 15m; then
-            echo "codespace-available=true" >> $GITHUB_OUTPUT
-            echo "Codespace created: $CODESPACE_NAME"
-          else
-            echo "❌ Failed to create codespace"
-            echo "codespace-available=false" >> $GITHUB_OUTPUT
-            exit 0
-          fi
-
-      - name: Wait for Codespace to be ready
-        if: steps.create-codespace.outputs.codespace-available == 'true'
-        run: |
-          echo "Waiting for Codespace to be ready..."
-          sleep 30
-
-      - name: Setup Development Environment
-        if: steps.create-codespace.outputs.codespace-available == 'true'
-        run: |
-          echo "Setting up development environment in Codespace..."
-
-          # Initialize development environment
-          gh codespace ssh \
-            --codespace ${{ steps.create-codespace.outputs.codespace-name }} \
-            -- "cd /workspace && make dev-init"
-
-          # Build development images
-          gh codespace ssh \
-            --codespace ${{ steps.create-codespace.outputs.codespace-name }} \
-            -- "cd /workspace && make dev-build"
-
-      - name: Start Services
-        if: steps.create-codespace.outputs.codespace-available == 'true'
-        run: |
-          echo "Starting development services..."
-
-          # Start development environment
-          gh codespace ssh \
-            --codespace ${{ steps.create-codespace.outputs.codespace-name }} \
-            -- "cd /workspace && make dev-up"
-
-          # Wait for services to be healthy
-          gh codespace ssh \
-            --codespace ${{ steps.create-codespace.outputs.codespace-name }} \
-            -- "cd /workspace && make dev-validate"
-
-      - name: Run Tests
-        if: steps.create-codespace.outputs.codespace-available == 'true'
-        run: |
-          echo "Running tests in Codespace environment..."
-
-          # Run atomic tests
-          gh codespace ssh \
-            --codespace ${{ steps.create-codespace.outputs.codespace-name }} \
-            -- "cd /workspace && make test-atomic"
-
-          # Run unit tests
-          gh codespace ssh \
-            --codespace ${{ steps.create-codespace.outputs.codespace-name }} \
-            -- "cd /workspace && make test-unit"
-
-          # Run integration tests
-          gh codespace ssh \
-            --codespace ${{ steps.create-codespace.outputs.codespace-name }} \
-            -- "cd /workspace && make test-integration"
-
-      - name: Test Hot Reloading
-        if: steps.create-codespace.outputs.codespace-available == 'true'
-        run: |
-          echo "Testing hot reloading functionality..."
-
-          # Create a test file change
-          gh codespace ssh \
-            --codespace ${{ steps.create-codespace.outputs.codespace-name }} \
-            -- "cd /workspace/backend && echo '# Test change' >> test_hot_reload.py"
-
-          # Verify the change is reflected
-          gh codespace ssh \
-            --codespace ${{ steps.create-codespace.outputs.codespace-name }} \
-            -- "cd /workspace && ls backend/test_hot_reload.py"
-
-          # Clean up test file
-          gh codespace ssh \
-            --codespace ${{ steps.create-codespace.outputs.codespace-name }} \
-            -- "cd /workspace/backend && rm test_hot_reload.py"
-
-      - name: Test CLI Commands
-        if: steps.create-codespace.outputs.codespace-available == 'true'
-        run: |
-          echo "Testing CLI commands..."
-
-          # Test CLI help
-          gh codespace ssh \
-            --codespace ${{ steps.create-codespace.outputs.codespace-name }} \
-            -- "cd /workspace && poetry run python -m rag_solution.cli.main --help"
-
-          # Test health check
-          gh codespace ssh \
-            --codespace ${{ steps.create-codespace.outputs.codespace-name }} \
-            -- "cd /workspace && poetry run python -m rag_solution.cli.main health check"
-
-      - name: Cleanup Services
-        if: always() && steps.create-codespace.outputs.codespace-available == 'true'
-        run: |
-          echo "Cleaning up services..."
-          gh codespace ssh \
-            --codespace ${{ steps.create-codespace.outputs.codespace-name }} \
-            -- "cd /workspace && make dev-down"
-
-      - name: Cleanup Codespace
-        if: always() && steps.create-codespace.outputs.codespace-available == 'true'
-        run: |
-          echo "Cleaning up Codespace..."
-          gh codespace delete --codespace ${{ steps.create-codespace.outputs.codespace-name }} --force
-
-      - name: Test Results
-        run: |
-          if [[ "${{ steps.create-codespace.outputs.codespace-available }}" == "true" ]]; then
-            echo "✅ Codespace testing completed successfully!"
-            echo "All tests passed in Codespace environment."
-          else
-            echo "ℹ️ Codespace testing was skipped"
-            echo "Codespaces are not available for this repository or account."
-            echo "This is expected for certain repository types or account limitations."
-          fi
+      - name: Upload runtime probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codespace-smoke-evidence
+          path: codespace-smoke.log
+          if-no-files-found: warn
