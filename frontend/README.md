@@ -194,10 +194,29 @@ npm test
 npm run test:e2e
 ```
 
-### Coverage
+### CI verification and coverage
+
+Run the same frontend verification commands as GitHub Actions from `frontend/`
+with Node.js 24.24.0:
+
 ```bash
-npm run test:coverage
+npm ci --no-audit --no-fund
+CI=true npm run test:ci
+CI=true npm run build
 ```
+
+`test:ci` runs the existing Jest suite without watch mode, fails on test failures
+or unexpectedly skipped tests, and generates machine-readable results plus
+coverage reports under `coverage/`. It uses Jest's V8 coverage provider because
+the default Babel instrumentation is incompatible with the current locked glob
+dependency. The initial gate measures coverage without an arbitrary percentage
+threshold; coverage ratcheting is tracked in #689.
+
+GitHub Actions runs **Frontend Verify / Frontend tests and build** on every PR
+to main and every main push, and retains the test and coverage reports even when
+a step fails. The check must also be configured as required in branch protection
+before it can block merging. This verifies the frontend only, not backend or
+full-stack E2E behavior.
 
 ## 📦 Deployment
 
