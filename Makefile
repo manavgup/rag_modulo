@@ -828,7 +828,7 @@ create-volumes:
 	# Note: chmod 777 is for LOCAL DEVELOPMENT ONLY to avoid permission issues
 	# For production deployments, use proper user/group mapping with Docker user namespaces
 	# or run containers with specific UIDs/GIDs that match your infrastructure
-	@find ./volumes -maxdepth 1 -type d -exec chmod 777 {} \; 2>/dev/null || true
+	@find ./volumes -maxdepth 1 -type d ! -path ./volumes/rustfs -exec chmod 777 {} \; 2>/dev/null || true
 	@echo "$(GREEN)✅ Volumes created$(NC)"
 
 prod-start: create-volumes

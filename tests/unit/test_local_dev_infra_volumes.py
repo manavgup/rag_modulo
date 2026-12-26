@@ -180,3 +180,12 @@ class TestLocalDevInfraVolumes(unittest.TestCase):
         self.assertIn("Legacy MinIO data found", result.stderr)
         self.assertEqual(marker.read_text(), "preserve me")
         self.assertFalse((self.root / "compose-invocations.log").exists())
+
+    def test_legacy_create_volumes_does_not_weaken_rustfs_permissions(self) -> None:
+        """The old full-stack prep must not chmod the new storage bind directory."""
+        volume = self.root / "volumes" / "rustfs"
+        volume.mkdir(parents=True)
+        volume.chmod(0o750)
+        result = self.run_make("create-volumes")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(stat.S_IMODE(volume.stat().st_mode), 0o750)

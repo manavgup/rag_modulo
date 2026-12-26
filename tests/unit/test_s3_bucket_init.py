@@ -136,6 +136,12 @@ def test_dev_volume_initializer_guards_existing_milvus_metadata(tmp_path):
     ]
     for service in ("minio", "milvus-etcd"):
         assert services[service]["depends_on"]["rustfs-volume-init"]["condition"] == "service_completed_successfully"
+    # Metadata cannot be written until the real authenticated bucket creation
+    # completes; createbuckets depends on RustFS health, not etcd (no cycle).
+    assert services["milvus-etcd"]["depends_on"]["createbuckets"]["condition"] == "service_completed_successfully"
+    assert services["createbuckets"]["depends_on"] == {"minio": {"condition": "service_healthy"}}
+    assert services["minio"]["depends_on"] == {"rustfs-volume-init": {"condition": "service_completed_successfully"}}
+    assert "depends_on" not in initializer
 
     # Exercise the actual Compose shell entrypoint with safe temporary paths
     # and stubs. No Docker daemon or real ownership modifications.

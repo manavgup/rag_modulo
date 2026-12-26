@@ -95,6 +95,9 @@ services:
     depends_on:
       rustfs-volume-init:
         condition: service_completed_successfully
+      # Do not write metadata until S3 is healthy and its bucket exists.
+      createbuckets:
+        condition: service_completed_successfully
     environment:
       - ETCD_NAME=etcd
       - ETCD_DATA_DIR=/etcd-data
