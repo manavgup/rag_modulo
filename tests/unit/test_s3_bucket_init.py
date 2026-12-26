@@ -94,7 +94,14 @@ def test_compose_uses_shared_init_and_new_volume(compose_file, suffix, bucket):
     volume = "rustfs" + suffix.replace("-", "_") + "_data"
     assert server["image"].startswith("ghcr.io/rustfs/rustfs:1.1.0@sha256:")
     assert server["volumes"] == [f"{volume}:/data"]
-    assert not compose["volumes"][volume]
+    if not suffix:
+        assert compose["volumes"][volume]["driver_opts"] == {
+            "type": "none",
+            "device": "${PWD}/volumes/rustfs",
+            "o": "bind",
+        }
+    else:
+        assert not compose["volumes"][volume]
     assert init["image"].startswith("amazon/aws-cli:2.44.8@sha256:")
     assert init["depends_on"]["minio" + suffix]["condition"] == "service_healthy"
     assert init["environment"]["S3_ENDPOINT"] == f"http://minio{suffix}:9000"
@@ -103,3 +110,72 @@ def test_compose_uses_shared_init_and_new_volume(compose_file, suffix, bucket):
     assert init["environment"]["AWS_SECRET_ACCESS_KEY"] == server["environment"]["RUSTFS_SECRET_KEY"]
     assert init["entrypoint"] == ["/bin/sh", "/usr/local/bin/init-s3-bucket.sh"]
     assert init["volumes"] == ["./scripts/init-s3-bucket.sh:/usr/local/bin/init-s3-bucket.sh:ro"]
+
+
+def test_dev_volume_initializer_guards_existing_milvus_metadata(tmp_path):
+    compose = yaml.safe_load((ROOT / "docker-compose-infra.yml").read_text())
+    services = compose["services"]
+    initializer = services["rustfs-volume-init"]
+    assert initializer["image"] == services["minio"]["image"]
+    assert initializer["user"] == "0:0"
+    assert initializer["network_mode"] == "none"
+    assert initializer["volumes"] == [
+        "rustfs_data:/data",
+        "etcd_data:/existing-etcd:ro",
+        "milvus_data:/existing-milvus:ro",
+    ]
+    for service in ("minio", "milvus-etcd"):
+        assert services[service]["depends_on"]["rustfs-volume-init"]["condition"] == "service_completed_successfully"
+
+    # Exercise the actual Compose shell entrypoint with safe temporary paths
+    # and stubs. No Docker daemon or real ownership modifications.
+    for directory in ("data", "existing-etcd", "existing-milvus", "bin"):
+        (tmp_path / directory).mkdir()
+    script = initializer["entrypoint"][-1].replace("$$", "$")
+    for directory in ("data", "existing-etcd", "existing-milvus"):
+        script = script.replace(f"/{directory}", str(tmp_path / directory))
+    log = tmp_path / "calls"
+    for command in ("chown", "chmod", "su"):
+        stub = tmp_path / "bin" / command
+        stub.write_text(f"#!/bin/sh\necho {command} >> '{log}'\n")
+        stub.chmod(0o700)
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}"}
+    marker = tmp_path / "existing-etcd" / "metadata"
+    marker.write_text("preserve me")
+    result = subprocess.run(
+        ["/bin/sh", "-ec", script], env=env, capture_output=True, text=True, check=False, timeout=10
+    )
+    assert result.returncode != 0
+    assert "Existing Milvus metadata" in result.stderr
+    assert marker.read_text() == "preserve me"
+    assert not log.exists()
+
+    # Existing S3 data must not be chmod/chowned even with existing metadata.
+    (tmp_path / "data" / "object").write_text("keep")
+    result = subprocess.run(
+        ["/bin/sh", "-ec", script], env=env, capture_output=True, text=True, check=False, timeout=10
+    )
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == ["su"]
+    assert (tmp_path / "data" / "object").read_text() == "keep"
+
+    # Empty fresh paths are the only case in which ownership may be set.
+    marker.unlink()
+    (tmp_path / "data" / "object").unlink()
+    log.unlink()
+    result = subprocess.run(
+        ["/bin/sh", "-ec", script], env=env, capture_output=True, text=True, check=False, timeout=10
+    )
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == ["chown", "chmod", "su"]
+
+    # Failed permission validation on existing data must not be repaired or masked.
+    (tmp_path / "data" / "object").write_text("keep")
+    log.unlink()
+    (tmp_path / "bin" / "su").write_text(f"#!/bin/sh\necho su >> '{log}'\nexit 23\n")
+    result = subprocess.run(
+        ["/bin/sh", "-ec", script], env=env, capture_output=True, text=True, check=False, timeout=10
+    )
+    assert result.returncode == 23
+    assert log.read_text().splitlines() == ["su"]
+    assert (tmp_path / "data" / "object").read_text() == "keep"

@@ -20,6 +20,35 @@ services:
       timeout: 5s
       retries: 5
 
+  # Prepare only a fresh, empty RustFS bind directory. A normal server runs
+  # as UID/GID 10001. Never recursively change permissions or detach existing
+  # Milvus metadata from missing S3 data.
+  rustfs-volume-init:
+    image: ghcr.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        existing=$$(find /data -mindepth 1 -maxdepth 1 -print -quit) || exit 1
+        if [ -z "$$existing" ]; then
+          for dir in /existing-etcd /existing-milvus; do
+            metadata=$$(find "$$dir" -mindepth 1 -maxdepth 1 -print -quit) || exit 1
+            if [ -n "$$metadata" ]; then
+              echo "Existing Milvus metadata without RustFS data. Stop and back up the correlated volumes; use a clean isolated checkout." >&2
+              exit 1
+            fi
+          done
+          chown 10001:10001 /data
+          chmod 0750 /data
+        fi
+        su -s /bin/sh rustfs -c 'test -r /data && test -w /data && test -x /data'
+    volumes:
+      - rustfs_data:/data
+      - etcd_data:/existing-etcd:ro
+      - milvus_data:/existing-milvus:ro
+    network_mode: none
+
   # RustFS S3-compatible storage (retain the existing minio DNS alias).
   minio:
     ports:
@@ -35,6 +64,9 @@ services:
     volumes:
       - rustfs_data:/data
     command: ["/data"]
+    depends_on:
+      rustfs-volume-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000/health"]
       interval: 10s
@@ -48,6 +80,9 @@ services:
   milvus-etcd:
     container_name: milvus-etcd
     image: quay.io/coreos/etcd:v3.5.9
+    depends_on:
+      rustfs-volume-init:
+        condition: service_completed_successfully
     environment:
       - ETCD_NAME=etcd
       - ETCD_DATA_DIR=/etcd-data
@@ -243,8 +278,13 @@ volumes:
       type: none
       device: ${PWD}/volumes/etcd
       o: bind
-  # Separate fresh storage; the old MinIO data directory is never mounted.
-  rustfs_data: {}
+  # Preserve new object data across down -v just like etcd and Milvus.
+  # The old MinIO data directory is never mounted.
+  rustfs_data:
+    driver_opts:
+      type: none
+      device: ${PWD}/volumes/rustfs
+      o: bind
   milvus_data:
     driver_opts:
       type: none
