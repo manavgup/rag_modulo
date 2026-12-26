@@ -121,7 +121,14 @@ local-dev-setup:
 # Keep these directories aligned with docker-compose-infra.yml (including MCP).
 .PHONY: create-infra-volumes
 create-infra-volumes:
-	@mkdir -p ./volumes/postgres ./volumes/etcd ./volumes/minio ./volumes/milvus ./volumes/redis ./volumes/mcp_tools
+	@if [ -d ./volumes/minio ]; then \
+		legacy_data=$$(find ./volumes/minio -mindepth 1 -maxdepth 1 -print -quit) || exit 1; \
+		if [ -n "$$legacy_data" ]; then \
+			echo "Legacy MinIO data found. Use an isolated checkout/project for RustFS; no automatic migration." >&2; \
+			exit 1; \
+		fi; \
+	fi
+	@mkdir -p ./volumes/postgres ./volumes/etcd ./volumes/milvus ./volumes/redis ./volumes/mcp_tools
 
 local-dev-infra: create-infra-volumes
 	@echo "$(CYAN)🏗️  Starting infrastructure (Postgres, Milvus, MinIO, MLFlow)...$(NC)"

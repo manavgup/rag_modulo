@@ -154,7 +154,7 @@ class TestLocalDevInfraVolumes(unittest.TestCase):
         """An existing file blocking a bind directory must not launch Compose."""
         volume_root = self.root / "volumes"
         volume_root.mkdir()
-        blocked = volume_root / "minio"
+        blocked = volume_root / "redis"
         blocked.write_text("do not delete")
         result = self.run_post_start()
         self.assertNotEqual(result.returncode, 0)
@@ -168,3 +168,15 @@ class TestLocalDevInfraVolumes(unittest.TestCase):
         self.assertEqual(result.returncode, 37, result.stdout + result.stderr)
         self.assertEqual((self.root / "compose-invocations.log").read_text(), "up\n")
         self.assertNotIn("Infrastructure containers started", result.stdout)
+
+    def test_preserves_legacy_minio_data_and_blocks_unsafe_start(self) -> None:
+        """Moving to a new storage engine must not silently detach existing object data."""
+        volume = self.root / "volumes" / "minio"
+        volume.mkdir(parents=True)
+        marker = volume / "existing-data"
+        marker.write_text("preserve me")
+        result = self.run_post_start()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Legacy MinIO data found", result.stderr)
+        self.assertEqual(marker.read_text(), "preserve me")
+        self.assertFalse((self.root / "compose-invocations.log").exists())

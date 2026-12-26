@@ -29,8 +29,19 @@ poetry shell
 poetry install --with dev,test
 
 # Ensure infrastructure running
-make local-dev-infra  # Start Postgres, Milvus, MinIO, MLFlow
+make local-dev-infra  # Start Postgres, Milvus, RustFS (S3), MLFlow
 ```
+
+Development, integration, and E2E infrastructure use RustFS as the S3-compatible
+object store, retaining existing minio service hostnames and MINIO_ROOT_*
+configuration. RustFS starts with a **new** named volume, not the old MinIO
+on-disk format. Existing volumes/minio data is never mounted, moved, or removed.
+If this directory contains data, make local-dev-infra and Codespaces startup
+stop before Compose. Use a separate clean checkout and distinct Compose project
+for a fresh dev environment; existing Milvus metadata and MinIO objects require
+a separately planned, verified migration. Do not delete legacy data or simply
+point RustFS at the old volume.
+
 
 ---
 
