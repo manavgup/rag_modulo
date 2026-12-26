@@ -55,6 +55,36 @@ git commit -m "feat: implement your feature"
 git push origin feature/your-feature-name
 ```
 
+### Fast preflight before committing or pushing
+
+From an initialized checkout (for example, a Codespace with both lockfiles
+installed), run:
+
+```bash
+bash scripts/preflight.sh             # Backend lint/unit tests + frontend CI tests
+bash scripts/preflight.sh --backend   # Backend-only feedback
+bash scripts/preflight.sh --frontend  # Frontend-only feedback
+bash scripts/preflight.sh --full      # Also collect backend coverage and build the frontend
+```
+
+The script runs the real Ruff, pytest and frontend CI test commands, checks
+the Poetry lock and pre-commit YAML syntax on backend runs, and stops on the
+first nonzero exit. It reports elapsed time for each check. It does not install
+dependencies, launch Docker, or run live integration or E2E suites. It does not
+modify source files (tests/builds may write test reports or build artifacts).
+Stage new files before the Git whitespace check, which checks changes against
+HEAD and does not include untracked files.
+
+This is intentionally a fast subset of GitHub CI, not a replacement for it.
+The `--full` option expands the local subset with coverage and a production
+build; it does not enforce new coverage thresholds or run security scans.
+When pre-commit is installed, run `pre-commit validate-config` and
+`pre-commit run --all-files` separately to exercise the actual hooks (some
+hooks rewrite files or require additional tools). Run the existing integration
+and E2E targets when infrastructure is available, and wait for the required
+GitHub checks before merging. The frontend `npm run lint` placeholder is not
+a validation gate.
+
 ### Branch Naming Convention
 
 - `feature/description`: New features
