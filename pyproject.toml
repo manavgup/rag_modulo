@@ -48,6 +48,8 @@ dependencies = [
     "uuid-extension (>=0.2.0,<0.3.0)",
     "spacy (>=3.7.0,<4.0.0)",
     "sentence-transformers (>=5.1.2,<6.0.0)",
+    "torch==2.8.0",
+    "torchvision==0.23.0",
     "tiktoken (>=0.12.0,<0.13.0)",
     "html2text (>=2025.4.15,<2026.0.0)",
     "spiffe (>=0.2.2,<0.3.0)",  # SPIFFE/SPIRE workload identity for agent authentication
@@ -62,6 +64,23 @@ packages = [
     { include = "vectordbs",   from = "backend" },
     { include = "mcp_server",  from = "backend" }
 ]
+
+# Linux/x86_64's default PyPI wheels require CUDA; lock the matching CPU builds
+# instead. Keep the existing upstream wheels for all other platforms.
+[tool.poetry.dependencies]
+torch = [
+    { version = "2.8.0+cpu", source = "pytorch-cpu", markers = "platform_system == 'Linux' and platform_machine == 'x86_64'" },
+    { version = "2.8.0", markers = "platform_system != 'Linux' or platform_machine != 'x86_64'" },
+]
+torchvision = [
+    { version = "0.23.0+cpu", source = "pytorch-cpu", markers = "platform_system == 'Linux' and platform_machine == 'x86_64'" },
+    { version = "0.23.0", markers = "platform_system != 'Linux' or platform_machine != 'x86_64'" },
+]
+
+[[tool.poetry.source]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+priority = "explicit"
 
 [project.scripts]
 rag-cli = "rag_solution.cli.main:main"
