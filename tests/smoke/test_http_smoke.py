@@ -30,13 +30,25 @@ def base_url() -> str:
     return url.rstrip("/")
 
 
-def _http(base_url: str, method: str, path: str, expected: int, payload: dict[str, Any] | None = None) -> Any:
+def _http(
+    base_url: str,
+    method: str,
+    path: str,
+    expected: int,
+    payload: dict[str, Any] | None = None,
+    *,
+    mock_role: str | None = None,
+) -> Any:
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    if mock_role is not None:
+        # Supported only in this isolated SKIP_AUTH runner; never bypass the decorator.
+        headers["X-User-Role"] = mock_role
     body = json.dumps(payload).encode() if payload is not None else None
     request = Request(
         base_url + path,
         data=body,
         method=method,
-        headers={"Accept": "application/json", "Content-Type": "application/json"},
+        headers=headers,
     )
     opener = build_opener(ProxyHandler({}), _NoRedirect())
     try:
@@ -69,8 +81,13 @@ def test_mock_identity_is_persisted(base_url: str) -> None:
     identity = _http(base_url, "GET", "/api/auth/me", 200)
     user_id = str(UUID(identity["uuid"]))
     assert identity["email"] and identity["role"] == "admin"
-    user = _http(base_url, "GET", f"/api/users/{user_id}", 200)
+    regular_identity = _http(base_url, "GET", "/api/auth/me", 200, mock_role="user")
+    assert regular_identity["uuid"] == user_id and regular_identity["role"] == "user"
+    user = _http(base_url, "GET", f"/api/users/{user_id}", 200, mock_role="user")
     assert user["id"] == user_id and user["email"] == identity["email"]
+    # Preserve the route's existing role requirement and self-only access.
+    _http(base_url, "GET", f"/api/users/{user_id}", 403, mock_role="admin")
+    _http(base_url, "GET", f"/api/users/{uuid4()}", 403, mock_role="user")
 
 
 def test_collection_create_read_delete(base_url: str) -> None:
