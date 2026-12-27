@@ -70,15 +70,30 @@ jobs:
           virtualenvs-create: true
           virtualenvs-in-project: true
 
-      # 4️⃣ Cache Poetry dependencies for faster builds
-      # Only cache Poetry's download cache, not the venv (saves ~10GB disk space)
-      - name: 📚 Cache Poetry dependencies
+      # 4️⃣ Cache only downloaded package artifacts, not metadata or virtualenvs.
+      # Use a new isolated namespace: the old broad restore key carried GPU wheels
+      # into the CPU-only cache even after the lock no longer required them.
+      - name: Identify Poetry artifact cache
+        id: poetry_artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f poetry.lock
+          test -f pyproject.toml
+          python_version="$(python -c 'import platform; print(platform.python_version())')"
+          poetry_version="$(poetry --no-ansi --version | sed -nE 's/^Poetry \(version ([^ )]+)\)$/\1/p')"
+          test -n "$python_version"
+          test -n "$poetry_version"
+          cache_dir="$RUNNER_TEMP/rag-modulo-poetry-cache"
+          printf 'POETRY_CACHE_DIR=%s\n' "$cache_dir" >> "$GITHUB_ENV"
+          printf 'path=%s/artifacts\npython_version=%s\npoetry_version=%s\n' \
+            "$cache_dir" "$python_version" "$poetry_version" >> "$GITHUB_OUTPUT"
+
+      - name: 📚 Cache Poetry package artifacts
         uses: actions/cache@v4
         with:
-          path: ~/.cache/pypoetry
-          key: ${{ runner.os }}-poetry-${{ hashFiles('poetry.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-poetry-
+          path: ${{ steps.poetry_artifacts.outputs.path }}
+          key: rag-modulo-poetry-artifacts-v2-${{ runner.os }}-${{ runner.arch }}-py${{ steps.poetry_artifacts.outputs.python_version }}-poetry${{ steps.poetry_artifacts.outputs.poetry_version }}-${{ hashFiles('poetry.lock', 'pyproject.toml') }}
 
       # 5️⃣ Install Python dependencies
       - name: 📥 Install dependencies
