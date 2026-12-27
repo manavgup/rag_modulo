@@ -20,7 +20,7 @@ jobs:
           fi
           pdf=$(mktemp --suffix=.pdf)
           trap 'rm -f "$pdf"' EXIT
-          url=https://www.ibm.com/downloads/documents/us-en/1227cc9d6ecb9697
+          url=https://www.ibm.com/downloads/documents/us-en/1227c12d3a38b173
           final=$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 --max-filesize 30000000 --output "$pdf" --write-out '%{url_effective}' "$url")
           test "$(head -c 4 "$pdf")" = '%PDF'
           python3 - "$pdf" "$url" "$final" <<'PY'
@@ -37,7 +37,7 @@ jobs:
           info = subprocess.check_output(["pdfinfo", path], text=True)
           pages = int(re.search(r"^Pages:\s+(\d+)$", info, re.M).group(1))
           text = subprocess.check_output(["pdftotext", "-layout", path, "-"], text=True)
-          assert pages > 100 and "2024 Annual Report" in text, "Not a complete annual report"
+          assert pages == 128 and "2024 Annual Report" in " ".join(text.split()), "Not the expected complete 128-page annual report"
           fact_pages = [i + 1 for i, page in enumerate(text.split("\f")) if "62,753" in page]
           assert fact_pages, "Expected FY2024 total revenue not present in full original source"
           file = Path(path)
