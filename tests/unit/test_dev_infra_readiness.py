@@ -272,7 +272,8 @@ def test_real_entrypoint_propagates_failed_readiness(probe: ProbeWorkspace, entr
     (root / ".venv/bin/activate").touch()
     for app in ("poetry", "npm"):
         stub = fake_bin / app
-        stub.write_text("#!/bin/sh\necho unexpected-app-launch >> launched-apps\nexit 92\n")
+        version = '[ "$1" = "--version" ] && { echo "Poetry (version 2.5.3)"; exit 0; }\n' if app == "poetry" else ""
+        stub.write_text(f"#!/bin/sh\n{version}echo unexpected-app-launch >> launched-apps\nexit 92\n")
         stub.chmod(0o755)
     env = dict(env, CODESPACES="true", PATH=f"{fake_bin}:{env['PATH']}")
     if entrypoint == "post-start":

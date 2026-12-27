@@ -19,6 +19,8 @@ endif
 VENV_DIR := .venv
 PYTHON := python3.12
 POETRY := poetry
+# Keep this explicit bootstrap pin in sync with .tool-versions and CI/Docker.
+POETRY_VERSION := 2.5.3
 
 # Project info
 PROJECT_NAME ?= rag-modulo
@@ -76,12 +78,19 @@ endif
 
 venv: $(VENV_DIR)/bin/activate
 
-$(VENV_DIR)/bin/activate:
-	@echo "$(CYAN)🐍 Setting up Python virtual environment with Poetry...$(NC)"
-	@if ! command -v poetry >/dev/null 2>&1; then \
-		echo "$(RED)❌ Poetry not found. Installing Poetry...$(NC)"; \
-		curl -sSL https://install.python-poetry.org | $(PYTHON) -; \
+.PHONY: check-poetry-version
+check-poetry-version:
+	@if ! command -v "$(POETRY)" >/dev/null 2>&1; then \
+		echo "$(RED)❌ Poetry not found. Installing Poetry $(POETRY_VERSION)...$(NC)"; \
+		curl -fsSL https://install.python-poetry.org | $(PYTHON) - --version "$(POETRY_VERSION)"; \
 	fi
+	@actual="$$($(POETRY) --version)" && [ "$$actual" = "Poetry (version $(POETRY_VERSION))" ] || { \
+		echo "Expected Poetry $(POETRY_VERSION); got $$actual. Install the pinned release and retry." >&2; \
+		exit 1; \
+	}
+
+$(VENV_DIR)/bin/activate: | check-poetry-version
+	@echo "$(CYAN)🐍 Setting up Python virtual environment with Poetry...$(NC)"
 	@$(POETRY) config virtualenvs.in-project true
 	@$(POETRY) install --with dev,test
 	@echo "$(GREEN)✅ Virtual environment created at .venv$(NC)"

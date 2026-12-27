@@ -305,7 +305,8 @@ def test_local_dev_all_does_not_launch_processes_after_storage_guard_failure(wor
     (path / "volumes/postgres/legacy").write_text("keep")
     for name in ("poetry", "npm", "sleep"):
         stub = path / "bin" / name
-        stub.write_text(f"#!/bin/sh\necho {name} >> '{path / 'processes-started'}'\n")
+        version = '[ "$1" = "--version" ] && { echo "Poetry (version 2.5.3)"; exit 0; }\n' if name == "poetry" else ""
+        stub.write_text(f"#!/bin/sh\n{version}echo {name} >> '{path / 'processes-started'}'\n")
         stub.chmod(0o700)
     result = run(workspace, "make", "local-dev-all")
     assert result.returncode != 0 and "legacy data" in result.stderr
