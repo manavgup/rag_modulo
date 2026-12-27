@@ -116,9 +116,13 @@ RUN groupadd --gid 10001 backend && \
     chmod -R 755 /app && \
     chmod 777 /app/logs /data
 
+# EasyOCR needs a writable user-network directory even with read-only model assets.
+RUN install -d -o backend -g backend -m 0750 /var/cache/rag-modulo/easyocr
+
 # Set environment variables
 ENV PYTHONPATH=/app:/app/vectordbs:/app/rag_solution:/app/core
 ENV CONTAINER_ENV=1
+ENV EASYOCR_MODULE_PATH=/var/cache/rag-modulo/easyocr
 
 USER backend
 
