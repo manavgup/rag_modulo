@@ -347,7 +347,7 @@ class AnthropicLLM(LLMBase):
                 completion_tokens=response.usage.output_tokens if response.usage else 0,
                 total_tokens=(response.usage.input_tokens + response.usage.output_tokens) if response.usage else 0,
                 model_name=model_id,
-                service_type=ServiceType.GENERATION,
+                service_type=ServiceType.SEARCH,
                 timestamp=datetime.now(),
                 user_id=str(user_id),
             )
