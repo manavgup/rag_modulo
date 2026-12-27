@@ -3,6 +3,9 @@
 **Not deployed, no cloud charges.** Reuses the saved, reconstructed offline
 prototype, originally prepared on main 1408181f651d9ac1a3c0c99e9f23e0e823bf7701.
 See the [shared runbook](../README.md) for validation and application parity.
+The recovered 5.100.0 provider pin failed actual schema validation because it
+lacks the schedule self-deletion argument. The replacement pin is documented
+in the [6.14.1 provider registry schema](https://registry.terraform.io/providers/hashicorp/aws/6.14.1/docs/resources/scheduler_schedule).
 No change to existing IBM infrastructure, application or production deployment.
 
 ## Infrastructure and cost
@@ -80,7 +83,7 @@ independent external expiry check is still required even if runner dies.
 ## Operator sequence after approval only
 
 1. Copy this standalone module into a new unique private per-run directory,
-   use pinned Terraform 1.11.4 and signed AWS provider 5.100.0 lockfile.
+   use pinned Terraform 1.11.4 and signed AWS provider 6.14.1 lockfile.
    Build local-only run.tfvars.json with account_id (the explicit approved personal sandbox), run_id, admin_ssh_public_key,
    ssh_source_cidr, ubuntu_ami_id and expires_at; region/disk/instance defaults
    as above. Keep local state and plans untracked.
