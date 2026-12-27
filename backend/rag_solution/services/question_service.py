@@ -425,7 +425,9 @@ class QuestionService:
                 # Generate standard questions
                 standard_variables = {"num_questions": str(questions_per_chunk)}
 
-                responses = provider.generate_text(
+                # Provider batch APIs are synchronous and may own their event loop.
+                responses = await asyncio.to_thread(
+                    provider.generate_text,
                     user_id=user_id,
                     prompt=batch,
                     model_parameters=parameters,
@@ -513,7 +515,8 @@ class QuestionService:
                     variables = {"context": full_context, "instruction": cot_prompt}
 
                     # Generate CoT questions
-                    response = provider.generate_text(
+                    response = await asyncio.to_thread(
+                        provider.generate_text,
                         user_id=user_id,
                         prompt=[full_context],  # Single comprehensive context
                         model_parameters=parameters,

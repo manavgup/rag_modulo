@@ -45,9 +45,6 @@ class OpenAILLM(LLMBase):
             self.client = OpenAI(
                 api_key=str(provider.api_key), organization=provider.org_id, base_url=provider.base_url
             )
-            self.async_client = AsyncOpenAI(
-                api_key=str(provider.api_key), organization=provider.org_id, base_url=provider.base_url
-            )
 
             self._models = self.llm_model_service.get_models_by_provider(provider.id)
             self._initialize_default_models()
@@ -146,27 +143,31 @@ class OpenAILLM(LLMBase):
     async def _generate_batch(self, model_id: str, prompts: list[str], generation_params: dict[str, Any]) -> list[str]:
         """Generate text for multiple prompts concurrently."""
 
-        async def generate_single(prompt: str) -> str:
-            response = await self.async_client.chat.completions.create(
-                model=model_id, messages=[{"role": "user", "content": prompt}], **generation_params
-            )
-            content: str | None = response.choices[0].message.content
-            if content is None:
-                raise LLMProviderError(
-                    provider="openai", error_type="generation_failed", message="OpenAI returned empty content"
+        # Each sync batch runs its own event loop. Keep the HTTP client within
+        # that loop and close it before asyncio.run exits, including on errors.
+        async with AsyncOpenAI(
+            api_key=str(self._provider.api_key), organization=self._provider.org_id, base_url=self._provider.base_url
+        ) as client:
+
+            async def generate_single(prompt: str) -> str:
+                response = await client.chat.completions.create(
+                    model=model_id, messages=[{"role": "user", "content": prompt}], **generation_params
                 )
-            return content.strip()
+                content: str | None = response.choices[0].message.content
+                if content is None:
+                    raise LLMProviderError(
+                        provider="openai", error_type="generation_failed", message="OpenAI returned empty content"
+                    )
+                return content.strip()
 
-        # Process prompts concurrently with a semaphore to limit concurrency
-        semaphore = asyncio.Semaphore(10)  # Limit concurrent requests
+            semaphore = asyncio.Semaphore(10)  # Limit concurrent requests
 
-        async def bounded_generate(prompt: str) -> str:
-            async with semaphore:
-                return await generate_single(prompt)
+            async def bounded_generate(prompt: str) -> str:
+                async with semaphore:
+                    return await generate_single(prompt)
 
-        tasks = [bounded_generate(prompt) for prompt in prompts]
-        result = await asyncio.gather(*tasks)
-        return result
+            tasks = [bounded_generate(prompt) for prompt in prompts]
+            return await asyncio.gather(*tasks)
 
     @retry(
         wait=wait_exponential(multiplier=1, min=1, max=30),
@@ -544,8 +545,4 @@ class OpenAILLM(LLMBase):
         """Clean up provider resources."""
         if hasattr(self, "client") and self.client:
             self.client.close()
-        if hasattr(self, "async_client") and self.async_client:
-            # Note: async_client.close() returns a coroutine, but we can't await in sync method
-            # The async client will be cleaned up when the event loop is closed
-            pass
         super().close()
