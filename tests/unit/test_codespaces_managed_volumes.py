@@ -35,6 +35,16 @@ def workspace(tmp_path):
         target.parent.mkdir(parents=True, exist_ok=True)
         if (ROOT / name).exists():
             shutil.copy2(ROOT / name, target)
+    (tmp_path / "scripts/check-dev-infra.py").write_text(
+        "# Storage-only fixture: verify actual Compose selector startup.\n"
+        "# Functional readiness is tested separately by test_dev_infra_readiness.py.\n"
+        "import subprocess, sys\n"
+        'assert sys.argv[1:] == ["--start"]\n'
+        'result = subprocess.run(["bash", "scripts/infra-compose.sh", "up", "-d"], check=False)\n'
+        "if result.returncode:\n"
+        '    print(f"Compose startup: exit {result.returncode}", file=sys.stderr)\n'
+        "    sys.exit(1)\n"
+    )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     docker = bin_dir / "docker"
@@ -163,7 +173,7 @@ def test_actual_codespaces_hook_uses_managed_volumes_and_propagates_failure(work
     path, _ = workspace
     config = json.loads((path / ".devcontainer/devcontainer.json").read_text())
     result = run(workspace, *shlex.split(config["postStartCommand"]), TEST_UP_EXIT="37")
-    assert result.returncode == 37, result.stdout + result.stderr
+    assert result.returncode != 0 and "Compose startup: exit 37" in result.stderr, result.stdout + result.stderr
     assert compose_calls(workspace, "up")[-1] == [
         "compose",
         "-p",

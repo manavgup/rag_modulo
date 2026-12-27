@@ -57,7 +57,7 @@ jobs:
                 continue ;;
               backend/*|.devcontainer/*|pyproject.toml|poetry.lock)
                 required=true ;;
-              docker-compose.dev.yml|docker-compose.hotreload.yml|docker-compose-infra.yml|docker-compose-infra.codespaces.yml|scripts/init-s3-bucket.sh|scripts/infra-compose.sh|scripts/check-infra-compose.py)
+              docker-compose.dev.yml|docker-compose.hotreload.yml|docker-compose-infra.yml|docker-compose-infra.codespaces.yml|scripts/init-s3-bucket.sh|scripts/infra-compose.sh|scripts/check-infra-compose.py|scripts/check-dev-infra.py)
                 required=true ;;
               Makefile|env.example|.env.example|.env.dev|.github/workflows/dev-environment-ci.yml)
                 required=true ;;
