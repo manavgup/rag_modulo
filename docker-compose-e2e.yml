@@ -120,6 +120,32 @@ services:
     networks:
       - e2e-network
 
+  # Proof-only local embedding endpoint; same locked backend image, no public ports.
+  embedding-server:
+    image: ${ATLAS_BACKEND_PROOF_IMAGE:?isolated built image is required}
+    pull_policy: never
+    command: ["python", "/proof/serve-qwen.py"]
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      HF_HOME: /tmp/qwen-hf
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    volumes:
+      - type: bind
+        source: ${ATLAS_DOCLING_ASSETS:?verified public asset directory is required}/qwen-0.6b
+        target: /opt/atlas-qwen
+        read_only: true
+      - ./frontend/e2e/smoke/serve-qwen.py:/proof/serve-qwen.py:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5).status == 200"]
+      interval: 10s
+      timeout: 7s
+      retries: 12
+      start_period: 90s
+    networks:
+      - e2e-network
+
   # Backend service for E2E API testing
   backend-e2e:
     build:
@@ -148,6 +174,10 @@ services:
 
       # Test mode settings
       VECTOR_DB: milvus
+      EMBEDDING_PROVIDER: openai-compatible
+      EMBEDDING_BASE_URL: http://embedding-server:8080/v1
+      EMBEDDING_MODEL: Qwen/Qwen3-Embedding-0.6B
+      EMBEDDING_DIM: 1024
       E2E_MODE: "true"
       TESTING: "true"
       SKIP_AUTH: "true"
@@ -174,10 +204,16 @@ services:
       ANTHROPIC_API_KEY: ""
     volumes:
       - type: bind
-        source: ${ATLAS_DOCLING_ASSETS:?verified public asset directory is required}
-        target: /opt/atlas-docling
+        source: ${ATLAS_DOCLING_ASSETS:?verified public asset directory is required}/tokenizer
+        target: /opt/atlas-docling/tokenizer
+        read_only: true
+      - type: bind
+        source: ${ATLAS_DOCLING_ASSETS:?verified public asset directory is required}/models
+        target: /opt/atlas-docling/models
         read_only: true
     depends_on:
+      embedding-server:
+        condition: service_healthy
       postgres-e2e:
         condition: service_healthy
       milvus-e2e:

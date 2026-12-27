@@ -37,6 +37,7 @@ docker compose version >/dev/null
 # not pick up the project's development compose files or .env.
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/rag-e2e-XXXXXXXXXXXX")"
 project="$(basename "$tmp" | tr '[:upper:]' '[:lower:]')"
+export ATLAS_BACKEND_PROOF_IMAGE="${project}-backend-e2e:latest"
 compose=(docker compose --project-name "$project" --env-file /dev/null -f "$root/docker-compose-e2e.yml")
 started=false
 artifact_dir="${E2E_ARTIFACT_DIR:-}"
@@ -104,7 +105,8 @@ trap 'exit 143' TERM
 check_empty_project || { echo "Refusing to reuse nonempty E2E project $project" >&2; exit 1; }
 echo "Starting isolated E2E project: $project"
 started=true
-"${compose[@]}" up --build -d --wait --wait-timeout 300
+"${compose[@]}" build backend-e2e
+"${compose[@]}" up -d --wait --wait-timeout 300
 address=$("${compose[@]}" port backend-e2e 8000)
 if [[ ! "$address" =~ ^127\.0\.0\.1:[1-9][0-9]{0,4}$ ]]; then
     echo "ERROR: expected a dynamically allocated loopback endpoint, got: $address" >&2

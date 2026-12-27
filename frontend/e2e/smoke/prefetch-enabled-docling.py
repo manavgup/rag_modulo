@@ -34,6 +34,12 @@ hf("docling-project/docling-models", "fc0f2d45e2218ea24bce5045f58a389aed16dc23",
     ("model_artifacts/tableformer/accurate/tm_config.json", 7060, "984e122ceb8ccf84d84c9d2882f6f2302a44b4f1e577babd6289892c36f3cffd"),
     ("model_artifacts/tableformer/accurate/tableformer_accurate.safetensors", 212758388, "2a7d6c924b3cd12fb99a09280ca9c33a89c5d60b93253617d2e088c1a40374d9"),
 ])
+hf("Qwen/Qwen3-Embedding-0.6B", "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3", "qwen-0.6b", [
+    ("config.json", 727, "b5bf1f51fc45be473a54718cef92448d90a1be001bf9b9a44b8c7f10a19feaa9"),
+    ("tokenizer_config.json", 9706, "253153d0738ceb4c668d2eff957714dd2bea0b56de772a9fdccd96cbf517e6a0"),
+    ("tokenizer.json", 11423705, "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a"),
+    ("model.safetensors", 1191586416, "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd"),
+])
 tasks += [
     ("https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/craft_mlt_25k.zip",
      root / "downloads/craft_mlt_25k.zip", 77251756, "8dc6a1c703a89ed56308ef742d26ebd45c656248cbbbda6e7fe60e569f873e65",
@@ -48,7 +54,7 @@ def fetch(task):
     url, target, size, digest, extract = task
     target.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", "--retry", "1",
-                    "--max-time", "180", "--max-filesize", str(size), url, "-o", str(target)], check=True)
+                    "--max-time", "240", "--max-filesize", str(size), url, "-o", str(target)], check=True)
     with target.open("rb") as stream:
         actual = file_digest(stream, "sha256").hexdigest()
     if target.stat().st_size != size or actual != digest:
@@ -70,4 +76,4 @@ def fetch(task):
 print("Prefetch verified public asset bytes", sum(task[2] for task in tasks), flush=True)
 with ThreadPoolExecutor(max_workers=3) as pool:
     list(pool.map(fetch, tasks))
-print("PASS: all pinned public tokenizer/layout/table/OCR asset bytes verified", flush=True)
+print("PASS: all pinned public tokenizer/layout/table/OCR and Qwen asset bytes verified", flush=True)

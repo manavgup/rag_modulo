@@ -1,4 +1,4 @@
-name: Atlas RAG Enabled Docling Proof
+name: Atlas Local Qwen Retrieval Proof
 
 on:
   push:
@@ -15,7 +15,7 @@ jobs:
   http-smoke:
     name: Real HTTP smoke (isolated services)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
@@ -42,7 +42,7 @@ jobs:
           echo "E2E_ARTIFACT_DIR=$RUNNER_TEMP/smoke-evidence" >> "$GITHUB_ENV"
           echo "ATLAS_DOCLING_ASSETS=$RUNNER_TEMP/atlas-docling-assets" >> "$GITHUB_ENV"
 
-      - name: Prefetch exact verified public Docling assets
+      - name: Prefetch exact verified public Docling and Qwen assets
         run: |
           set -o pipefail
           python frontend/e2e/smoke/prefetch-enabled-docling.py |& tee "$E2E_ARTIFACT_DIR/docling-public-assets.log"
@@ -80,6 +80,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: atlas-enabled-docling-evidence
+          name: atlas-qwen-retrieval-evidence
           path: ${{ runner.temp }}/smoke-evidence/
           if-no-files-found: warn
