@@ -1,0 +1,80 @@
+name: Isolated HTTP Smoke
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'tests/smoke/**'
+      - 'tests/e2e_http/**'
+      - 'scripts/run-e2e.sh'
+      - 'scripts/init-s3-bucket.sh'
+      - 'docker-compose-e2e.yml'
+      - 'pyproject.toml'
+      - 'poetry.lock'
+      - '.dockerignore'
+      - '.github/workflows/09-http-smoke.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'tests/smoke/**'
+      - 'tests/e2e_http/**'
+      - 'scripts/run-e2e.sh'
+      - 'scripts/init-s3-bucket.sh'
+      - 'docker-compose-e2e.yml'
+      - 'pyproject.toml'
+      - 'poetry.lock'
+      - '.dockerignore'
+      - '.github/workflows/09-http-smoke.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  http-smoke:
+    name: Real HTTP smoke (isolated services)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: snok/install-poetry@v1
+        with:
+          version: "2.5.3"
+          virtualenvs-create: true
+          virtualenvs-in-project: true
+
+      - name: Install locked host smoke test tools
+        run: |
+          poetry check --lock
+          poetry install --only test --no-root
+
+      - name: Prepare isolated evidence directory
+        run: |
+          mkdir "$RUNNER_TEMP/smoke-evidence"
+          echo "E2E_ARTIFACT_DIR=$RUNNER_TEMP/smoke-evidence" >> "$GITHUB_ENV"
+
+      - name: Run real HTTP smoke against new isolated service stack
+        run: |
+          set -o pipefail
+          bash scripts/run-e2e.sh --smoke |& tee "$E2E_ARTIFACT_DIR/runner.log"
+          test -s "$E2E_ARTIFACT_DIR/e2e-junit.xml"
+
+      - name: Retain smoke evidence and service logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-http-smoke-evidence
+          path: ${{ runner.temp }}/smoke-evidence/
+          if-no-files-found: warn
