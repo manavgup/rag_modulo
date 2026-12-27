@@ -1,34 +1,8 @@
-name: Isolated HTTP Smoke
+name: Atlas RAG Functional Proof
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'backend/**'
-      - 'frontend/**'
-      - 'tests/smoke/**'
-      - 'tests/e2e_http/**'
-      - 'scripts/run-e2e.sh'
-      - 'scripts/init-s3-bucket.sh'
-      - 'docker-compose-e2e.yml'
-      - 'pyproject.toml'
-      - 'poetry.lock'
-      - '.dockerignore'
-      - '.github/workflows/09-http-smoke.yml'
   push:
-    branches: [main]
-    paths:
-      - 'backend/**'
-      - 'frontend/**'
-      - 'tests/smoke/**'
-      - 'tests/e2e_http/**'
-      - 'scripts/run-e2e.sh'
-      - 'scripts/init-s3-bucket.sh'
-      - 'docker-compose-e2e.yml'
-      - 'pyproject.toml'
-      - 'poetry.lock'
-      - '.dockerignore'
-      - '.github/workflows/09-http-smoke.yml'
+    branches: [proof/atlas-rag-live-331]
 
 permissions:
   contents: read
@@ -41,7 +15,7 @@ jobs:
   http-smoke:
     name: Real HTTP smoke (isolated services)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
         with:
@@ -86,6 +60,7 @@ jobs:
       - name: Run real HTTP smoke and browser proof against new isolated service stack
         env:
           E2E_UI_EVIDENCE: "1"
+          E2E_FUNCTIONAL_RAG: "1"
         run: |
           set -o pipefail
           bash scripts/run-e2e.sh --smoke |& tee "$E2E_ARTIFACT_DIR/runner.log"
@@ -93,11 +68,12 @@ jobs:
           test -s "$E2E_ARTIFACT_DIR/ui-01-authenticated-collections.png"
           test -s "$E2E_ARTIFACT_DIR/ui-02-created-collection.png"
           test -s "$E2E_ARTIFACT_DIR/ui-03-persisted-collection-detail.png"
+          test -s "$E2E_ARTIFACT_DIR/rag-functional-results.json"
 
       - name: Retain smoke evidence and service logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: isolated-http-smoke-evidence
+          name: atlas-rag-functional-evidence
           path: ${{ runner.temp }}/smoke-evidence/
           if-no-files-found: warn

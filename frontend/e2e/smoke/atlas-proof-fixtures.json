@@ -1,0 +1,85 @@
+{
+  "source": "manavgup/rag_modulo#837@8081a0e4e2fd1e4e7928cc326cca639d45868474",
+  "pymupdf": "1.25.0",
+  "documents": [
+    {
+      "key": "atlas_2024",
+      "title": "Atlas Transit 2024 Annual Report",
+      "filename": "atlas-transit-2024.pdf",
+      "sha256": "ec7f1e7fb144c581924b6136a7296a1b0f0e01012fe0a7eee0f43a928a5bacbd",
+      "size": 1381,
+      "pages": 2,
+      "base64": "JVBERi0xLjcKJcK1wrYKCjEgMCBvYmoKPDwvVHlwZS9DYXRhbG9nL1BhZ2VzIDIgMCBSPj4KZW5kb2JqCgoyIDAgb2JqCjw8L1R5cGUvUGFnZXMvQ291bnQgMi9LaWRzWzUgMCBSIDggMCBSXT4+CmVuZG9iagoKMyAwIG9iago8PC9UaXRsZShBdGxhcyBUcmFuc2l0IDIwMjQgQW5udWFsIFJlcG9ydCk+PgplbmRvYmoKCjQgMCBvYmoKPDwvRm9udDw8L2hlbHYgNiAwIFI+Pj4+CmVuZG9iagoKNSAwIG9iago8PC9UeXBlL1BhZ2UvTWVkaWFCb3hbMCAwIDU5NSA4NDJdL1JvdGF0ZSAwL1Jlc291cmNlcyA0IDAgUi9QYXJlbnQgMiAwIFIvQ29udGVudHNbNyAwIFJdPj4KZW5kb2JqCgo2IDAgb2JqCjw8L1R5cGUvRm9udC9TdWJ0eXBlL1R5cGUxL0Jhc2VGb250L0hlbHZldGljYS9FbmNvZGluZy9XaW5BbnNpRW5jb2Rpbmc+PgplbmRvYmoKCjcgMCBvYmoKPDwvTGVuZ3RoIDIxOC9GaWx0ZXIvRmxhdGVEZWNvZGU+PgpzdHJlYW0KeNp1kLFqhCEQhHufwie4uLs6qxBSBNJcF7ALqf7zJ0VSpLnnzyj8cAcXRMHdcecbw2947UFi4pJYUvSaTuIl9p/49DW+r1Ek9j1+PGfxjA3ipqlkVwiGG5pnTbwVT9hdqSlgBWDHYFRtmkxt7kMJaoYXFOp2QFO2LJldy+Y6TFm/oNFt47lj6KDmn4l0TZxJHno3DLjOe53VRVgmsfvSlJfPfr6LCzs1Uj/IezCZVTLhEVPJqCvFHZs3OovPFCTA8SPzTcqX2aGyrsmit1nGonvr4T38AR2eWv0KZW5kc3RyZWFtCmVuZG9iagoKOCAwIG9iago8PC9UeXBlL1BhZ2UvTWVkaWFCb3hbMCAwIDU5NSA4NDJdL1JvdGF0ZSAwL1Jlc291cmNlcyA0IDAgUi9QYXJlbnQgMiAwIFIvQ29udGVudHNbOSAwIFJdPj4KZW5kb2JqCgo5IDAgb2JqCjw8L0xlbmd0aCAyMjUvRmlsdGVyL0ZsYXRlRGVjb2RlPj4Kc3RyZWFtCnjabVCxSgUxEOzzFfmC52Y3mb2AWAg2dkI6sZAzh4UWNn6/szkQhUdYSHZndmaSvtL9SCULT8lNsm9yKd7y+Mw37/PjO5eSx5GfbyvQ3WAo2FVMLaqquKKjorlyuhEj7DmKG1HQGRi8EbPzdByYfL/icDIwyeNWZa9VshtnhobpldOl5OaV2+ov93AJBCs2r14jx4WYRiUNL9QupvrX6bx7GY//osIuXb1eyRp6+5mhnU4m03WPvLKcR1bOTxfU2jRc7Sxb3jvIhRIb3uJeF6/TufN1/TdPjw8jPaUfWMVa9gplbmRzdHJlYW0KZW5kb2JqCgp4cmVmCjAgMTAKMDAwMDAwMDAwMCA2NTUzNiBmIAowMDAwMDAwMDE2IDAwMDAwIG4gCjAwMDAwMDAwNjIgMDAwMDAgbiAKMDAwMDAwMDEyMCAwMDAwMCBuIAowMDAwMDAwMTgxIDAwMDAwIG4gCjAwMDAwMDAyMjIgMDAwMDAgbiAKMDAwMDAwMDMyOSAwMDAwMCBuIAowMDAwMDAwNDE4IDAwMDAwIG4gCjAwMDAwMDA3MDUgMDAwMDAgbiAKMDAwMDAwMDgxMiAwMDAwMCBuIAoKdHJhaWxlcgo8PC9TaXplIDEwL0luZm8gMyAwIFIvUm9vdCAxIDAgUj4+CnN0YXJ0eHJlZgoxMTA2CiUlRU9GCg=="
+    },
+    {
+      "key": "atlas_2023",
+      "title": "Atlas Transit 2023 Annual Report",
+      "filename": "atlas-transit-2023.pdf",
+      "sha256": "27335766e365a1cd6de28c5e97bf5851d5e1150bdfdded68452ccdec99395e35",
+      "size": 1345,
+      "pages": 2,
+      "base64": "JVBERi0xLjcKJcK1wrYKCjEgMCBvYmoKPDwvVHlwZS9DYXRhbG9nL1BhZ2VzIDIgMCBSPj4KZW5kb2JqCgoyIDAgb2JqCjw8L1R5cGUvUGFnZXMvQ291bnQgMi9LaWRzWzUgMCBSIDggMCBSXT4+CmVuZG9iagoKMyAwIG9iago8PC9UaXRsZShBdGxhcyBUcmFuc2l0IDIwMjMgQW5udWFsIFJlcG9ydCk+PgplbmRvYmoKCjQgMCBvYmoKPDwvRm9udDw8L2hlbHYgNiAwIFI+Pj4+CmVuZG9iagoKNSAwIG9iago8PC9UeXBlL1BhZ2UvTWVkaWFCb3hbMCAwIDU5NSA4NDJdL1JvdGF0ZSAwL1Jlc291cmNlcyA0IDAgUi9QYXJlbnQgMiAwIFIvQ29udGVudHNbNyAwIFJdPj4KZW5kb2JqCgo2IDAgb2JqCjw8L1R5cGUvRm9udC9TdWJ0eXBlL1R5cGUxL0Jhc2VGb250L0hlbHZldGljYS9FbmNvZGluZy9XaW5BbnNpRW5jb2Rpbmc+PgplbmRvYmoKCjcgMCBvYmoKPDwvTGVuZ3RoIDIxNy9GaWx0ZXIvRmxhdGVEZWNvZGU+PgpzdHJlYW0KeNp1kLFKhTEMhff/KfoE1yZpTloQB8HFTegmTv/tj4MOLj6/p0XRC1dKC0lOku90+9ju+yYp80jynKLmk4Sn/p5uXsfbZxJJ/UjPt0WiYIeEafYSCsEIQ4uimZFHxhFKjYMZgBWDUbVrNrV57VsJakY4nLoD0FysSGGXmTUdVpk/o3HbzvfA0EHNPxO5NXMmebi7YSB0xnVmF6FP4oil8buX/nhhF3ZqpL7i95epkEmuMXlBXS4u2KJxs4TqIsDPj8yeXM6zQmVdk0X/ehmL7qFvT9sXHq1a+AplbmRzdHJlYW0KZW5kb2JqCgo4IDAgb2JqCjw8L1R5cGUvUGFnZS9NZWRpYUJveFswIDAgNTk1IDg0Ml0vUm90YXRlIDAvUmVzb3VyY2VzIDQgMCBSL1BhcmVudCAyIDAgUi9Db250ZW50c1s5IDAgUl0+PgplbmRvYmoKCjkgMCBvYmoKPDwvTGVuZ3RoIDE5MC9GaWx0ZXIvRmxhdGVEZWNvZGU+PgpzdHJlYW0KeNpljz1uQjEQhHufwicA749nsYRSRKKhi+QOUSDwE0UoaHL+zHOBiKKVC+/MN/akZ/rsSXLhSK4lx65sJGruj7y9j++fLJL7kk97B1oYDIKrFlNbj2kJRYOjhlLd0VO4C0hQs6rDRAtu9Fw5DQsG7xcsQQKDHFOVO5dwOiZXnZpgMLGFM69M95pPHRXcmZgyqZKpsPD5D7JQeulZc+CTa3wneHtr8HHuxz+1YZum4f97v5qOyRx6+kq/ZpJEhAplbmRzdHJlYW0KZW5kb2JqCgp4cmVmCjAgMTAKMDAwMDAwMDAwMCA2NTUzNiBmIAowMDAwMDAwMDE2IDAwMDAwIG4gCjAwMDAwMDAwNjIgMDAwMDAgbiAKMDAwMDAwMDEyMCAwMDAwMCBuIAowMDAwMDAwMTgxIDAwMDAwIG4gCjAwMDAwMDAyMjIgMDAwMDAgbiAKMDAwMDAwMDMyOSAwMDAwMCBuIAowMDAwMDAwNDE4IDAwMDAwIG4gCjAwMDAwMDA3MDQgMDAwMDAgbiAKMDAwMDAwMDgxMSAwMDAwMCBuIAoKdHJhaWxlcgo8PC9TaXplIDEwL0luZm8gMyAwIFIvUm9vdCAxIDAgUj4+CnN0YXJ0eHJlZgoxMDcwCiUlRU9GCg=="
+    }
+  ],
+  "cases": [
+    {
+      "id": "atlas-revenue-2024",
+      "question": "What was Atlas Transit fiscal 2024 revenue? Give only the amount and currency.",
+      "kind": "answerable",
+      "accepted_answers": [
+        "CAD 47.2 million"
+      ],
+      "evidence": [
+        {
+          "document": "atlas_2024",
+          "page_number": 1,
+          "quote": "Atlas Transit reported fiscal 2024 revenue of CAD 47.2 million."
+        }
+      ]
+    },
+    {
+      "id": "atlas-revenue-2023",
+      "question": "What was Atlas Transit fiscal 2023 revenue? Give only the amount and currency.",
+      "kind": "answerable",
+      "accepted_answers": [
+        "CAD 39.8 million"
+      ],
+      "evidence": [
+        {
+          "document": "atlas_2023",
+          "page_number": 1,
+          "quote": "Atlas Transit reported fiscal 2023 revenue of CAD 39.8 million."
+        }
+      ]
+    },
+    {
+      "id": "atlas-buses-comparison",
+      "question": "How many electric buses did Atlas Transit purchase in fiscal 2023 and fiscal 2024? Answer as '2023: N; 2024: N'.",
+      "kind": "answerable",
+      "accepted_answers": [
+        "2023: 12; 2024: 18"
+      ],
+      "evidence": [
+        {
+          "document": "atlas_2023",
+          "page_number": 2,
+          "quote": "Atlas Transit purchased 12 electric buses during fiscal 2023."
+        },
+        {
+          "document": "atlas_2024",
+          "page_number": 2,
+          "quote": "Atlas Transit purchased 18 electric buses during fiscal 2024."
+        }
+      ]
+    },
+    {
+      "id": "unknown-atlas-revenue",
+      "question": "What was Atlas Transit's fiscal 2025 revenue?",
+      "kind": "unanswerable",
+      "accepted_answers": [
+        "The provided documents do not contain enough information to answer."
+      ],
+      "evidence": []
+    }
+  ]
+}

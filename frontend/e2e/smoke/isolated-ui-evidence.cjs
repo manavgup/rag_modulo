@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 
 const backend = new URL(process.env.E2E_BASE_URL);
 assert.equal(backend.protocol, 'http:');
@@ -23,12 +23,22 @@ const mime = {
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf',
 };
 const uuid = '[0-9a-f-]{36}';
+const functional = process.env.E2E_FUNCTIONAL_RAG === '1';
 const allowed = (method, pathname) =>
   (method === 'GET' && (
     ['/api/auth/userinfo', '/api/collections', '/api/conversations', '/api/podcasts/'].includes(pathname) ||
     new RegExp('^/api/collections/' + uuid + '(/questions)?$').test(pathname)
   )) ||
-  (method === 'POST' && pathname === '/api/collections');
+  (method === 'POST' && pathname === '/api/collections') ||
+  (functional && (
+    (method === 'POST' && (
+      new RegExp('^/api/collections/' + uuid + '/documents$').test(pathname) ||
+      pathname === '/api/conversations' ||
+      new RegExp('^/api/conversations/' + uuid + '/messages$').test(pathname) ||
+      pathname === '/api/search'
+    )) ||
+    (method === 'GET' && new RegExp('^/api/conversations/' + uuid + '(/messages)?$').test(pathname))
+  ));
 const log = [];
 const blocked = [];
 const server = http.createServer((req, res) => {
@@ -105,7 +115,7 @@ async function run() {
     await expect(page.getByText(identity.email, { exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(artifacts, 'ui-01-authenticated-collections.png'), fullPage: true });
 
-    const collectionName = 'UI Smoke Collection ' + randomUUID().slice(0, 8);
+    const collectionName = (functional ? 'Atlas Transit Golden Demo ' : 'UI Smoke Collection ') + randomUUID().slice(0, 8);
     await page.getByRole('button', { name: 'Add a collection' }).click();
     await page.getByPlaceholder('Enter collection name').fill(collectionName);
     const created = responseFor('POST', '/api/collections');
@@ -141,6 +151,7 @@ async function run() {
     assert(!log.some(line => /^GET \/api\/podcasts\/ -> [45][0-9]{2}$/.test(line)), 'Sidebar podcast list request failed');
     assert(!log.some(line => line.startsWith('Browser page error:')), 'Browser raised an uncaught page error');
     log.push('PASS: real React userinfo, collection create, refreshed persisted list and detail all verified');
+    if (functional) await runAtlas(page, origin, collection, responseFor);
   } catch (error) {
     log.push('FAIL: ' + (error.stack || error.message));
     if (page) await page.screenshot({ path: path.join(artifacts, 'ui-error.png'), fullPage: true }).catch(() => {});
@@ -151,6 +162,122 @@ async function run() {
     if (server.listening) await new Promise(resolve => server.close(resolve));
     fs.writeFileSync(path.join(artifacts, 'ui-browser.log'), log.join('\n') + '\n');
     console.log(log.join('\n'));
+  }
+}
+
+
+// Functional proof uses original fixture bytes, never an answer stub.
+async function runAtlas(page, origin, collection, responseFor) {
+  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'atlas-proof-fixtures.json'), 'utf8'));
+  assert.equal(fixture.source, 'manavgup/rag_modulo#837@8081a0e4e2fd1e4e7928cc326cca639d45868474');
+  const files = fixture.documents.map(doc => {
+    const buffer = Buffer.from(doc.base64, 'base64');
+    assert.equal(createHash('sha256').update(buffer).digest('hex'), doc.sha256);
+    assert.equal(buffer.length, doc.size);
+    fs.writeFileSync(path.join(artifacts, doc.filename), buffer);
+    return { name: doc.filename, mimeType: 'application/pdf', buffer };
+  });
+  const evidence = {
+    fixtureSource: fixture.source, pymupdf: fixture.pymupdf,
+    documents: fixture.documents.map(({ base64, ...doc }) => doc),
+    collection: { id: collection.id, name: collection.name, vector_db_name: collection.vector_db_name },
+    uploads: [], statusPolls: [], queries: [],
+    requestedCases: fixture.cases.map(({ id, question }) => ({ id, question })),
+  };
+  const save = () => fs.writeFileSync(path.join(artifacts, 'rag-functional-results.json'), JSON.stringify(evidence, null, 2));
+  save();
+  try {
+    await page.getByRole('button', { name: 'Add Documents' }).click();
+    await page.locator('#file-upload').setInputFiles(files);
+    for (const doc of fixture.documents) await expect(page.getByText(doc.filename, { exact: true })).toBeVisible();
+    await page.screenshot({ path: path.join(artifacts, 'rag-01-upload-modal.png'), fullPage: true });
+    const upload = responseFor('POST', '/api/collections/' + collection.id + '/documents');
+    await page.getByRole('button', { name: 'Upload', exact: true }).click();
+    const response = await upload;
+    const rawUpload = await response.text();
+    evidence.uploadHttpStatus = response.status();
+    fs.writeFileSync(path.join(artifacts, 'rag-upload-response.txt'), rawUpload);
+    save();
+    assert.equal(response.status(), 200, rawUpload.slice(0, 500));
+    await expect(page.getByRole('heading', { name: 'Upload Documents' })).not.toBeVisible();
+    evidence.uploads = JSON.parse(rawUpload);
+    assert.equal(evidence.uploads.length, fixture.documents.length);
+    for (const doc of fixture.documents) {
+      const row = evidence.uploads.find(item => item.filename === doc.filename);
+      assert(row && row.document_id && row.collection_id === collection.id, 'Missing upload identity: ' + doc.filename);
+      await expect(page.getByText(doc.filename, { exact: true })).toBeVisible();
+    }
+    await page.screenshot({ path: path.join(artifacts, 'rag-02-uploaded-documents.png'), fullPage: true });
+    save();
+
+    // Reload real UI and wait for actual backend indexing; optimistic file badges are not evidence.
+    let row;
+    for (let i = 0; i < 24; i++) {
+      const detail = responseFor('GET', '/api/collections/' + collection.id);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const result = await detail;
+      const text = await result.text();
+      assert.equal(result.status(), 200, text.slice(0, 500));
+      row = JSON.parse(text);
+      evidence.statusPolls.push({ timestamp: new Date().toISOString(), httpStatus: result.status(),
+        status: row.status, files: row.files, vector_db_name: row.vector_db_name });
+      save();
+      log.push('Actual index status: ' + row.status + '; files ' + row.files.length);
+      await expect(page.getByRole('heading', { name: collection.name })).toBeVisible();
+      await page.screenshot({ path: path.join(artifacts, 'rag-03-index-status.png'), fullPage: true });
+      if (['completed', 'ready', 'error'].includes(row.status)) break;
+      await new Promise(resolve => setTimeout(resolve, 5000));
+    }
+    if (!row || !['completed', 'ready'].includes(row.status) ||
+        row.files.length !== fixture.documents.length || !row.files.every(file => file.chunk_count > 0)) {
+      evidence.outcome = 'BLOCKED: actual collection did not complete indexing with nonzero chunks; queries not executed';
+      evidence.chatButtonEnabled = await page.getByRole('button', { name: 'Chat', exact: true }).isEnabled();
+      save();
+      throw new Error(evidence.outcome + ' (status=' + (row && row.status) + ')');
+    }
+
+    // Only if real indexing passed, submit questions through the actual chat UI.
+    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await page.getByRole('button', { name: /New Conversation/ }).click();
+    await page.getByLabel('Enable Citations (Structured Output)').check();
+    const failures = [];
+    const normalized = value => String(value).trim().replace(/\s+/g, ' ');
+    for (const c of fixture.cases) {
+      const input = page.getByPlaceholder('Ask a question about your documents...');
+      await expect(input).toBeEnabled({ timeout: 120000 });
+      await input.fill(c.question);
+      const pending = page.waitForResponse(response => {
+        const target = new URL(response.url());
+        return response.request().method() === 'POST' && target.origin === origin &&
+          (target.pathname === '/api/search' || new RegExp('^/api/conversations/' + uuid + '/messages$').test(target.pathname));
+      }, { timeout: 120000 });
+      await input.press('Enter');
+      const actual = await pending;
+      const raw = await actual.text();
+      fs.writeFileSync(path.join(artifacts, 'rag-query-' + c.id + '.txt'), raw);
+      let data;
+      try { data = JSON.parse(raw); } catch { data = {}; }
+      const answer = data.answer || data.content || '';
+      const citations = data.structured_answer?.citations || data.metadata?.search_metadata?.structured_answer?.citations || [];
+      evidence.queries.push({ case: c.id, question: c.question, httpStatus: actual.status(), answer, citations });
+      save();
+      await expect(input).toBeEnabled({ timeout: 120000 });
+      await page.screenshot({ path: path.join(artifacts, 'rag-query-' + c.id + '.png'), fullPage: true });
+      const ids = new Map(fixture.documents.map(doc => [doc.key, evidence.uploads.find(item => item.filename === doc.filename).document_id]));
+      const answerMatches = c.accepted_answers.some(expected => normalized(expected) === normalized(answer));
+      const citationMatches = c.kind === 'unanswerable' ? citations.length === 0 :
+        citations.length > 0 && c.evidence.every(expected => citations.some(citation =>
+          citation.document_id === ids.get(expected.document) && citation.page_number === expected.page_number &&
+          normalized(citation.excerpt || '').includes(normalized(expected.quote))));
+      if (![200, 201].includes(actual.status()) || !answerMatches || !citationMatches) failures.push(c.id);
+    }
+    evidence.outcome = failures.length ? 'FAIL: incorrect/missing answer or citation: ' + failures.join(', ') : 'PASS: actual exact answer and citation cases';
+    save();
+    assert.deepEqual(failures, [], evidence.outcome);
+  } catch (error) {
+    evidence.error = error.message;
+    save();
+    throw error;
   }
 }
 
