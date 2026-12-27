@@ -1,4 +1,4 @@
-name: IBM and RBC Actual Report RAG Proof
+name: IBM and RBC Complete Original Report RAG Proof
 
 on:
   push:
@@ -15,7 +15,7 @@ jobs:
   http-smoke:
     name: Real HTTP smoke (isolated services)
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
         with:
@@ -68,23 +68,78 @@ jobs:
           set -o pipefail
           { sha256sum package-lock.json > "$RUNNER_TEMP/frontend-lock.sha256" && npm ci --no-audit --no-fund && npm run build && sha256sum -c "$RUNNER_TEMP/frontend-lock.sha256" && ./node_modules/.bin/playwright install --with-deps chromium; } |& tee "$E2E_ARTIFACT_DIR/frontend-build.log"
 
-      - name: Run real HTTP smoke and browser proof against new isolated service stack
+      - name: Start isolated full-report runtime and wait for real upload checkpoint
+        id: runtime-start
         env:
           E2E_UI_EVIDENCE: "1"
           E2E_FUNCTIONAL_RAG: "1"
         run: |
-          set -o pipefail
-          bash scripts/run-e2e.sh --smoke |& tee "$E2E_ARTIFACT_DIR/runner.log"
+          set -euo pipefail
+          free -h
+          df -h "$RUNNER_TEMP"
+          # Same ephemeral job runner; process remains alive between steps.
+          # Preserve the exact exit status and collect resource telemetry without changing the app.
+          nohup bash -c '
+            set +e
+            (
+              while true; do
+                date -Is
+                free -m
+                df -h "$RUNNER_TEMP"
+                timeout 20s docker stats --no-stream || true
+                sleep 60
+              done
+            ) >> "$E2E_ARTIFACT_DIR/resources.log" 2>&1 &
+            monitor=$!
+            bash scripts/run-e2e.sh --smoke > "$E2E_ARTIFACT_DIR/runner.log" 2>&1
+            status=$?
+            kill "$monitor" 2>/dev/null || true
+            printf "%s\n" "$status" > "$RUNNER_TEMP/full-proof.exit.tmp"
+            mv "$RUNNER_TEMP/full-proof.exit.tmp" "$RUNNER_TEMP/full-proof.exit"
+          ' </dev/null >/dev/null 2>&1 &
+          for ((i=0; i<150; i++)); do
+            if [[ -f "$E2E_ARTIFACT_DIR/upload-checkpoint.ready" || -f "$RUNNER_TEMP/full-proof.exit" ]]; then break; fi
+            sleep 10
+          done
+          if [[ -f "$E2E_ARTIFACT_DIR/upload-checkpoint.ready" ]]; then
+            mkdir "$RUNNER_TEMP/upload-checkpoint"
+            cp "$E2E_ARTIFACT_DIR"/annual-01-upload-modal.png "$E2E_ARTIFACT_DIR"/annual-02-uploaded-documents.png "$E2E_ARTIFACT_DIR"/annual-upload-response.txt "$E2E_ARTIFACT_DIR"/annual-proof-manifest.json "$E2E_ARTIFACT_DIR"/upload-checkpoint.ready "$RUNNER_TEMP/upload-checkpoint/"
+            echo "FULL_UPLOAD_CHECKPOINT=true" >> "$GITHUB_ENV"
+          else
+            echo "Upload checkpoint not yet reached; continuing until bounded runtime completion."
+          fi
+
+      - name: Retain actual complete PDF upload checkpoint
+        if: env.FULL_UPLOAD_CHECKPOINT == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ibm-rbc-full-original-upload-checkpoint
+          path: ${{ runner.temp }}/upload-checkpoint/
+          if-no-files-found: error
+
+      - name: Wait for actual chunk storage and bounded query
+        if: ${{ !cancelled() && steps.runtime-start.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          while [[ ! -f "$RUNNER_TEMP/full-proof.exit" ]]; do
+            tail -n 5 "$E2E_ARTIFACT_DIR/runner.log" || true
+            sleep 30
+          done
+          tail -n 80 "$E2E_ARTIFACT_DIR/runner.log" || true
+          status=$(cat "$RUNNER_TEMP/full-proof.exit")
+          [[ "$status" == "0" ]] || exit "$status"
           test -s "$E2E_ARTIFACT_DIR/e2e-junit.xml"
           test -s "$E2E_ARTIFACT_DIR/ui-01-authenticated-collections.png"
           test -s "$E2E_ARTIFACT_DIR/ui-02-created-collection.png"
           test -s "$E2E_ARTIFACT_DIR/ui-03-persisted-collection-detail.png"
+          test -s "$E2E_ARTIFACT_DIR/annual-02-uploaded-documents.png"
+          test -s "$E2E_ARTIFACT_DIR/annual-03-persisted-chunks.png"
           test -s "$E2E_ARTIFACT_DIR/annual-functional-results.json"
 
       - name: Retain smoke evidence and service logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ibm-rbc-actual-report-evidence
+          name: ibm-rbc-full-original-report-evidence
           path: ${{ runner.temp }}/smoke-evidence/
           if-no-files-found: warn

@@ -8,24 +8,7 @@
       "full_filename": "ibm-2025-full.pdf",
       "full_sha256": "2d31534fce2e7cc0a462ebaac864677a465bf0491c9871cd862586e1b0543114",
       "full_pages": 124,
-      "excerpt_filename": "ibm-fy2025-annual-report-original-p10-22.pdf",
-      "excerpt_sha256": "d94d98fa880cd34b83cdb8dfa7fc42045d7cbf2ec4e70bf100f4d0527e4bb397",
-      "excerpt_pages": 13,
-      "physical_page_mapping": {
-        "1": 10,
-        "2": 11,
-        "3": 12,
-        "4": 13,
-        "5": 14,
-        "6": 15,
-        "7": 16,
-        "8": 17,
-        "9": 18,
-        "10": 19,
-        "11": 20,
-        "12": 21,
-        "13": 22
-      }
+      "full_bytes": 3644305
     },
     {
       "company": "rbc2025",
@@ -34,23 +17,7 @@
       "full_filename": "rbc-2025-full.pdf",
       "full_sha256": "a0e79381aea04b357ced6ed112c524ef102516631f62fe8860e2e6d0fbcfaecc",
       "full_pages": 246,
-      "excerpt_filename": "rbc-2025-annual-excerpt-original-p24-35.pdf",
-      "excerpt_sha256": "e93c27645cc1214e21e5dd8bf8fbfcdf5fc86b7ebb30fd2f26b00efe721a31f7",
-      "excerpt_pages": 12,
-      "physical_page_mapping": {
-        "1": 24,
-        "2": 25,
-        "3": 26,
-        "4": 27,
-        "5": 28,
-        "6": 29,
-        "7": 30,
-        "8": 31,
-        "9": 32,
-        "10": 33,
-        "11": 34,
-        "12": 35
-      }
+      "full_bytes": 13863652
     }
   ]
 }

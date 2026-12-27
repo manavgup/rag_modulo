@@ -111,9 +111,9 @@ started=true
 docker run --rm --network none --label "com.docker.compose.project=$project" \
     --user "$(id -u):$(id -g)" \
     -v "$ATLAS_DOCLING_ASSETS/annual:/annual" \
-    -v "$root/frontend/e2e/smoke/prepare-annual-excerpts.py:/proof/prepare-annual-excerpts.py:ro" \
+    -v "$root/frontend/e2e/smoke/verify-full-annual-reports.py:/proof/verify-full-annual-reports.py:ro" \
     -v "$root/frontend/e2e/smoke/annual-report-provenance.json:/proof/annual-report-provenance.json:ro" \
-    "$ATLAS_BACKEND_PROOF_IMAGE" python /proof/prepare-annual-excerpts.py |& tee "$artifact_dir/annual-provenance.log"
+    "$ATLAS_BACKEND_PROOF_IMAGE" python /proof/verify-full-annual-reports.py |& tee "$artifact_dir/annual-provenance.log"
 cp "$ATLAS_DOCLING_ASSETS/annual/annual-proof-manifest.json" "$artifact_dir/annual-proof-manifest.json"
 "${compose[@]}" up -d --wait --wait-timeout 300
 address=$("${compose[@]}" port backend-e2e 8000)
@@ -148,11 +148,12 @@ if [[ "${E2E_UI_EVIDENCE:-0}" == "1" ]]; then
         annual_status=0
         annual_id=$(poetry run python -c 'import json,sys; from uuid import UUID; print(UUID(json.load(open(sys.argv[1]))["collection"]["id"]))' "$artifact_dir/annual-functional-results.json")
         annual_manifest=$(base64 -w0 "$artifact_dir/annual-proof-manifest.json")
+        annual_counts=$(poetry run python -c 'import json,sys; print(json.dumps({row["document_id"]:row["chunk_count"] for row in (json.load(open(sys.argv[1])).get("uiStoredChunks") or [])}))' "$artifact_dir/annual-functional-results.json")
         annual_query=""
         if [[ -f "$artifact_dir/annual-query-rbc-fy2025.txt" ]]; then
             annual_query=$(base64 -w0 "$artifact_dir/annual-query-rbc-fy2025.txt")
         fi
-        "${compose[@]}" exec -T -e ANNUAL_PROOF_COLLECTION_ID="$annual_id" -e ANNUAL_PROOF_MANIFEST="$annual_manifest" -e ANNUAL_QUERY_RESULT="$annual_query" backend-e2e python - < frontend/e2e/smoke/inspect-annual-report-chunks.py |& tee "$artifact_dir/annual-stored-chunks.log" || annual_status=$?
+        "${compose[@]}" exec -T -e ANNUAL_PROOF_COLLECTION_ID="$annual_id" -e ANNUAL_PROOF_MANIFEST="$annual_manifest" -e ANNUAL_QUERY_RESULT="$annual_query" -e ANNUAL_UI_COUNTS="$annual_counts" backend-e2e python - < frontend/e2e/smoke/inspect-annual-report-chunks.py |& tee "$artifact_dir/annual-stored-chunks.log" || annual_status=$?
         if [[ "$browser_status" == 0 && "$annual_status" != 0 ]]; then browser_status=$annual_status; fi
     fi
     if [[ "$browser_status" != 0 ]]; then exit "$browser_status"; fi

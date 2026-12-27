@@ -117,7 +117,7 @@ async function run() {
     await expect(page.getByText(identity.email, { exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(artifacts, 'ui-01-authenticated-collections.png'), fullPage: true });
 
-    const collectionName = (functional ? 'Annual Report Real Excerpts IBM and RBC ' : 'UI Smoke Collection ') + randomUUID().slice(0, 8);
+    const collectionName = (functional ? 'Full Annual Reports IBM and RBC ' : 'UI Smoke Collection ') + randomUUID().slice(0, 8);
     await page.getByRole('button', { name: 'Add a collection' }).click();
     await page.getByPlaceholder('Enter collection name').fill(collectionName);
     const created = responseFor('POST', '/api/collections');
@@ -179,12 +179,13 @@ async function runReports(page, origin, collection, responseFor) {
   const manifest = JSON.parse(fs.readFileSync(path.join(process.env.ATLAS_DOCLING_ASSETS,'annual','annual-proof-manifest.json'),'utf8'));
   assert.deepEqual(manifest.documents.map(doc=>doc.company).sort(), ['ibm2025','rbc2025']);
   const files = manifest.documents.map(doc=>{
-    const buffer=fs.readFileSync(path.join(process.env.ATLAS_DOCLING_ASSETS,'annual',doc.excerpt_filename));
-    assert.equal(createHash('sha256').update(buffer).digest('hex'),doc.excerpt_sha256);
-    return {name:doc.excerpt_filename,mimeType:'application/pdf',buffer};
+    const buffer=fs.readFileSync(path.join(process.env.ATLAS_DOCLING_ASSETS,'annual',doc.full_filename));
+    assert.equal(buffer.length,doc.full_bytes);
+    assert.equal(createHash('sha256').update(buffer).digest('hex'),doc.full_sha256);
+    return {name:doc.full_filename,mimeType:'application/pdf',buffer};
   });
   const evidence = {
-    fixtureSource: 'Actual public IBM FY2025 annual report byte-identical to supplied PDF and actual RBC FY2025 annual report, bounded original-page excerpts',
+    fixtureSource: 'Actual public IBM FY2025 annual report byte-identical to supplied PDF and actual RBC FY2025 annual report, complete original PDFs, unmodified',
     documents:manifest.documents, collection:{id:collection.id,name:collection.name,vector_db_name:collection.vector_db_name},
     uploads:[],statusPolls:[],queries:[],uiStoredChunks:null
   };
@@ -193,7 +194,7 @@ async function runReports(page, origin, collection, responseFor) {
   try {
     await page.getByRole('button',{name:'Add Documents'}).click();
     await page.locator('#file-upload').setInputFiles(files);
-    for(const doc of manifest.documents) await expect(page.getByText(doc.excerpt_filename,{exact:true})).toBeVisible();
+    for(const doc of manifest.documents) await expect(page.getByText(doc.full_filename,{exact:true})).toBeVisible();
     await page.screenshot({path:path.join(artifacts,prefix+'01-upload-modal.png'),fullPage:true});
     const pending= responseFor('POST','/api/collections/'+collection.id+'/documents');
     await page.getByRole('button',{name:'Upload',exact:true}).click();
@@ -205,17 +206,19 @@ async function runReports(page, origin, collection, responseFor) {
     evidence.uploads=JSON.parse(raw);
     assert.equal(evidence.uploads.length,2);
     for(const doc of manifest.documents){
-      const row=evidence.uploads.find(item=>item.filename===doc.excerpt_filename);
-      assert(row && row.document_id && row.collection_id===collection.id && row.file_size_bytes>0);
-      await expect(page.getByText(doc.excerpt_filename,{exact:true})).toBeVisible();
+      const row=evidence.uploads.find(item=>item.filename===doc.full_filename);
+      assert(row && row.document_id && row.collection_id===collection.id && row.file_size_bytes===doc.full_bytes);
+      await expect(page.getByText(doc.full_filename,{exact:true})).toBeVisible();
     }
     await page.screenshot({path:path.join(artifacts,prefix+'02-uploaded-documents.png'),fullPage:true});
     save();
+    fs.writeFileSync(path.join(artifacts,'upload-checkpoint.ready'),'Two exact full original documents uploaded via real UI and HTTP 200\n');
+    console.log('PASS COMPLETE ORIGINAL PDF UPLOAD',JSON.stringify(evidence.uploads));
 
     // Request actual status independently of rendering while synchronous real CPU
     // ingestion may block the backend. No new collection or fake state on timeout.
     let row;
-    const deadline=Date.now()+20*60*1000;
+    const deadline=Date.now()+145*60*1000;
     async function captureCounts(actual, filename) {
       await page.reload({waitUntil:'domcontentloaded',timeout:60000});
       await expect(page.getByRole('heading',{name:collection.name})).toBeVisible({timeout:60000});
@@ -236,7 +239,8 @@ async function runReports(page, origin, collection, responseFor) {
         if(result.status()!==200) { log.push('Actual report status HTTP '+result.status()); await new Promise(r=>setTimeout(r,5000)); continue; }
         row=await result.json();
         evidence.statusPolls.push({timestamp:new Date().toISOString(),httpStatus:result.status(),status:row.status,files:row.files,vector_db_name:row.vector_db_name});
-        log.push('Actual reports status '+row.status+' counts '+JSON.stringify(row.files.map(f=>({name:f.filename,count:f.chunk_count}))));
+        const statusLine='Actual reports status '+row.status+' counts '+JSON.stringify(row.files.map(f=>({name:f.filename,count:f.chunk_count})));
+        log.push(statusLine); console.log(statusLine);
         save();
         const nonzero=row.files.length===2 && row.files.every(f=>f.chunk_count>1);
         if(nonzero && !evidence.uiStoredChunks) {
@@ -245,7 +249,7 @@ async function runReports(page, origin, collection, responseFor) {
         }
         if(['completed','ready','error'].includes(row.status)) break;
       } catch(error) { log.push('Actual status poll retry: '+error.message); }
-      await new Promise(r=>setTimeout(r,5000));
+      await new Promise(r=>setTimeout(r,15000));
     }
     assert(row && row.files.length===2 && row.files.every(f=>f.chunk_count>1),'Both reports must have >1 real stored chunks');
     if(!evidence.uiStoredChunks) await captureCounts(row,prefix+'03-persisted-chunks.png');
@@ -278,8 +282,8 @@ async function runReports(page, origin, collection, responseFor) {
     if(citations.length&&await citeButton.isVisible()) await citeButton.click();
     await page.screenshot({path:path.join(artifacts,prefix+'05-generated-answer.png'),fullPage:true});
     const rbc=manifest.documents.find(d=>d.company==='rbc2025');
-    const rbcId=evidence.uploads.find(d=>d.filename===rbc.excerpt_filename).document_id;
-    const validCitation=citations.some(c=>c.document_id===rbcId&&c.page_number===2&&c.chunk_id&&String(c.excerpt).includes('20,369'));
+    const rbcId=evidence.uploads.find(d=>d.filename===rbc.full_filename).document_id;
+    const validCitation=citations.some(c=>c.document_id===rbcId&&c.page_number===25&&c.chunk_id&&String(c.excerpt).includes('20,369'));
     const correctAmount=/20,369|20\.369|20369/.test(answer)&&/CAD|Canadian dollars|C\$/i.test(answer);
     evidence.outcome=correctAmount&&validCitation?'PASS factual answer and provisional citation (stored quote verification still required)':'FAIL factual answer or strict citation metadata';
     save();
