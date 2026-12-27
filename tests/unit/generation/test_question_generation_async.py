@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
@@ -132,11 +133,16 @@ def test_batch_repeated_calls_close_their_own_async_clients(
     provider_transport: tuple[OpenAILLM, list[AsyncOpenAI], list[str]], question_template: PromptTemplateBase
 ) -> None:
     provider, clients, requests = provider_transport
-    for _ in range(2):
-        assert provider.generate_text(uuid4(), ["one", "two"], template=question_template) == [
-            "What fact is stated?",
-            "What fact is stated?",
-        ]
+    # asyncio.run intentionally clears its thread's current loop. Isolate that
+    # lifecycle from the test runner, while still exercising repeated sync calls.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        for _ in range(2):
+            assert pool.submit(
+                provider.generate_text, uuid4(), ["one", "two"], template=question_template
+            ).result() == [
+                "What fact is stated?",
+                "What fact is stated?",
+            ]
     assert len(requests) == 4
     assert len(clients) == 2
     assert all(client.is_closed() for client in clients)
@@ -146,8 +152,8 @@ def test_failed_batch_closes_async_client(
     provider_transport: tuple[OpenAILLM, list[AsyncOpenAI], list[str]], question_template: PromptTemplateBase
 ) -> None:
     provider, clients, requests = provider_transport
-    with pytest.raises(LLMProviderError, match="test rejection"):
-        provider.generate_text(uuid4(), ["invalid request"], template=question_template)
+    with ThreadPoolExecutor(max_workers=1) as pool, pytest.raises(LLMProviderError, match="test rejection"):
+        pool.submit(provider.generate_text, uuid4(), ["invalid request"], template=question_template).result()
     assert len(requests) == 1
     assert len(clients) == 1
     assert clients[0].is_closed()
