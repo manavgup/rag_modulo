@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      # Only trigger builds when code, build configuration or dependencies change
+      # Only trigger builds when code, build configuration or dependencies change.
       # The backend Dockerfile uses the project root as its build context.
       # Its backend/Dockerfile.backend.dockerignore is covered by backend/**.
       # Keep shared backend inputs aligned with dev-environment-ci.yml.
@@ -12,20 +12,37 @@ on:
       - "poetry.lock"
       - "backend/**"
       - "frontend/**"
+      - "scripts/image-publish-gate.py"
       - ".github/workflows/publish.yml"
       - "!**/*.md" # Exclude markdown files
       - "!**/docs/**" # Exclude documentation
-  workflow_dispatch: # Allow manual trigger
+  workflow_dispatch: # Allows rerunning on current main; never from a feature branch.
 
 permissions:
   contents: read
-  packages: write
-  id-token: write
+
+env:
+  IMAGE_REPO: ghcr.io/manavgup/rag_modulo
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  build-and-publish:
+  build-and-verify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      frontend-digest: ${{ steps.build-frontend.outputs.digest }}
+      backend-digest: ${{ steps.build-backend.outputs.digest }}
     steps:
+      - name: Require main publication context
+        run: |
+          test "$GITHUB_REPOSITORY" = "manavgup/rag_modulo"
+          test "$GITHUB_REF" = "refs/heads/main"
+
       - name: Checkout code repository
         uses: actions/checkout@v5
 
@@ -39,7 +56,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push frontend
+      # Candidate tags identify unverified output and never overlap published
+      # aliases. One build per image; Trivy and promotion use its exact digest.
+      - name: Build and push frontend candidate
+        id: build-frontend
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
@@ -47,13 +67,12 @@ jobs:
           push: true
           platforms: linux/amd64
           tags: |
-            ghcr.io/manavgup/rag_modulo/frontend:1.0.${{ github.run_number }}
-            ghcr.io/manavgup/rag_modulo/frontend:0.8.0
-            ghcr.io/manavgup/rag_modulo/frontend:latest
+            ${{ env.IMAGE_REPO }}/frontend:candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Build and push backend
+      - name: Build and push backend candidate
+        id: build-backend
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -61,8 +80,111 @@ jobs:
           push: true
           platforms: linux/amd64
           tags: |
-            ghcr.io/manavgup/rag_modulo/backend:1.0.${{ github.run_number }}
-            ghcr.io/manavgup/rag_modulo/backend:0.8.0
-            ghcr.io/manavgup/rag_modulo/backend:latest
+            ${{ env.IMAGE_REPO }}/backend:candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Require both build outputs
+        env:
+          FRONTEND_DIGEST: ${{ steps.build-frontend.outputs.digest }}
+          BACKEND_DIGEST: ${{ steps.build-backend.outputs.digest }}
+        run: |
+          [[ "$FRONTEND_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$BACKEND_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+
+      # Exit 0 on findings only so we can retain a complete report. Scanner
+      # execution errors fail the action; Python enforces the promotion policy,
+      # report identity, package inventory, and unsupported OS check.
+      - name: Scan exact frontend digest
+        id: scan-frontend
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        env:
+          TRIVY_IMAGE_SRC: remote
+          TRIVY_PLATFORM: linux/amd64
+        with:
+          version: v0.69.3
+          scan-type: image
+          image-ref: ghcr.io/manavgup/rag_modulo/frontend@${{ steps.build-frontend.outputs.digest }}
+          scanners: vuln
+          format: json
+          output: frontend-image-scan.json
+          timeout: "10m"
+          list-all-pkgs: "true"
+          ignore-unfixed: "false"
+          severity: "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL"
+          exit-code: "0"
+
+      - name: Scan exact backend digest
+        id: scan-backend
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        env:
+          TRIVY_IMAGE_SRC: remote
+          TRIVY_PLATFORM: linux/amd64
+        with:
+          version: v0.69.3
+          scan-type: image
+          image-ref: ghcr.io/manavgup/rag_modulo/backend@${{ steps.build-backend.outputs.digest }}
+          scanners: vuln
+          format: json
+          output: backend-image-scan.json
+          timeout: "10m"
+          list-all-pkgs: "true"
+          ignore-unfixed: "false"
+          severity: "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL"
+          exit-code: "0"
+
+      - name: Validate both image scan reports
+        env:
+          FRONTEND_DIGEST: ${{ steps.build-frontend.outputs.digest }}
+          BACKEND_DIGEST: ${{ steps.build-backend.outputs.digest }}
+        run: |
+          # Evaluate both reports even if one fails, but never suppress the result.
+          status=0
+          python scripts/image-publish-gate.py verify frontend \
+            "ghcr.io/manavgup/rag_modulo/frontend@$FRONTEND_DIGEST" frontend-image-scan.json || status=1
+          python scripts/image-publish-gate.py verify backend \
+            "ghcr.io/manavgup/rag_modulo/backend@$BACKEND_DIGEST" backend-image-scan.json || status=1
+          exit "$status"
+
+      - name: Retain image scan evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-scan-${{ github.sha }}-run-${{ github.run_attempt }}
+          path: |
+            frontend-image-scan.json
+            backend-image-scan.json
+          if-no-files-found: error
+          retention-days: 30
+
+  promote:
+    needs: build-and-verify
+    runs-on: ubuntu-latest
+    # GitHub's queue is not FIFO. The script refuses stale main commits after
+    # this lock is acquired, so an older run cannot overwrite a newer release.
+    concurrency:
+      group: rag-modulo-image-promotion
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout exact source commit
+        uses: actions/checkout@v5
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote verified image digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FRONTEND_DIGEST: ${{ needs.build-and-verify.outputs.frontend-digest }}
+          BACKEND_DIGEST: ${{ needs.build-and-verify.outputs.backend-digest }}
+        run: python scripts/image-publish-gate.py promote "$FRONTEND_DIGEST" "$BACKEND_DIGEST"
