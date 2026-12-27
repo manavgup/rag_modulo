@@ -3,7 +3,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import UUID4
 
 from core.authorization import authorize_decorator
@@ -53,7 +53,9 @@ async def create_user(user_input: UserInput, service: Annotated[UserService, Dep
     },
 )
 @authorize_decorator(role="user")
-async def get_user(user_id: UUID4, user: Annotated[UserOutput, Depends(verify_user_access)]) -> UserOutput:
+async def get_user(
+    user_id: UUID4, request: Request, user: Annotated[UserOutput, Depends(verify_user_access)]
+) -> UserOutput:
     """Retrieve details for a specific user."""
     # User access is already verified by dependency
     return user
