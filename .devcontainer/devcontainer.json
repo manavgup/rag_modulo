@@ -119,6 +119,6 @@
   },
   "onCreateCommand": "bash -c 'cp .env.example .env && echo \"✅ Environment file created from .env.example\"'",
   "postCreateCommand": "bash .devcontainer/post-create.sh",
-  "postStartCommand": "bash -c 'make create-infra-volumes && docker compose -f docker-compose-infra.yml up -d && echo \"✅ Infrastructure containers started (Postgres, Milvus, MinIO, MLFlow)\"'",
-  "postAttachCommand": "bash -c 'echo \"\" && echo \"🚀 RAG Modulo Codespace Ready!\" && echo \"\" && echo \"Quick Start:\" && echo \"  Terminal 1: make local-dev-backend\" && echo \"  Terminal 2: make local-dev-frontend\" && echo \"\" && echo \"Or run: make local-dev-all (starts everything in background)\" && echo \"\"'"
+  "postStartCommand": "make local-dev-infra",
+  "postAttachCommand": "bash -c 'echo \"\" && echo \"RAG Modulo Codespace attached (infrastructure readiness is checked by local-dev-infra)\" && echo \"\" && echo \"Quick Start:\" && echo \"  Terminal 1: make local-dev-backend\" && echo \"  Terminal 2: make local-dev-frontend\" && echo \"\" && echo \"Or run: make local-dev-all (starts everything in background)\" && echo \"\"'"
 }
