@@ -228,15 +228,27 @@ def test_fixed_high_critical_findings_block_promotion(tmp_path: Path, severity: 
     assert "CVE-TEST-0000" in result.stderr
 
 
-def test_unfixed_and_lower_severity_are_reported_not_hidden(tmp_path: Path) -> None:
+@pytest.mark.parametrize("severity", ["HIGH", "CRITICAL"])
+def test_unfixed_high_critical_findings_block_promotion(tmp_path: Path, severity: str) -> None:
     data = report("backend", BACKEND_DIGEST)
-    data["Results"][1]["Vulnerabilities"] = [finding("CRITICAL"), finding("MEDIUM", "1.1")]
+    data["Results"][1]["Vulnerabilities"] = [finding(severity)]
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(data))
+    result = verify("backend", BACKEND_DIGEST, path)
+    assert result.returncode != 0
+    assert "unfixed HIGH/CRITICAL=1" in result.stdout
+    assert "CVE-TEST-0000" in result.stderr
+    assert "no fixed version reported" in result.stderr
+
+
+def test_lower_severity_is_reported_without_claiming_vulnerability_free_image(tmp_path: Path) -> None:
+    data = report("backend", BACKEND_DIGEST)
+    data["Results"][1]["Vulnerabilities"] = [finding("MEDIUM", "1.1")]
     path = tmp_path / "report.json"
     path.write_text(json.dumps(data))
     result = verify("backend", BACKEND_DIGEST, path)
     assert result.returncode == 0
-    assert "unfixed HIGH/CRITICAL=1" in result.stdout
-    assert "CVE-TEST-0000" in result.stdout
+    assert "total findings=1" in result.stdout
     assert "not a vulnerability-free image" in result.stdout
 
 

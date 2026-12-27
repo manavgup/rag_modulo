@@ -104,8 +104,9 @@ def verify_image(service: str, ref: str, report_path: Path) -> None:
     print(f"fixed HIGH/CRITICAL={len(fixed)}; unfixed HIGH/CRITICAL={len(unfixed)}")
     for vulnerability in unfixed:
         print(
-            f"UNFIXED {vulnerability['Severity']} {vulnerability['VulnerabilityID']} "
-            f"{vulnerability['PkgName']} {vulnerability['InstalledVersion']}"
+            f"BLOCKING {vulnerability['Severity']} {vulnerability['VulnerabilityID']} "
+            f"{vulnerability['PkgName']} {vulnerability['InstalledVersion']} (no fixed version reported)",
+            file=sys.stderr,
         )
     for vulnerability in fixed:
         print(
@@ -113,10 +114,10 @@ def verify_image(service: str, ref: str, report_path: Path) -> None:
             f"{vulnerability['PkgName']} {vulnerability['InstalledVersion']} -> {vulnerability['FixedVersion']}",
             file=sys.stderr,
         )
-    require(not fixed, "fixed HIGH/CRITICAL findings block image promotion")
-    # Explicit baseline: all findings retained; only fixable HIGH/CRITICAL and
-    # incomplete scans block this gate. This isn't a full security sign-off.
-    print("Met fixed HIGH/CRITICAL promotion policy; not a vulnerability-free image.")
+    # No automatic waiver for unfixed findings. Any future exception policy
+    # requires an explicit, independently reviewed, time-bound decision.
+    require(not high, "all HIGH/CRITICAL findings (fixed and unfixed) block image promotion")
+    print("Met HIGH/CRITICAL promotion policy; not a vulnerability-free image.")
 
 
 def command(*args: str) -> str:
