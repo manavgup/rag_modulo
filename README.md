@@ -256,15 +256,36 @@ Codespaces development infrastructure uses a separate Docker-managed volume proj
 PostgreSQL and RustFS access. Use `make local-dev-infra`, `make local-dev-status`,
 `make local-dev-stop` and `make logs`, or `bash scripts/infra-compose.sh ps`
 for direct diagnostics; do not run the bare `docker compose -f docker-compose-infra.yml`
-command in Codespaces because that selects the old bind-backed storage. To enable
+command for routine Codespaces startup because that selects the old bind-backed
+storage. Explicit legacy recovery is described below. To enable
 MCP, set `COMPOSE_PROFILES=mcp` before calling the selector. Ordinary local
 development continues using the existing bind directories.
 Older Codespaces with nonempty `volumes/` infrastructure data or old containers
-are intentionally blocked: stop the old stack and back up the correlated data
-before an explicit migration or use a clean Codespace. No automatic migration
-or deletion is performed. Managed volumes persist through an ordinary Compose
-stop/down on the same Docker daemon. Back up development data before a Codespace
-rebuild, reset, deletion, or any explicit volume removal.
+are intentionally blocked. `make local-dev-stop` only stops the managed
+`rag-modulo-codespaces` project; it fails rather than reporting success if foreign
+infrastructure containers still exist. It does not remove them for you.
+
+For intentional legacy recovery, identify the actual legacy project and service
+labels (including stopped containers):
+
+```sh
+docker ps -a --format '{{.Names}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}'
+```
+
+After verifying the exact old project and Compose inputs, the old containerless
+stack using only the base file can be stopped and its containers removed with
+`docker compose -p <verified-legacy-project> -f docker-compose-infra.yml down`
+(replace the placeholder with the verified label; **never use `-v` or
+`--volumes`**). If it used different Compose files or profiles, use those exact
+files/profiles instead. Do not act on an unknown project. Confirm all associated
+running **and stopped** legacy containers are removed, then back up the correlated
+database/object/etcd/Milvus data before an explicit migration or use a clean
+Codespace. No automatic migration or deletion is performed.
+
+Managed volumes persist through ordinary Compose stop/down on the same Docker
+daemon; the selector rejects `down -v`/`--volumes` in Codespaces. Back up
+development data before a Codespace rebuild, reset, deletion, or any explicit
+volume removal.
 
 **When to use:**
 

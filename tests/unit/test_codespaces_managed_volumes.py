@@ -50,7 +50,10 @@ def workspace(tmp_path):
         "    if '|' not in args[-1]: rows = rows.replace('|', ' ')\n"
         "    print(os.environ.get('TEST_RAW_CONTAINERS', rows)); sys.exit(int(os.environ.get('TEST_PS_EXIT', '0')))\n"
         "if args[:2] == ['volume', 'ls']: print(os.environ.get('TEST_VOLUMES', '')); sys.exit(int(os.environ.get('TEST_VOLUME_LS_EXIT', '0')))\n"
-        "if args[:2] == ['volume', 'inspect']: print(os.environ.get('TEST_SPEC', 'local|null|rag-modulo-codespaces|postgres_data')); sys.exit(int(os.environ.get('TEST_VOLUME_INSPECT_EXIT', '0')))\n"
+        "if args[:2] == ['volume', 'inspect']:\n"
+        "    key = args[-1].removeprefix('rag-modulo-codespaces_')\n"
+        "    specs = json.loads(os.environ.get('TEST_SPECS', '{}'))\n"
+        "    print(specs.get(args[-1], os.environ.get('TEST_SPEC', 'local|null|rag-modulo-codespaces|' + key))); sys.exit(int(os.environ.get('TEST_VOLUME_INSPECT_EXIT', '0')))\n"
         "if args[:1] == ['compose'] and 'up' in args: sys.exit(int(os.environ.get('TEST_UP_EXIT', '0')))\n"
     )
     docker.chmod(0o700)
@@ -298,4 +301,126 @@ def test_local_dev_all_does_not_launch_processes_after_storage_guard_failure(wor
     assert result.returncode != 0 and "legacy data" in result.stderr
     assert not (path / "processes-started").exists()
     assert not (path / ".dev-pids").exists()
+    assert not compose_calls(workspace, "up")
+
+
+@pytest.mark.parametrize(
+    "entry", ["minio|legacy-alt|minio", "legacy-postgres-1|legacy-alt|postgres", "unowned-mlflow||mlflow-server"]
+)
+def test_down_refuses_foreign_infra_without_stopping_it(workspace, entry):
+    result = run(workspace, "bash", SELECTOR, "down", TEST_CONTAINERS=entry)
+    assert result.returncode != 0 and entry.split("|")[0] in result.stderr
+    assert "foreign" in result.stderr.lower() or "unknown Compose project" in result.stderr
+    assert not compose_calls(workspace, "down")
+    assert "docker compose -p <verified-legacy-project> -f docker-compose-infra.yml down" in result.stderr
+    assert "stopped" in result.stderr and "removed" in result.stderr
+    assert "No data was deleted or migrated" in result.stderr
+    if entry.split("|")[1]:
+        assert entry.split("|")[1] in result.stderr
+
+
+def test_actual_make_stop_does_not_claim_success_with_legacy_containers(workspace):
+    result = run(workspace, "make", "local-dev-stop", TEST_CONTAINERS="old-postgres-1|custom-legacy|postgres")
+    assert result.returncode != 0 and "custom-legacy" in result.stderr
+    assert "Local development stopped" not in result.stdout
+    assert not compose_calls(workspace, "down")
+
+
+def test_down_stops_managed_stack_without_requiring_empty_legacy_data(workspace):
+    path, _ = workspace
+    legacy = path / "volumes/postgres"
+    legacy.mkdir(parents=True)
+    marker = legacy / ".keep"
+    marker.write_text("preserve")
+    result = run(workspace, "make", "local-dev-stop", TEST_CONTAINERS=f"minio|{PROJECT}|minio")
+    assert result.returncode == 0 and "Local development stopped" in result.stdout
+    assert compose_calls(workspace, "down") == [["compose", "-p", PROJECT, "-f", BASE, "-f", OVERRIDE, "down"]]
+    assert marker.read_text() == "preserve"
+    assert not any(call[:1] == ["volume"] for call in calls(workspace))
+
+
+def test_down_daemon_query_failure_is_not_success(workspace):
+    result = run(workspace, "make", "local-dev-stop", TEST_PS_EXIT="17")
+    assert result.returncode != 0 and "Local development stopped" not in result.stdout
+    assert not compose_calls(workspace, "down")
+
+
+@pytest.mark.parametrize(
+    "flag", ["-v", "--volumes", "--volumes=true", "--volumes=false", "-v=true", "-vr", "-rv", "-vt10", "-tv"]
+)
+def test_managed_down_rejects_volume_deletion_flags_preserves_local_parity(workspace, flag):
+    result = run(workspace, "bash", SELECTOR, "down", flag)
+    assert result.returncode != 0 and "volume" in result.stderr.lower()
+    assert not compose_calls(workspace, "down")
+    result = run(workspace, "bash", SELECTOR, "down", flag, CODESPACES="false")
+    assert result.returncode == 0, result.stderr
+    assert compose_calls(workspace, "down") == [["compose", "-f", BASE, "down", flag]]
+
+
+def test_managed_down_preserves_nondestructive_options(workspace):
+    for flags in (("--remove-orphans", "-t", "10"), ("--timeout=15",)):
+        result = run(workspace, "bash", SELECTOR, "down", *flags)
+        assert result.returncode == 0, result.stderr
+        assert compose_calls(workspace, "down")[-1][-len(flags) :] == list(flags)
+
+
+@pytest.mark.parametrize("command", ["up", "start", "restart", "run", "create", "scale"])
+def test_every_start_like_command_guards_legacy_data(workspace, command):
+    path, _ = workspace
+    legacy = path / "volumes/postgres"
+    legacy.mkdir(parents=True)
+    marker = legacy / ".keep"
+    marker.write_text("preserve")
+    result = run(workspace, "bash", SELECTOR, command)
+    assert result.returncode != 0 and "legacy data" in result.stderr
+    assert marker.read_text() == "preserve"
+    assert not compose_calls(workspace, command)
+
+
+@pytest.mark.parametrize("kind", ["file", "symlink"])
+def test_parent_volumes_path_must_be_ordinary_directory(workspace, kind):
+    path, _ = workspace
+    volumes = path / "volumes"
+    if kind == "file":
+        volumes.write_text("keep")
+    else:
+        target = path / "external"
+        target.mkdir()
+        (target / "marker").write_text("keep")
+        volumes.symlink_to(target)
+    result = run(workspace, "bash", SELECTOR, "up")
+    assert result.returncode != 0 and "volumes is not an ordinary directory" in result.stderr
+    assert not compose_calls(workspace, "up")
+    if kind == "file":
+        assert volumes.read_text() == "keep"
+    else:
+        assert volumes.is_symlink() and (target / "marker").read_text() == "keep"
+
+
+def test_failed_find_blocks_start_deterministically(workspace):
+    path, _ = workspace
+    (path / "volumes/postgres").mkdir(parents=True)
+    stub = path / "bin/find"
+    stub.write_text("#!/bin/sh\nexit 17\n")
+    stub.chmod(0o700)
+    result = run(workspace, "bash", SELECTOR, "up")
+    assert result.returncode != 0 and "cannot inspect volumes/postgres" in result.stderr
+    assert not compose_calls(workspace, "up")
+
+
+def test_all_managed_volume_names_are_inspected(workspace):
+    names = [f"{PROJECT}_{key}" for key in VOLUMES]
+    result = run(workspace, "bash", SELECTOR, "up", TEST_VOLUMES="\n".join([*names, f"{PROJECT}_postgres_data_other"]))
+    assert result.returncode == 0, result.stderr
+    inspected = [call[-1] for call in calls(workspace) if call[:2] == ["volume", "inspect"]]
+    assert inspected == names
+
+
+@pytest.mark.parametrize("key", list(VOLUMES))
+def test_any_wrong_managed_volume_blocks_start(workspace, key):
+    names = [f"{PROJECT}_{volume}" for volume in VOLUMES]
+    bad_name = f"{PROJECT}_{key}"
+    specs = {bad_name: f'local|{{"o":"bind","device":"/old/path","type":"none"}}|{PROJECT}|{key}'}
+    result = run(workspace, "bash", SELECTOR, "up", TEST_VOLUMES="\n".join(names), TEST_SPECS=json.dumps(specs))
+    assert result.returncode != 0 and bad_name in result.stderr
     assert not compose_calls(workspace, "up")
