@@ -1,0 +1,57 @@
+name: Ephemeral cloud Terraform validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "deployment/terraform/ephemeral/**"
+      - ".github/workflows/ephemeral-cloud-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "deployment/terraform/ephemeral/**"
+      - ".github/workflows/ephemeral-cloud-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ephemeral-cloud-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mock-plan:
+    name: Offline ${{ matrix.provider }} provisioning checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [aws, azure]
+    defaults:
+      run:
+        shell: bash
+        working-directory: deployment/terraform/ephemeral/${{ matrix.provider }}
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.11.4"
+          terraform_wrapper: false
+      - name: Check formatting and pinned provider schemas
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate -no-color
+      - name: Mock-only plan tests (no cloud login or allocation)
+        run: |
+          expiry="$(date -u -d '+2 hours' '+%Y-%m-%dT%H:%M:%SZ')"
+          terraform test -no-color -var="expires_at=$expiry"
+      - name: Cleanup verifier tests (mocked CLI)
+        run: python3 -m unittest discover -s tests -p test_verify_cleanup.py -v

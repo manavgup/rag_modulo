@@ -17,6 +17,8 @@ on:
     branches: [main]
     paths:
       - "deployment/terraform/**/*.tf"
+      # The standalone expiry-bounded AWS/Azure roots have their own mock-only workflow.
+      - "!deployment/terraform/ephemeral/**"
       - "deployment/ansible/**/*.yml"
       - "!deployment/**/*.md"
       - ".github/workflows/terraform-ansible-validation.yml"
