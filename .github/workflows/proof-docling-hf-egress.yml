@@ -1,0 +1,87 @@
+name: Proof only - Docling public model egress
+on:
+  push:
+    branches:
+      - "proof/docling-hf-egress-d3a03fe"
+permissions:
+  contents: read
+jobs:
+  egress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Confirm exact proof branch
+        run: |
+          test "$GITHUB_REF" = 'refs/heads/proof/docling-hf-egress-d3a03fe'
+          echo "Proof branch exact head: $GITHUB_SHA"
+      - name: Host public DNS TLS and HTTP
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, socket, ssl, urllib.request
+          host = "huggingface.co"
+          print("DNS", host, len(socket.getaddrinfo(host, 443)), "records")
+          ctx = ssl.create_default_context()
+          with socket.create_connection((host,443), timeout=10) as raw, ctx.wrap_socket(raw, server_hostname=host) as tls:
+              print("TLS", tls.version(), "certificate verified")
+          revision = "47ea694b257b703fee9253d75c2b1f2985180498"
+          urls = [
+              ("https://huggingface.co/api/models/ibm-granite/granite-embedding-english-r2/revision/" + revision, None),
+              ("https://huggingface.co/ibm-granite/granite-embedding-english-r2/resolve/" + revision + "/config.json", "bc4ad4e8cd50c0069292863117823f665da70bbbdea40fd4ea77d80609ade241"),
+          ]
+          for url, expected in urls:
+              with urllib.request.urlopen(url, timeout=25, context=ctx) as response:
+                  payload = response.read(2_000_000)
+                  digest = hashlib.sha256(payload).hexdigest()
+                  print("HTTP", response.status, "bytes", len(payload), "sha256", digest, url)
+                  assert response.status == 200
+                  if expected:
+                      assert digest == expected
+                  else:
+                      assert json.loads(payload)["sha"] == revision
+          PY
+      - name: Pull exact existing backend digest
+        run: |
+          timeout 420 docker pull 'ghcr.io/manavgup/rag_modulo/backend@sha256:113c0d1352ed756c70be814b80964ec17dbedde9b051ba20d4f7f70c265b5f49'
+          docker image inspect --format '{{json .RepoDigests}}' 'ghcr.io/manavgup/rag_modulo/backend@sha256:113c0d1352ed756c70be814b80964ec17dbedde9b051ba20d4f7f70c265b5f49'
+      - name: Canonical container public model network proof
+        run: |
+          timeout 210 docker run --rm -i --entrypoint python \
+            -e HF_HOME=/tmp/hf-docling-proof \
+            -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 \
+            -e HF_HUB_DISABLE_TELEMETRY=1 -e HF_HUB_DISABLE_IMPLICIT_TOKEN=1 \
+            -e HF_HUB_DISABLE_XET=1 -e HF_HUB_ETAG_TIMEOUT=10 -e HF_HUB_DOWNLOAD_TIMEOUT=30 \
+            ghcr.io/manavgup/rag_modulo/backend@sha256:113c0d1352ed756c70be814b80964ec17dbedde9b051ba20d4f7f70c265b5f49 - <<'PY'
+          import hashlib, importlib.metadata, os, socket, ssl, time, urllib.request
+          from pathlib import Path
+          from huggingface_hub import hf_hub_download
+          from transformers import AutoTokenizer
+          host = "huggingface.co"
+          print("Container libraries", {p: importlib.metadata.version(p) for p in ["transformers","huggingface-hub","docling"]}, flush=True)
+          print("Container offline flags", {k: os.environ.get(k) for k in ["HF_HUB_OFFLINE","TRANSFORMERS_OFFLINE"]}, flush=True)
+          print("DNS", host, len(socket.getaddrinfo(host, 443)), "records", flush=True)
+          ctx = ssl.create_default_context()
+          with socket.create_connection((host,443), timeout=10) as raw, ctx.wrap_socket(raw, server_hostname=host) as tls:
+              print("TLS", tls.version(), "certificate verified", flush=True)
+          repo = "ibm-granite/granite-embedding-english-r2"
+          revision = "47ea694b257b703fee9253d75c2b1f2985180498"
+          with urllib.request.urlopen(f"https://{host}/{repo}/resolve/{revision}/config.json",timeout=25,context=ctx) as response:
+              data=response.read(10000)
+              assert response.status == 200 and hashlib.sha256(data).hexdigest()=="bc4ad4e8cd50c0069292863117823f665da70bbbdea40fd4ea77d80609ade241"
+              print("Direct HTTP",response.status,"pinned config verified",len(data),flush=True)
+          files = {
+              "config.json": (1307,"bc4ad4e8cd50c0069292863117823f665da70bbbdea40fd4ea77d80609ade241"),
+              "special_tokens_map.json": (694,"ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049"),
+              "tokenizer.json": (3583228,"6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30"),
+              "tokenizer_config.json": (20836,"c16f1b07f93d05be753ec0acf8cb511d895a8bdb09669f6b156df81e3f96c2eb"),
+          }
+          start=time.monotonic()
+          for name,(size,expected) in files.items():
+              local=Path(hf_hub_download(repo_id=repo,filename=name,revision=revision,token=False))
+              actual=hashlib.file_digest(local.open("rb"),"sha256").hexdigest()
+              assert local.stat().st_size==size and actual==expected
+              print("HF public file verified",name,size,actual,flush=True)
+          print("Public tokenizer bytes",sum(v[0] for v in files.values()),"seconds",round(time.monotonic()-start,2),flush=True)
+          t=AutoTokenizer.from_pretrained(repo,revision=revision,local_files_only=True)
+          print("Cached tokenizer loads",type(t).__name__,"vocab",len(t),"test tokens",len(t.encode("Atlas Transit reported fiscal 2024 revenue of CAD 47.2 million.")),flush=True)
+          print("PASS: exact canonical image reaches Hugging Face when offline mode is off; pinned tokenizer cache works offline.",flush=True)
+          PY
