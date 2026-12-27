@@ -67,22 +67,78 @@ jobs:
       - name: 📥 Checkout code
         uses: actions/checkout@v5
 
-      - name: 🔍 Scan Python dependencies (pyproject.toml, poetry.lock)
+      - name: Prepare canonical root Poetry manifests
+        run: python3 scripts/check_backend_trivy.py prepare . "$RUNNER_TEMP/backend-trivy-input"
+
+      - name: 🔍 Scan all root Poetry lock groups
+        id: scan
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0 pinned to SHA
         with:
+          version: "v0.69.3"
           scan-type: "fs"
-          scan-ref: "backend/"
-          format: "sarif"
-          output: "trivy-backend-deps.sarif"
+          scan-ref: "${{ runner.temp }}/backend-trivy-input"
+          format: "json"
+          output: "${{ runner.temp }}/trivy-backend-deps.json"
           severity: "CRITICAL,HIGH"
-          scanners: "vuln" # Only vulnerabilities, not misconfigurations
+          scanners: "vuln"
+          list-all-pkgs: "true"
+          # Collect evidence even when vulnerabilities exist. The final gate
+          # explicitly fails on findings; nonzero scanner errors still fail here.
+          exit-code: "0"
+        env:
+          TRIVY_INCLUDE_DEV_DEPS: "true"
+
+      - name: Validate complete lock coverage and generate SARIF
+        id: validate
+        run: |
+          python3 scripts/check_backend_trivy.py validate poetry.lock "$RUNNER_TEMP/trivy-backend-deps.json"
+          trivy convert --format sarif --output "$RUNNER_TEMP/trivy-backend-deps.sarif" "$RUNNER_TEMP/trivy-backend-deps.json"
+
+      - name: Verify real vulnerable dependency positive control
+        run: |
+          # Never track a vulnerable lockfile under a scanner-recognized filename
+          # or install its packages; materialize it only in isolated runner temp.
+          fixture="$RUNNER_TEMP/backend-trivy-fixture"
+          mkdir "$fixture"
+          cp tests/fixtures/backend-trivy-vulnerable/pyproject.toml.fixture "$fixture/pyproject.toml"
+          cp tests/fixtures/backend-trivy-vulnerable/poetry.lock.fixture "$fixture/poetry.lock"
+          trivy fs --cache-dir "$GITHUB_WORKSPACE/.cache/trivy" --skip-db-update --scanners vuln --severity HIGH,CRITICAL --include-dev-deps --list-all-pkgs --format json --exit-code 0 --output "$RUNNER_TEMP/trivy-backend-positive-control.json" "$fixture"
+          status=0
+          python3 scripts/check_backend_trivy.py gate "$fixture/poetry.lock" "$RUNNER_TEMP/trivy-backend-positive-control.json" || status=$?
+          if [ "$status" -ne 1 ]; then
+            echo "Expected real vulnerability findings (exit 1), got $status" >&2
+            exit 1
+          fi
+          python3 - "$RUNNER_TEMP/trivy-backend-positive-control.json" <<'PYTHON'
+          import json
+          import sys
+          report = json.load(open(sys.argv[1]))
+          findings = (v for result in report["Results"] for v in result.get("Vulnerabilities", []))
+          if not any(v["VulnerabilityID"] == "CVE-2018-18074" and v["PkgName"] == "requests" for v in findings):
+              sys.exit("Expected known synthetic CVE-2018-18074 was not detected")
+          PYTHON
+          echo "Verified actual vulnerable dependency positive control (CVE-2018-18074)"
+
+      - name: Upload dependency scan evidence
+        uses: actions/upload-artifact@v4
+        if: always() && steps.scan.outcome == 'success'
+        with:
+          name: backend-dependency-scan-evidence
+          path: |
+            ${{ runner.temp }}/trivy-backend-deps.json
+            ${{ runner.temp }}/trivy-backend-deps.sarif
+            ${{ runner.temp }}/trivy-backend-positive-control.json
+          if-no-files-found: error
 
       - name: 📤 Upload Trivy Backend SARIF
         uses: github/codeql-action/upload-sarif@v4
-        if: always()
+        if: always() && steps.validate.outcome == 'success'
         with:
-          sarif_file: trivy-backend-deps.sarif
+          sarif_file: ${{ runner.temp }}/trivy-backend-deps.sarif
           category: trivy-backend-deps
+
+      - name: Enforce HIGH and CRITICAL dependency findings gate
+        run: python3 scripts/check_backend_trivy.py gate poetry.lock "$RUNNER_TEMP/trivy-backend-deps.json"
 
   trivy-frontend:
     name: 🔍 Trivy - Frontend Dependencies

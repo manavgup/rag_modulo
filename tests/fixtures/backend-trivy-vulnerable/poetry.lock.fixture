@@ -1,0 +1,14 @@
+# Synthetic scanner positive control only; never install this fixture.
+[[package]]
+name = "requests"
+version = "2.19.0"
+description = "Known vulnerable synthetic dependency"
+optional = false
+python-versions = "*"
+groups = ["main"]
+files = []
+
+[metadata]
+lock-version = "2.1"
+python-versions = ">=3.12"
+content-hash = "synthetic-positive-control"
