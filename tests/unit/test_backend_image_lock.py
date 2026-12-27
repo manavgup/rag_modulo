@@ -1,5 +1,7 @@
 """Canonical backend image must use the exact production dependency lock."""
 
+import os
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -7,6 +9,7 @@ import pytest
 from packaging.markers import default_environment
 
 from scripts.verify_backend_lock import expected_main_packages, verify_versions
+from tests.test_makefile_targets_direct import DirectMakefileTester
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,11 +27,33 @@ def test_canonical_image_has_single_frozen_dependency_install() -> None:
     assert "COPY pyproject.toml poetry.lock README.md ./" in dockerfile
     assert "poetry check --lock &&" in dockerfile
     assert "poetry sync --only main --no-root" in dockerfile
-    assert "COPY --from=builder /app/.venv /app/.venv" in dockerfile
+    assert "COPY --from=builder /opt/rag-venv /opt/rag-venv" in dockerfile
+    assert 'VIRTUAL_ENV="/opt/rag-venv"' in dockerfile
+    assert 'test "$(poetry env info --path)" = "$VIRTUAL_ENV"' in dockerfile
+    assert 'PATH="$VIRTUAL_ENV/bin:$PATH"' in dockerfile
+    # Development Compose mounts ./backend over /app; the environment must
+    # survive that mount instead of hiding uvicorn as the hosted failure did.
+    assert "./backend:/app" in (ROOT / "docker-compose.dev.yml").read_text()
     assert "python verify_backend_lock.py poetry.lock" in dockerfile
     assert "pip install" not in dockerfile
     assert "pip check" in dockerfile
     assert '"*.egg-info"' not in dockerfile
+
+
+def test_minimal_makefile_fixture_contains_new_canonical_build_inputs() -> None:
+    """Check the actual hosted Makefile test fixture without invoking Docker."""
+    tester = DirectMakefileTester()
+    try:
+        tester.setup_test_environment()
+        for relative in ("README.md", "scripts/verify_backend_lock.py"):
+            staged = tester.test_dir / relative
+            assert staged.read_bytes() == (ROOT / relative).read_bytes(), relative
+    finally:
+        # This test never starts Docker. Do not invoke the legacy helper's
+        # Compose cleanup; remove only its own temporary copy.
+        os.chdir(tester.original_cwd)
+        if tester.test_dir:
+            shutil.rmtree(tester.test_dir)
 
 
 @pytest.mark.parametrize(

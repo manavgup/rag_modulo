@@ -8,8 +8,7 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     POETRY_VERSION=2.5.3 \
     POETRY_HOME="/opt/poetry" \
-    POETRY_VIRTUALENVS_IN_PROJECT=true \
-    POETRY_VIRTUALENVS_CREATE=true \
+    POETRY_VIRTUALENVS_CREATE=false \
     POETRY_INSTALLER_RE_RESOLVE=false \
     POETRY_NO_INTERACTION=1 \
     POETRY_CACHE_DIR="/opt/poetry/cache"
@@ -31,6 +30,13 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && .
 # Add Rust to PATH
 ENV PATH="/root/.cargo/bin:${PATH}"
 
+# Keep runtime dependencies outside /app: development Compose bind-mounts
+# ./backend over /app. Explicitly activate the same absolute venv in both
+# stages so the mount cannot hide executable entrypoints (e.g. uvicorn).
+RUN python3 -m venv /opt/rag-venv
+ENV VIRTUAL_ENV="/opt/rag-venv"
+ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+
 WORKDIR /app
 
 # Keep the dependency layer independent of application source. README is
@@ -40,6 +46,7 @@ WORKDIR /app
 COPY pyproject.toml poetry.lock README.md ./
 RUN --mount=type=cache,target=/opt/poetry/cache \
     test "$(poetry --version)" = "Poetry (version $POETRY_VERSION)" && \
+    test "$(poetry env info --path)" = "$VIRTUAL_ENV" && \
     poetry check --lock && \
     poetry sync --only main --no-root --no-interaction --no-ansi
 
@@ -70,8 +77,9 @@ WORKDIR /app
 
 # Preserve installed package metadata, entrypoint shebangs and exact versions.
 # Both stages use the same Python base and the same absolute virtualenv path.
-COPY --from=builder /app/.venv /app/.venv
-ENV PATH="/app/.venv/bin:$PATH"
+COPY --from=builder /opt/rag-venv /opt/rag-venv
+ENV VIRTUAL_ENV="/opt/rag-venv"
+ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 
 COPY pyproject.toml poetry.lock ./
 COPY scripts/verify_backend_lock.py ./

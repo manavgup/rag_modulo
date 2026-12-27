@@ -40,14 +40,19 @@ class DirectMakefileTester:
                 "env.dev.example",
                 # Poetry files moved to root (Issue #501 - October 2025)
                 "pyproject.toml",
-                "poetry.lock"
+                "poetry.lock",
+                # Canonical backend lock validation and runtime parity gate.
+                "README.md",
+                "scripts/verify_backend_lock.py",
             ]
 
             # Copy files
             for file in files_to_copy:
                 src = self.project_root / file
                 if src.exists():
-                    shutil.copy2(src, self.test_dir / file)
+                    dst = self.test_dir / file
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, dst)
 
             # Copy backend directory completely (needed for Docker builds)
             backend_src = self.project_root / "backend"
