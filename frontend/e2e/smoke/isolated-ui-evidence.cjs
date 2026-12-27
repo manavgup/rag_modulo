@@ -198,16 +198,16 @@ async function runDataset(page, origin, collection, responseFor, annual) {
   const prefix = annual ? 'annual-' : 'rag-';
   const manifest = annual ? JSON.parse(fs.readFileSync(path.join(__dirname, 'annual-report-provenance.json'), 'utf8')) : null;
   const fixture = annual ? {
-    source: 'Official 2025 IBM SEC filing and RBC annual report, bounded unaltered physical-page excerpts',
+    source: 'Official RBC FY2024 and FY2025 annual reports, bounded unaltered physical-page excerpts; IBM SEC publisher transport returned HTTP403',
     pymupdf: manifest.pymupdf,
     documents: manifest.documents.map(doc => ({ ...doc, key: doc.company, filename: doc.excerpt_filename, sha256: doc.excerpt_sha256 })),
     cases: [
-      { id: 'ibm-revenue-2025', question: 'What was IBM total fiscal 2025 revenue? Give only the amount in USD millions.', kind: 'answerable',
-        accepted_answers: ['USD 67,535 million', 'USD 67535 million', 'US$67,535 million', '$67,535 million', '67,535 million USD'],
-        evidence: [{ document:'ibm', page_number:1, quote:'67,535' }] },
-      { id: 'rbc-net-income-2025', question: 'What was Royal Bank of Canada reported (not adjusted) fiscal 2025 net income? Give only the amount in CAD millions.', kind:'answerable',
+      { id: 'rbc-net-income-2024', question: 'According specifically to the 2024 annual report, what was Royal Bank of Canada reported (not adjusted) fiscal 2024 net income? Give only the amount in CAD millions.', kind: 'answerable',
+        accepted_answers: ['CAD 16,240 million','CAD 16240 million','C$16,240 million','$16,240 million','16,240 million CAD'],
+        evidence: [{ document:'rbc2024', page_number:2, quote:'16,240' }] },
+      { id: 'rbc-net-income-2025', question: 'According specifically to the 2025 annual report, what was Royal Bank of Canada reported (not adjusted) fiscal 2025 net income? Give only the amount in CAD millions.', kind:'answerable',
         accepted_answers:['CAD 20,369 million','CAD 20369 million','C$20,369 million','$20,369 million','20,369 million CAD'],
-        evidence:[{ document:'rbc',page_number:2,quote:'20,369'}] }
+        evidence:[{ document:'rbc2025',page_number:2,quote:'20,369'}] }
     ]
   } : JSON.parse(fs.readFileSync(path.join(__dirname, 'atlas-proof-fixtures.json'), 'utf8'));
   if (!annual) assert.equal(fixture.source, 'manavgup/rag_modulo#837@8081a0e4e2fd1e4e7928cc326cca639d45868474');

@@ -12,7 +12,7 @@ from rag_solution.file_management.database import SessionLocal
 from rag_solution.models.collection import Collection
 
 expected = {
-    "ibm-2025-annual-excerpt-original-p10-22.pdf": ("36896073070501f1bc1be57e3d5080972f340bb81bdf68f7e0238161407323be", 10, ["67,535", "29,962"]),
+    "rbc-2024-annual-excerpt-original-p22-33.pdf": ("6a3a0b06b6cbec297873cbc76470725eab7901dcf1a6856816a1572b9c709b93", 22, ["57,344", "16,240"]),
     "rbc-2025-annual-excerpt-original-p24-35.pdf": ("e93c27645cc1214e21e5dd8bf8fbfcdf5fc86b7ebb30fd2f26b00efe721a31f7", 24, ["66,605", "20,369"]),
 }
 settings = get_settings()

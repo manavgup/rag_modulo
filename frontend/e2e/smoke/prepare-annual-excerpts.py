@@ -9,7 +9,7 @@ root = Path("/annual")
 manifest = json.loads(Path("/proof/annual-report-provenance.json").read_text())
 assert fitz.VersionBind == manifest["pymupdf"]
 for entry in manifest["documents"]:
-    source = root / f"{entry['company']}-2025-full.pdf"
+    source = root / entry["full_filename"]
     assert hashlib.sha256(source.read_bytes()).hexdigest() == entry["full_sha256"]
     target = root / entry["excerpt_filename"]
     mapping = list(entry["physical_page_mapping"].values())
