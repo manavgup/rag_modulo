@@ -7,6 +7,7 @@ enabling document storage, retrieval, and search operations using Milvus.
 import json
 import logging
 import time
+from threading import Lock
 from typing import Any
 
 from pymilvus import Collection, CollectionSchema, DataType, FieldSchema, MilvusException, connections, utility
@@ -31,6 +32,9 @@ from .utils.embeddings import get_embeddings_for_vector_store
 from .vector_store import VectorStore
 
 logger = logging.getLogger(__name__)
+
+# Pymilvus's default alias is shared by all store instances in this process.
+_CONNECTION_LOCK = Lock()
 
 # Remove module-level constants - use dependency injection instead
 
@@ -83,10 +87,19 @@ class MilvusStore(VectorStore):
         host = self.settings.milvus_host or "localhost"
         port = self.settings.milvus_port or 19530
 
-        # Check if we already have a valid connection to the same host:port
+        with _CONNECTION_LOCK:
+            self._connect_default_alias(host, port, attempts)
+
+    def _connect_default_alias(self, host: str, port: int, attempts: int) -> None:
+        """Inspect and establish the shared alias while holding the connection lock."""
+        # The locked Pymilvus SDK registers the combined "address", not host/port fields.
         try:
             existing_addr = connections.get_connection_addr("default")
-            if existing_addr and existing_addr.get("host") == host and existing_addr.get("port") == str(port):
+            if (
+                existing_addr
+                and existing_addr.get("address") == f"{host}:{port}"
+                and connections.has_connection("default")
+            ):
                 # Verify the connection is still alive with a quick operation
                 try:
                     utility.list_collections()
