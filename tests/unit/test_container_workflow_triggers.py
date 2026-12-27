@@ -1,6 +1,8 @@
 """Guard container CI event boundaries and image build inputs (issue #346)."""
 
+import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -152,6 +154,9 @@ def _classify(
         (["docker-compose.dev.yml"], True),
         (["docker-compose.hotreload.yml"], True),
         (["docker-compose-infra.yml"], True),
+        (["docker-compose-infra.codespaces.yml"], True),
+        (["scripts/infra-compose.sh"], True),
+        (["scripts/check-infra-compose.py"], True),
         ([".github/workflows/dev-environment-ci.yml"], True),
         (["Makefile"], True),
         ([".env.example"], True),
@@ -289,6 +294,38 @@ def docker_cli(tmp_path: Path) -> tuple[Path, dict[str, str], Path]:
     """Stub the Docker CLI and waits; never start containers in the unit suite."""
     (tmp_path / "docker-compose.dev.yml").touch()
     (tmp_path / "docker-compose-infra.yml").touch()
+    (tmp_path / "docker-compose-infra.codespaces.yml").touch()
+    (tmp_path / ".env.example").touch()
+    (tmp_path / "scripts").mkdir()
+    validator = WORKFLOWS.parents[1] / "scripts/check-infra-compose.py"
+    if validator.exists():
+        shutil.copy2(validator, tmp_path / "scripts/check-infra-compose.py")
+    model_env = {}
+    for profile, volumes in (
+        ("DEFAULT", ("postgres_data", "etcd_data", "rustfs_data", "milvus_data")),
+        ("ALL", ("postgres_data", "etcd_data", "rustfs_data", "milvus_data", "redis_data", "mcp_tools")),
+    ):
+        services = {
+            "postgres",
+            "rustfs-volume-init",
+            "minio",
+            "createbuckets",
+            "milvus-etcd",
+            "milvus-standalone",
+            "mlflow-server",
+        }
+        if profile == "ALL":
+            services |= {"redis", "mcp-context-forge"}
+        local = {
+            "services": {service: {} for service in services},
+            "volumes": {key: {"driver_opts": {"o": "bind"}} for key in volumes},
+        }
+        cloud = {
+            "services": local["services"],
+            "volumes": {key: {"name": "rag-modulo-codespaces_" + key} for key in volumes},
+        }
+        model_env[f"LOCAL_{profile}"] = json.dumps(local)
+        model_env[f"CLOUD_{profile}"] = json.dumps(cloud)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "docker.log"
@@ -296,6 +333,16 @@ def docker_cli(tmp_path: Path) -> tuple[Path, dict[str, str], Path]:
         "docker": """#!/usr/bin/env bash
 set -eu
 printf '%s\n' "$*" >> "$DOCKER_LOG"
+if [[ "$*" == *'docker-compose-infra.yml'* && "$*" == *'config --format json'* ]]; then
+  profile=DEFAULT
+  [[ "$*" != *'--profile *'* ]] || profile=ALL
+  kind=LOCAL
+  [[ "$*" != *'docker-compose-infra.codespaces.yml'* ]] || kind=CLOUD
+  key="${kind}_${profile}"
+  printf '%s\n' "${!key}"
+  [[ "$key" != "${FAIL_MODEL:-}" ]] || exit 17
+  exit 0
+fi
 [[ "$1 $2 $3" == 'compose -f docker-compose.dev.yml' ]] || exit 99
 shift 3
 case "$1" in
@@ -319,7 +366,11 @@ esac
         path = bin_dir / name
         path.write_text(script)
         path.chmod(0o755)
-    return tmp_path, {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "DOCKER_LOG": str(log)}, log
+    return (
+        tmp_path,
+        {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "DOCKER_LOG": str(log), **model_env},
+        log,
+    )
 
 
 def _run_heavy_step(
@@ -352,7 +403,7 @@ def test_compose_config_uses_exit_status(
         docker_cli, "Test Docker Compose Configuration", CONFIG_EXIT=exit_code, CONFIG_MESSAGE=message
     )
     assert (result.returncode == 0) == expected, result.stdout + result.stderr
-    assert docker_cli[2].read_text().splitlines() == ["compose -f docker-compose.dev.yml config --quiet"]
+    assert docker_cli[2].read_text().splitlines()[0] == "compose -f docker-compose.dev.yml config --quiet"
 
 
 @pytest.mark.parametrize(
@@ -391,3 +442,34 @@ def test_python_required_but_poetry_and_make_are_informational(docker_cli: tuple
     assert docker_cli[2].read_text().splitlines() == [
         "compose -f docker-compose.dev.yml exec -T backend python --version"
     ]
+
+
+def test_heavy_config_gate_must_render_both_storage_models_and_profiles(docker_cli):
+    result = _run_heavy_step(docker_cli, "Test Docker Compose Configuration")
+    assert result.returncode == 0, result.stdout + result.stderr
+    commands = docker_cli[2].read_text().splitlines()
+    assert len(commands) == 5
+    assert sum("docker-compose-infra.codespaces.yml" in call for call in commands) == 2
+    assert sum("--profile *" in call for call in commands) == 2
+
+
+@pytest.mark.parametrize("failure", ["LOCAL_DEFAULT", "CLOUD_DEFAULT", "LOCAL_ALL", "CLOUD_ALL"])
+def test_heavy_config_model_command_failure_blocks_gate(docker_cli, failure):
+    result = _run_heavy_step(docker_cli, "Test Docker Compose Configuration", FAIL_MODEL=failure)
+    assert result.returncode != 0
+
+
+@pytest.mark.parametrize("defect", ["bind", "name", "services", "model", "missing"])
+def test_heavy_config_model_semantic_failure_blocks_gate(docker_cli, defect):
+    model = json.loads(docker_cli[1]["CLOUD_ALL"])
+    if defect == "bind":
+        model["volumes"]["postgres_data"]["driver_opts"] = {"o": "bind"}
+    elif defect == "name":
+        model["volumes"]["postgres_data"]["name"] = "legacy_postgres_data"
+    elif defect == "services":
+        model["services"]["postgres"] = {"image": "changed"}
+    elif defect == "missing":
+        del model["volumes"]["redis_data"]
+    output = "not JSON" if defect == "model" else json.dumps(model)
+    result = _run_heavy_step(docker_cli, "Test Docker Compose Configuration", CLOUD_ALL=output)
+    assert result.returncode != 0
