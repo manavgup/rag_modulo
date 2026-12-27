@@ -1,12 +1,13 @@
 """Local embedding profile tests: one embedding path and fail-closed Milvus routing."""
 
+import json
 import logging
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
-from openai import APIConnectionError
+from openai import APIConnectionError, OpenAI
 
 from core.config import Settings
 from core.custom_exceptions import LLMProviderError
@@ -14,7 +15,7 @@ from rag_solution.data_ingestion.ingestion import DocumentStore
 from vectordbs.data_types import CollectionConfig, Document, DocumentChunk, EmbeddedChunk, VectorSearchRequest
 from vectordbs.error_types import CollectionError, DocumentError, VectorStoreError
 from vectordbs.milvus_store import MilvusStore
-from vectordbs.utils.embeddings import get_embeddings_for_vector_store
+from vectordbs.utils.embeddings import get_embeddings_for_vector_store, get_local_embedding_profile
 
 pytestmark = pytest.mark.unit
 
@@ -362,3 +363,160 @@ def test_ingestion_refuses_legacy_local_mismatch_before_embedding_call() -> None
         ingestion._embed_documents_batch([document])
     embed.assert_not_called()
     assert document.chunks[0].embeddings is None
+
+
+def test_local_default_batches_reassemble_relative_indexes_in_global_order() -> None:
+    texts = [f"chunk-{i}" for i in range(12)]
+    expected = [[(i + 1) / 100] * DIMS for i in range(12)]
+    with patch("vectordbs.utils.embeddings.OpenAI") as client:
+        create = client.return_value.__enter__.return_value.embeddings.create
+        create.side_effect = [
+            _response(expected[0:5][::-1], indices=list(reversed(range(5)))),
+            _response(expected[5:10][::-1], indices=list(reversed(range(5)))),
+            _response(expected[10:12][::-1], indices=[1, 0]),
+        ]
+        assert get_embeddings_for_vector_store(texts, _settings()) == expected
+    assert [call.kwargs["input"] for call in create.call_args_list] == [texts[:5], texts[5:10], texts[10:]]
+    client.assert_called_once()
+
+
+def test_local_byte_limit_splits_before_configured_count_without_truncation() -> None:
+    # Unicode causes conservative JSON escaping to consume multiple bytes per character.
+    texts = ["é" * 16, "ç" * 16, "漢" * 16]
+    with patch("vectordbs.utils.embeddings.OpenAI") as client:
+        create = client.return_value.__enter__.return_value.embeddings.create
+        create.side_effect = [_response([[0.1] * DIMS]), _response([[0.2] * DIMS]), _response([[0.3] * DIMS])]
+        result = get_embeddings_for_vector_store(
+            texts, _settings(EMBEDDING_BATCH_SIZE=8, EMBEDDING_LOCAL_MAX_REQUEST_BYTES=230)
+        )
+    assert result == [[0.1] * DIMS, [0.2] * DIMS, [0.3] * DIMS]
+    assert [call.kwargs["input"] for call in create.call_args_list] == [[text] for text in texts]
+
+
+def test_local_oversized_later_item_fails_preflight_without_any_http() -> None:
+    with patch("vectordbs.utils.embeddings.OpenAI") as client:
+        with pytest.raises(ValueError, match=r"single embedding input.*byte limit"):
+            get_embeddings_for_vector_store(
+                ["first short", "x" * 500], _settings(EMBEDDING_LOCAL_MAX_REQUEST_BYTES=230)
+            )
+        client.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "overrides", [{"EMBEDDING_BATCH_SIZE": 0}, {"EMBEDDING_BATCH_SIZE": -1}, {"EMBEDDING_LOCAL_MAX_REQUEST_BYTES": 0}]
+)
+def test_local_invalid_batch_budget_fails_without_http(overrides: dict[str, int]) -> None:
+    with patch("vectordbs.utils.embeddings.OpenAI") as client:
+        with pytest.raises(ValueError, match="positive"):
+            get_embeddings_for_vector_store("chunk", _settings(**overrides))
+        client.assert_not_called()
+
+
+def _two_multichunk_documents() -> list[Document]:
+    return [
+        Document(
+            document_id=f"doc-{d}",
+            chunks=[
+                DocumentChunk(document_id=f"doc-{d}", chunk_id=f"chunk-{d}-{i}", text=f"text-{d}-{i}") for i in range(n)
+            ],
+        )
+        for d, n in enumerate([3, 4])
+    ]
+
+
+def test_actual_document_store_uses_local_batching_and_preserves_chunk_assignment() -> None:
+    settings = _settings(EMBEDDING_BATCH_SIZE=3)
+    store = _store(settings)
+    documents = _two_multichunk_documents()
+    collection = _marked_collection(store)
+    expected = [[(i + 1) / 100] * DIMS for i in range(7)]
+    with (
+        patch("vectordbs.utils.embeddings.OpenAI") as client,
+        patch.object(store, "_get_collection", return_value=collection),
+    ):
+        create = client.return_value.__enter__.return_value.embeddings.create
+        create.side_effect = [
+            _response(expected[:3][::-1], indices=[2, 1, 0]),
+            _response(expected[3:6][::-1], indices=[2, 1, 0]),
+            _response(expected[6:]),
+        ]
+        DocumentStore(store, "profile", settings)._embed_documents_batch(documents)
+    assert [chunk.embeddings for doc in documents for chunk in doc.chunks] == expected
+    assert len(create.call_args_list) == 3
+
+
+@pytest.mark.parametrize(
+    "later_response, reason",
+    [
+        (_response([[0.2] * DIMS]), "count mismatch"),
+        (_response([[0.2] * DIMS, [0.3] * DIMS], model="wrong"), "response model"),
+        (_response([[0.2] * DIMS, [0.3] * DIMS], indices=[0, 0]), "duplicate input indexes"),
+        (_response([[0.2] * (DIMS - 1), [0.3] * DIMS]), "dimension mismatch"),
+    ],
+)
+def test_actual_document_store_later_batch_failure_assigns_no_vectors(
+    later_response: SimpleNamespace, reason: str
+) -> None:
+    settings = _settings(EMBEDDING_BATCH_SIZE=5)
+    store = _store(settings)
+    docs = _two_multichunk_documents()
+    collection = _marked_collection(store)
+    with (
+        patch("vectordbs.utils.embeddings.OpenAI") as client,
+        patch.object(store, "_get_collection", return_value=collection),
+    ):
+        create = client.return_value.__enter__.return_value.embeddings.create
+        create.side_effect = [_response([[0.1] * DIMS] * 5), later_response]
+        with pytest.raises(ValueError, match=reason):
+            DocumentStore(store, "profile", settings)._embed_documents_batch(docs)
+    assert len(create.call_args_list) == 2
+    assert all(chunk.embeddings is None for doc in docs for chunk in doc.chunks)
+    collection.insert.assert_not_called()
+
+
+def test_batch_budgets_do_not_change_embedding_profile_identity() -> None:
+    previous = get_local_embedding_profile(_settings())
+    bounded = get_local_embedding_profile(_settings(EMBEDDING_BATCH_SIZE=8, EMBEDDING_LOCAL_MAX_REQUEST_BYTES=16384))
+    assert previous is not None and bounded is not None
+    assert previous.fingerprint == bounded.fingerprint
+
+
+def test_real_sdk_serialized_request_respects_local_byte_cap() -> None:
+    # Use the actual SDK HTTP serializer, with only the remote endpoint stubbed.
+    texts = ["é" * 16, "ç" * 16, "漢" * 16]
+    bodies: list[bytes] = []
+    observed: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(request.content)
+        payload = json.loads(request.content)
+        observed.extend(payload["input"])
+        return httpx.Response(
+            200,
+            json={
+                "object": "list",
+                "model": MODEL,
+                "data": [
+                    {"object": "embedding", "index": i, "embedding": [0.25] * DIMS}
+                    for i, _ in enumerate(payload["input"])
+                ],
+                "usage": {"prompt_tokens": 0, "total_tokens": 0},
+            },
+        )
+
+    def create_client(**kwargs: object) -> OpenAI:
+        return OpenAI(
+            api_key="test-only",
+            base_url=ENDPOINT,
+            http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+            max_retries=0,
+        )
+
+    with patch("vectordbs.utils.embeddings.OpenAI", side_effect=create_client):
+        result = get_embeddings_for_vector_store(
+            texts, _settings(EMBEDDING_BATCH_SIZE=8, EMBEDDING_LOCAL_MAX_REQUEST_BYTES=230)
+        )
+    assert len(result) == len(texts)
+    assert observed == texts
+    assert [len(json.loads(body)["input"]) for body in bodies] == [1, 1, 1]
+    assert all(len(body) <= 230 for body in bodies)

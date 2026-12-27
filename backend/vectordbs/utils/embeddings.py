@@ -9,13 +9,14 @@ import json
 import logging
 import math
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from threading import get_ident
 from urllib.parse import urlsplit
 
 import httpx
 from openai import OpenAI, OpenAIError
+from openai.types import CreateEmbeddingResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from core.config import Settings
@@ -111,53 +112,101 @@ def _private_local_transport_logs() -> Iterator[None]:
             transport_logger.removeFilter(filter_)
 
 
+def _plan_local_batches(inputs: list[str], model: str, batch_size: int, max_bytes: int) -> list[list[str]]:
+    """Plan every request before any network I/O, without changing input text."""
+    if batch_size <= 0 or max_bytes <= 0:
+        raise ValueError("Local embedding batch size and request byte limit must be positive")
+
+    # The OpenAI SDK adds encoding_format=base64 when omitted. Standard JSON ASCII
+    # escaping and spaces conservatively upper-bound its compact UTF-8 request.
+    empty_body_bytes = len(json.dumps({"model": model, "input": [], "encoding_format": "base64"}).encode("ascii"))
+    batches: list[list[str]] = []
+    batch: list[str] = []
+    current_bytes = empty_body_bytes
+    for text in inputs:
+        item_bytes = len(json.dumps(text).encode("ascii"))
+        if empty_body_bytes + item_bytes > max_bytes:
+            raise ValueError("A single embedding input exceeds the configured local request byte limit")
+        separator_bytes = 2 if batch else 0
+        if batch and (len(batch) >= batch_size or current_bytes + separator_bytes + item_bytes > max_bytes):
+            batches.append(batch)
+            batch = []
+            current_bytes = empty_body_bytes
+            separator_bytes = 0
+        batch.append(text)
+        current_bytes += separator_bytes + item_bytes
+    if batch:
+        batches.append(batch)
+    return batches
+
+
+def _validated_local_response(
+    response: CreateEmbeddingResponse, expected_count: int, profile: LocalEmbeddingProfile
+) -> list[list[float]]:
+    if response.model != profile.model:
+        raise ValueError("Embedding response model does not match EMBEDDING_MODEL")
+    if len(response.data) != expected_count:
+        raise ValueError(f"Embedding count mismatch: expected {expected_count}, got {len(response.data)}")
+
+    # Indexes are relative to each request. Validate, then reconstruct input order.
+    by_index: dict[int, list[float]] = {}
+    for item in response.data:
+        if type(item.index) is not int or not 0 <= item.index < expected_count or item.index in by_index:
+            raise ValueError("Embedding response contains invalid or duplicate input indexes")
+        validate_local_vector(item.embedding, profile.dimension)
+        by_index[item.index] = item.embedding
+    return [by_index[i] for i in range(expected_count)]
+
+
+def _local_embedding_transport_error(exc: Exception) -> LLMProviderError:
+    # Do not expose a server response body, endpoint or credentials.
+    return LLMProviderError(
+        provider=LOCAL_EMBEDDING_PROVIDER,
+        error_type="embedding_request_failed",
+        message=f"Configured embedding endpoint request failed ({type(exc).__name__})",
+    )
+
+
 def _get_local_embeddings(
     text: str | list[str], settings: Settings, profile: LocalEmbeddingProfile
 ) -> list[list[float]]:
     inputs = [text] if isinstance(text, str) else text
     if not inputs:
         return []
-    # The SDK requires a token even for an unauthenticated local endpoint. This is
-    # an intentionally non-secret placeholder; a configured key takes precedence.
+    batches = _plan_local_batches(
+        inputs, profile.model, settings.embedding_batch_size, settings.embedding_local_max_request_bytes
+    )
     api_key = settings.embedding_api_key.get_secret_value() if settings.embedding_api_key else "local-embedding"
-    try:
-        # Explicit local endpoint: never send document text through an ambient
-        # HTTP proxy or follow a redirect to another host.
-        with (
-            _private_local_transport_logs(),
-            httpx.Client(trust_env=False, follow_redirects=False, timeout=60.0) as transport,
-            OpenAI(
-                base_url=profile.base_url, api_key=api_key, timeout=60.0, max_retries=0, http_client=transport
-            ) as client,
-        ):
-            response = client.embeddings.create(model=profile.model, input=inputs)
-    except (OpenAIError, ValueError) as exc:
-        # Do not expose a server response body, endpoint or credentials in application logs.
-        raise LLMProviderError(
-            provider=LOCAL_EMBEDDING_PROVIDER,
-            error_type="embedding_request_failed",
-            message=f"Configured embedding endpoint request failed ({type(exc).__name__})",
-        ) from None
-    if response.model != profile.model:
-        raise ValueError("Embedding response model does not match EMBEDDING_MODEL")
-    if len(response.data) != len(inputs):
-        raise ValueError(f"Embedding count mismatch: expected {len(inputs)}, got {len(response.data)}")
+    vectors: list[list[float]] = []
+    with ExitStack() as stack:
+        try:
+            # Explicit local endpoint: no ambient HTTP proxy or redirect.
+            stack.enter_context(_private_local_transport_logs())
+            transport = stack.enter_context(httpx.Client(trust_env=False, follow_redirects=False, timeout=60.0))
+            client = stack.enter_context(
+                OpenAI(base_url=profile.base_url, api_key=api_key, timeout=60.0, max_retries=0, http_client=transport)
+            )
+        except (OpenAIError, ValueError) as exc:
+            raise _local_embedding_transport_error(exc) from None
+        for batch in batches:
+            try:
+                response = client.embeddings.create(model=profile.model, input=batch)
+            except (OpenAIError, ValueError) as exc:
+                raise _local_embedding_transport_error(exc) from None
+            vectors.extend(_validated_local_response(response, len(batch), profile))
 
-    # The protocol supplies an index per input; honor order and reject duplicate,
-    # missing or out-of-range indexes rather than attaching vectors to wrong chunks.
-    by_index = {}
-    for item in response.data:
-        if type(item.index) is not int or not 0 <= item.index < len(inputs) or item.index in by_index:
-            raise ValueError("Embedding response contains invalid or duplicate input indexes")
-        validate_local_vector(item.embedding, profile.dimension)
-        by_index[item.index] = item.embedding
+    # No partial result can escape: the caller assigns vectors only after this
+    # complete, ordered list has been returned.
+    if len(vectors) != len(inputs):
+        raise ValueError("Embedding count mismatch across local batches")
     logger.info(
-        "Local embedding request completed: %d vectors, dimension %d, profile %s",
-        len(inputs),
+        "Local embedding request completed: %d vectors, %d batches, dimension %d, profile %s",
+        len(vectors),
+        len(batches),
         profile.dimension,
         profile.fingerprint[:12],
     )
-    return [by_index[i] for i in range(len(inputs))]
+    return vectors
 
 
 def get_embeddings_for_vector_store(

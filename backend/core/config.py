@@ -124,6 +124,8 @@ class Settings(BaseSettings):
 
     # Embedding configuration - using WatsonX SDK native parameters
     embedding_batch_size: Annotated[int, Field(default=5, alias="EMBEDDING_BATCH_SIZE")]  # Reduced from 10 to 5
+    # Conservative encoded JSON body budget for the explicitly selected local provider only.
+    embedding_local_max_request_bytes: Annotated[int, Field(default=65536, alias="EMBEDDING_LOCAL_MAX_REQUEST_BYTES")]
     embedding_concurrency_limit: Annotated[int, Field(default=1, alias="EMBEDDING_CONCURRENCY_LIMIT")]
     embedding_max_retries: Annotated[int, Field(default=10, alias="EMBEDDING_MAX_RETRIES")]
     embedding_delay_time: Annotated[
