@@ -77,11 +77,37 @@ root ➜ /workspace $ make dev-up
 
 ## Port Forwarding
 
-Codespaces automatically forwards ports to your browser:
+Only the two application ports are intentionally forwarded by default:
 
-- **Backend**: http://localhost:8000
-- **Frontend**: http://localhost:3000
-- **MLflow**: http://localhost:5001
+- **Frontend**: port 3000
+- **Backend API**: port 8000
+
+In the Codespaces web editor, open the **Ports** panel and verify that both
+ports have **Private** visibility before opening the generated forwarded
+address. A private link requires GitHub authentication; use that link rather
+than a localhost URL in your browser. Ports 5001 (MLflow), 5432 (PostgreSQL),
+19530 (Milvus), storage, Redis, MCP, test ports, and other unlisted listeners
+are not automatically forwarded. Use infrastructure locally from within the
+Codespace terminal when necessary.
+
+GitHub Codespaces defaults forwarded ports to Private. The devcontainer port
+attributes restrict automatic forwarding, not the visibility setting itself.
+Never change visibility to Public or Organization for this development
+environment: its existing development/test configuration can bypass application
+authentication and may use default credentials. Only use synthetic data and
+development credentials here. Do not forward infrastructure ports in a browser.
+
+For an existing Codespace, rebuild the container to pick up the new allowlist,
+and check the Ports panel for previously forwarded ports. Remove any unnecessary
+forwarding and set the remaining application ports to Private. With the GitHub
+CLI, `gh codespace ports --codespace <name>` lists forwarded ports;
+`gh codespace ports visibility 3000:private 8000:private --codespace <name>`
+sets the application visibility. Keep these links private. On eligible
+organization-owned Codespaces, administrators can also restrict port visibility
+to Private using the organization's Codespaces policy.
+
+[GitHub port-forwarding documentation](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace)
+and [organization visibility policy](https://docs.github.com/en/codespaces/managing-codespaces-for-your-organization/restricting-the-visibility-of-forwarded-ports).
 
 ## VS Code Features
 

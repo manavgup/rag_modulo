@@ -23,7 +23,7 @@
         "ms-toolsai.vscode-jupyter-slideshow"
       ],
       "settings": {
-        "python.defaultInterpreterPath": "/usr/local/bin/python",
+        "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
         "python.linting.enabled": true,
         "python.linting.ruffEnabled": true,
         "python.formatting.provider": "none",
@@ -32,10 +32,9 @@
         "python.analysis.autoImportCompletions": true,
         "python.analysis.autoSearchPaths": true,
         "python.analysis.extraPaths": [
-          "/workspace/backend",
-          "/app",
-          "/app/rag_solution",
-          "/app/vectordbs"
+          "./backend",
+          "./backend/rag_solution",
+          "./backend/vectordbs"
         ],
         "files.exclude": {
           "**/__pycache__": true,
@@ -55,11 +54,13 @@
           "source.fixAll.ruff": "explicit"
         },
         "terminal.integrated.defaultProfile.linux": "bash",
+        "makefile.buildBeforeLaunch": false,
         "makefile.launchConfigurations": [
           {
-            "cwd": "/workspace",
-            "binaryPath": "make",
-            "binaryArgs": ["dev-status"]
+            "name": "Local development status",
+            "cwd": "${workspaceFolder}",
+            "binaryPath": "/usr/bin/make",
+            "binaryArgs": ["local-dev-status"]
           }
         ]
       }
@@ -73,10 +74,7 @@
       "dockerDashComposeVersion": "v2"
     },
     "ghcr.io/devcontainers/features/node:1": {
-      "version": "lts"
-    },
-    "ghcr.io/devcontainers/features/python:1": {
-      "version": "3.12"
+      "version": "24.24.0"
     },
     "ghcr.io/devcontainers/features/common-utils:2": {
       "installZsh": true,
@@ -84,7 +82,7 @@
       "upgradePackages": true
     }
   },
-  "forwardPorts": [8000, 3000, 5001, 5432, 19530],
+  "forwardPorts": [8000, 3000],
   "portsAttributes": {
     "8000": {
       "label": "Backend API",
@@ -96,16 +94,19 @@
     },
     "5001": {
       "label": "MLflow",
-      "onAutoForward": "silent"
+      "onAutoForward": "ignore"
     },
     "5432": {
       "label": "PostgreSQL",
-      "onAutoForward": "silent"
+      "onAutoForward": "ignore"
     },
     "19530": {
       "label": "Milvus",
-      "onAutoForward": "silent"
+      "onAutoForward": "ignore"
     }
+  },
+  "otherPortsAttributes": {
+    "onAutoForward": "ignore"
   },
   "remoteEnv": {
     "PYTHONPATH": "/workspaces/${localWorkspaceFolderBasename}/backend:/workspaces/${localWorkspaceFolderBasename}/backend/rag_solution:/workspaces/${localWorkspaceFolderBasename}/backend/vectordbs",
