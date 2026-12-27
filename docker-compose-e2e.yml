@@ -6,7 +6,7 @@
 # service to enable full end-to-end API testing.
 #
 # Key differences from dev/integration:
-# - Different ports (5434, 19532, 9101) to avoid conflicts
+# - Only backend HTTP is published, dynamically on loopback
 # - Includes backend service for API testing
 # - Ephemeral volumes (deleted after tests)
 # - E2E-specific database names
@@ -16,17 +16,14 @@ services:
   # E2E test database (separate from dev and integration test DBs)
   postgres-e2e:
     image: postgres:13
-    container_name: rag-postgres-e2e
-    ports:
-      - "5434:5432" # Different port to avoid conflict
     environment:
       POSTGRES_DB: e2e_rag_db
-      POSTGRES_USER: ${COLLECTIONDB_USER:-test}
-      POSTGRES_PASSWORD: ${COLLECTIONDB_PASS:-test}
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
     volumes:
       - postgres_e2e_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${COLLECTIONDB_USER:-test} -d e2e_rag_db"]
+      test: ["CMD-SHELL", "pg_isready -U test -d e2e_rag_db"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -36,13 +33,9 @@ services:
   # E2E RustFS (S3-compatible storage; retain minio alias)
   minio-e2e:
     image: ghcr.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
-    container_name: rag-minio-e2e
-    ports:
-      - "9003:9001" # Different console port
-      - "9101:9000" # Different API port
     environment:
-      RUSTFS_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
-      RUSTFS_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      RUSTFS_ACCESS_KEY: e2eadmin
+      RUSTFS_SECRET_KEY: e2e-test-password
       RUSTFS_ADDRESS: ":9000"
       RUSTFS_CONSOLE_ADDRESS: ":9001"
       RUSTFS_CONSOLE_ENABLE: "true"
@@ -60,7 +53,6 @@ services:
   # E2E etcd for Milvus
   milvus-etcd-e2e:
     image: quay.io/coreos/etcd:v3.5.9
-    container_name: rag-milvus-etcd-e2e
     environment:
       - ETCD_NAME=etcd-e2e
       - ETCD_DATA_DIR=/etcd-data
@@ -84,15 +76,12 @@ services:
   # E2E Milvus vector database
   milvus-e2e:
     image: milvusdb/milvus:v2.4.15
-    container_name: rag-milvus-e2e
     command: ["milvus", "run", "standalone"]
-    ports:
-      - "19532:19530" # Different port to avoid conflict
     environment:
       ETCD_ENDPOINTS: milvus-etcd-e2e:2379
       MINIO_ADDRESS: minio-e2e:9000
-      MINIO_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_ACCESS_KEY_ID: e2eadmin
+      MINIO_SECRET_ACCESS_KEY: e2e-test-password
       COMMON_STORAGETYPE: minio
       MINIO_USE_SSL: false
       ETCD_USE_SSL: false
@@ -114,13 +103,12 @@ services:
   # Create S3 bucket for E2E tests
   createbuckets-e2e:
     image: amazon/aws-cli:2.44.8@sha256:907b541299a1205cec6fb80ac7c4aec3c7bff7159b1cf5e2241a03fe253e60a1
-    container_name: rag-minio-bucket-e2e
     depends_on:
       minio-e2e:
         condition: service_healthy
     environment:
-      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
-      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      AWS_ACCESS_KEY_ID: e2eadmin
+      AWS_SECRET_ACCESS_KEY: e2e-test-password
       AWS_DEFAULT_REGION: us-east-1
       AWS_EC2_METADATA_DISABLED: "true"
       AWS_PAGER: ""
@@ -134,17 +122,19 @@ services:
 
   # Backend service for E2E API testing
   backend-e2e:
-    command: ["sh", "-c", "env && uvicorn main:app --host 0.0.0.0 --port 8000"]
-    container_name: rag-backend-e2e
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.backend
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
-      - "8001:8000" # Different port to avoid conflict with dev backend
+      - "127.0.0.1::8000" # Docker chooses an unused host port
     environment:
       # Database configuration
       COLLECTIONDB_HOST: postgres-e2e
       COLLECTIONDB_PORT: 5432
       COLLECTIONDB_NAME: e2e_rag_db
-      COLLECTIONDB_USER: ${COLLECTIONDB_USER:-test}
-      COLLECTIONDB_PASS: ${COLLECTIONDB_PASS:-test}
+      COLLECTIONDB_USER: test
+      COLLECTIONDB_PASS: test
 
       # Milvus configuration
       MILVUS_HOST: milvus-e2e
@@ -153,20 +143,27 @@ services:
 
       # MinIO configuration
       MINIO_ENDPOINT: minio-e2e:9000
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_ROOT_USER: e2eadmin
+      MINIO_ROOT_PASSWORD: e2e-test-password
 
       # Test mode settings
       VECTOR_DB: milvus
-      E2E_MODE: true
+      E2E_MODE: "true"
+      TESTING: "true"
+      SKIP_AUTH: "true"
+      DEVELOPMENT_MODE: "true"
+      ENVIRONMENT: testing
+      DATA_DIR: /data
+      FILE_STORAGE_PATH: /data
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
 
-      # API keys (use test values or from environment)
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-e2e-test-secret-key}
-      WATSONX_APIKEY: ${WATSONX_APIKEY:-}
-      WATSONX_URL: ${WATSONX_URL:-}
-      WATSONX_PROJECT_ID: ${WATSONX_PROJECT_ID:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # No model/provider secrets or dev .env values enter this smoke stack.
+      JWT_SECRET_KEY: e2e-test-key-only-not-for-production
+      WATSONX_APIKEY: ""
+      WATSONX_INSTANCE_ID: ""
+      OPENAI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
     depends_on:
       postgres-e2e:
         condition: service_healthy
@@ -177,10 +174,11 @@ services:
       createbuckets-e2e:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "python", "healthcheck.py"]
       interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 60s
     networks:
       - e2e-network
 
