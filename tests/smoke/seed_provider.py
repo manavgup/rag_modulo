@@ -33,7 +33,7 @@ def main() -> None:
         provider = service.create_provider(
             LLMProviderInput(
                 name="openai",
-                base_url="http://generation-server:8081/v1",
+                base_url="http://generation-server.rag-e2e.test:8081/v1",
                 api_key=SecretStr("smoke-fixture-not-a-real-key"),
                 is_default=True,
             )

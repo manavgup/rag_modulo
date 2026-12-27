@@ -190,7 +190,9 @@ services:
       retries: 12
       start_period: 90s
     networks:
-      - e2e-network
+      e2e-network:
+        aliases:
+          - generation-server.rag-e2e.test
 
   # Backend service for E2E API testing
   backend-e2e:
