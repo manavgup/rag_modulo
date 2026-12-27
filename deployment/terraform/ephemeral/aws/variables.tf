@@ -80,11 +80,11 @@ variable "disk_size_gb" {
 }
 
 variable "instance_type" {
-  description = "Approved 8-vCPU/32-GiB x86-64 on-demand test instance; no GPU or Spot."
+  description = "Allowlisted x86-64 on-demand test instance: default 8/32 or optional 16/64; no GPU or Spot."
   type        = string
   default     = "m6a.2xlarge"
   validation {
-    condition     = contains(["m6a.2xlarge", "m6i.2xlarge", "m7i.2xlarge"], var.instance_type)
-    error_message = "Choose an approved 8-vCPU/32-GiB x86-64 general-purpose instance."
+    condition     = contains(["m6a.2xlarge", "m6i.2xlarge", "m7i.2xlarge", "m6a.4xlarge"], var.instance_type)
+    error_message = "Choose an allowlisted 8-vCPU/32-GiB instance or m6a.4xlarge (16 vCPU/64 GiB)."
   }
 }

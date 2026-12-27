@@ -9,15 +9,21 @@ change, cloud account login, provision, deployment or spend is part of this PR.
 | --- | --- | --- |
 | Region | Canada Central | Canada Central |
 | Default VM | m6a.2xlarge | Standard_D8as_v5 |
-| CPU / RAM | 8 x86-64 / 32 GiB | 8 x86-64 / 32 GiB |
+| Default CPU / RAM | 8 x86-64 / 32 GiB | 8 x86-64 / 32 GiB |
+| Optional fast VM | m6a.4xlarge (16 x86-64 / 64 GiB) | Standard_D16as_v5 (16 x86-64 / 64 GiB) |
 | Default disposable disk | 150 GiB gp3 | 150 GiB Standard SSD |
-| Illustrative USD base per hour (2026-12-26) | $0.408 | ~$0.42 |
+| Illustrative default USD base per hour (2026-12-27) | $0.408 | ~$0.418 |
+| Illustrative fast USD base per hour (2026-12-27) | ~$0.793 | ~$0.802 |
 | Expiry backstop | Guest timer + one-shot termination | Scheduled VM shutdown (not deletion) |
 
-About US$2.50 for three hours **across both**, before variable transfer/IO,
-account-specific charges and tax. These are historical estimates, not a price
-quote or a hard dollar cap. Reprice, confirm quotas and obtain explicit approval
-before any paid operation. Stopping compute is not proof of zero remaining cost.
+About US$2.50 for three hours **across both default VMs**, or US$2.40 for
+three hours on **one fast VM**, before variable transfer/IO, account-specific
+charges and tax. Start with one provider; the proposed US$5 per-provider test
+budget is not approved yet and not an enforced dollar cap. Reprice, verify
+subscriber-specific quota/capacity and obtain explicit approval before any
+paid operation. Stopping compute is not proof of zero remaining cost.
+The 16-vCPU option provides headroom, not a proven inference speedup: current
+proof-only Qwen/llama.cpp services cap threads at 2; measure before tuning.
 
 ## Validate without cloud credentials
 

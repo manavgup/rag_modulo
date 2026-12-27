@@ -10,7 +10,8 @@ No change to existing IBM infrastructure, application or production deployment.
 
 ## Infrastructure and cost
 
-One on-demand m6a.2xlarge (8 x86-64 vCPU, 32 GiB) in Canada Central
+One on-demand m6a.2xlarge (8 x86-64 vCPU, 32 GiB) by default, or optional
+m6a.4xlarge (16 x86-64 vCPU, 64 GiB) in Canada Central
 (ca-central-1), 150 GiB encrypted-delete-on-termination gp3 disk, dedicated
 VPC/subnet/Internet gateway and dynamic public IPv4 (no EIP or NAT gateway).
 One operator /32 SSH rule, no publicly exposed application or database ports.
@@ -23,7 +24,9 @@ quotes Linux m6a.2xlarge SKU E4ZG4BRPSQE5WHPZ at US$0.3852/h and gp3
 SKU DQ3VBGBXYAYM4JS5 at US$0.088/GB-month. [Public IPv4](https://aws.amazon.com/vpc/pricing/)
 is US$0.005/h. At 150 GiB, estimated **US$0.408/h, US$0.82/2h or
 US$1.23/3h**, excluding tax, extra egress, quota/availability and any
-account-specific pricing. Reconfirm prices before real launch.
+account-specific pricing. The 16/64 m6a.4xlarge (SKU 2U9DRSGJ77K8SZFJ)
+was rechecked at US$0.7704/h compute; with the same disk/IP, about
+US$0.793/h or US$2.38/3h base. Reconfirm prices before real launch.
 
 Lightsail costs less per hour but its general-purpose
 [32 GB plan](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html)
@@ -56,7 +59,8 @@ independent external expiry check is still required even if runner dies.
 ## Prerequisites for a future expressly authorized run
 
 - Personal AWS sandbox account authorized by owner, temporary CLI credential
-  role, 8 standard on-demand vCPU quota, m6a availability ca-central-1.
+  role, 8 or 16 standard on-demand vCPU quota (selected VM), m6a availability
+  in ca-central-1.
   No corporate account, production data or prior deployments.
 - Generate operator-controlled SSH key, supply only public key and approved
   source egress /32. Never commit credentials. Use verified SSH host key

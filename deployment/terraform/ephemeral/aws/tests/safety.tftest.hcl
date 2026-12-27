@@ -85,6 +85,22 @@ run "isolated_ephemeral_plan" {
   }
 }
 
+run "accept_fast_16vcpu_profile" {
+  command = plan
+  variables { instance_type = "m6a.4xlarge" }
+  assert {
+    condition = (
+      aws_instance.test.instance_type == "m6a.4xlarge" &&
+      aws_instance.test.root_block_device[0].volume_size == 150 &&
+      aws_instance.test.root_block_device[0].delete_on_termination &&
+      aws_vpc_security_group_ingress_rule.ssh.cidr_ipv4 == var.ssh_source_cidr &&
+      aws_scheduler_schedule.expiry.action_after_completion == "DELETE" &&
+      output.expires_at == var.expires_at
+    )
+    error_message = "The 16-vCPU/64-GiB option must retain disk, SSH and expiry protections."
+  }
+}
+
 run "reject_public_ssh" {
   command = plan
   variables { ssh_source_cidr = "0.0.0.0/0" }
@@ -130,4 +146,10 @@ run "reject_invalid_account" {
   command = plan
   variables { account_id = "not-an-account" }
   expect_failures = [var.account_id]
+}
+
+run "reject_oversized_compute" {
+  command = plan
+  variables { instance_type = "m6a.8xlarge" }
+  expect_failures = [var.instance_type]
 }

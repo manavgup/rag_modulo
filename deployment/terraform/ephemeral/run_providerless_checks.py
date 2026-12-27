@@ -18,9 +18,14 @@ TERRAFORM = os.environ.get("TERRAFORM", "terraform")
 
 def run(provider: str) -> None:
     module = ROOT / provider
-    test_file, first_negative, vm_address = {
-        "aws": ("safety.tftest.hcl", "reject_public_ssh", "aws_instance.test"),
-        "azure": ("runner.tftest.hcl", "reject_open_ssh", "azurerm_linux_virtual_machine.runner"),
+    test_file, first_negative, vm_address, size_var, fast_size = {
+        "aws": (
+            "safety.tftest.hcl", "reject_public_ssh", "aws_instance.test", "instance_type", "m6a.4xlarge"
+        ),
+        "azure": (
+            "runner.tftest.hcl", "reject_open_ssh", "azurerm_linux_virtual_machine.runner",
+            "vm_size", "Standard_D16as_v5"
+        ),
     }[provider]
     lifecycle = re.search(r"^  lifecycle \{\n.*?^  \}", (module / "main.tf").read_text(), re.MULTILINE | re.DOTALL)
     assert lifecycle, "Missing actual instance lifecycle guard"
@@ -43,6 +48,8 @@ def run(provider: str) -> None:
         (root / "safety.tftest.hcl").write_text(
             f"{variables.group(0)}\n"
             'run "accept_valid_lease" {\n  command = plan\n}\n'
+            'run "accept_fast_16vcpu_profile" {\n  command = plan\n'
+            f'  variables {{ {size_var} = "{fast_size}" }}\n}}\n'
             + negative_tests
         )
         subprocess.run([TERRAFORM, "init", "-backend=false", "-input=false", "-no-color"], cwd=root, check=True)

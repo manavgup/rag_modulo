@@ -26,11 +26,11 @@ variable "location" {
 }
 variable "vm_size" {
   type        = string
-  description = "Approved x86-64 Azure VM size: 8 vCPUs, 32 GiB RAM."
+  description = "Allowlisted x86-64 Azure VM size: default 8/32 or optional 16/64."
   default     = "Standard_D8as_v5"
   validation {
-    condition     = var.vm_size == "Standard_D8as_v5"
-    error_message = "Only Standard_D8as_v5 is approved for this bounded test run."
+    condition     = contains(["Standard_D8as_v5", "Standard_D16as_v5"], var.vm_size)
+    error_message = "Only Standard_D8as_v5 or Standard_D16as_v5 is allowlisted for this bounded test run."
   }
 }
 variable "disk_size_gb" {

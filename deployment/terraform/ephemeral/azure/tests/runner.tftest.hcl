@@ -80,6 +80,24 @@ run "bounded_secure_plan" {
   }
 }
 
+run "accept_fast_16vcpu_profile" {
+  command = plan
+  variables {
+    vm_size = "Standard_D16as_v5"
+  }
+  assert {
+    condition = (
+      azurerm_linux_virtual_machine.runner.size == "Standard_D16as_v5" &&
+      azurerm_linux_virtual_machine.runner.os_disk[0].disk_size_gb == 150 &&
+      azurerm_linux_virtual_machine.runner.disable_password_authentication &&
+      azurerm_dev_test_global_vm_shutdown_schedule.runner.enabled &&
+      output.expires_at == var.expires_at &&
+      length(azurerm_network_security_group.runner.security_rule) == 2
+    )
+    error_message = "The 16-vCPU/64-GiB option must retain disk, SSH and expiry protections."
+  }
+}
+
 run "reject_open_ssh" {
   command = plan
   variables {
@@ -165,4 +183,12 @@ run "reject_too_short_expiry" {
     expires_at = timeadd(timestamp(), "10m")
   }
   expect_failures = [azurerm_linux_virtual_machine.runner]
+}
+
+run "reject_oversized_compute" {
+  command = plan
+  variables {
+    vm_size = "Standard_D32as_v5"
+  }
+  expect_failures = [var.vm_size]
 }

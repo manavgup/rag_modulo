@@ -10,7 +10,8 @@ SSH alone is **not** application validation.
 
 ## Proposed bounds
 
-- One Canada Central Linux pay-as-you-go Standard_D8as_v5 (8 vCPUs, 32 GiB).
+- One Canada Central Linux pay-as-you-go Standard_D8as_v5 (8 vCPUs, 32 GiB)
+  by default, or optional Standard_D16as_v5 (16 vCPUs, 64 GiB).
 - Disposable 150-GiB (100–200 allowed) standard SSD LRS OS disk, Azure-managed
   encryption at rest; no retained data, snapshots, or extra disks.
 - Dedicated uniquely named resource group, VNet/subnet, NIC and Standard
@@ -107,16 +108,18 @@ Wait until the group and disk, public IP, VNet and shutdown schedule are gone.
 Escalate cleanup failure; never report a failed smoke or incomplete cleanup as
 green. Delete local scratch state and disposable credentials only afterwards.
 
-## Illustrative retail USD cost (checked 2026-12-26)
+## Illustrative retail USD cost (rechecked 2026-12-27)
 
 | Meter | Rate |
 | --- | --- |
-| D8as v5 Linux pay-as-you-go | $0.384/hour |
+| D8as v5 Linux pay-as-you-go (default) | $0.384/hour |
+| D16as v5 Linux pay-as-you-go (optional fast) | $0.768/hour |
 | Standard SSD E15 LRS, 256-GiB tier for 150-GiB disk | $21.12/month (~$0.0289/hour, prorated) |
 | Standard static IPv4 | $0.005/hour |
 | Standard SSD I/O | $0.002 per 10,000 transactions |
 
-Approximately $0.42/hour base, $0.84 for 2h or $1.25 for 3h, before I/O,
+Approximately $0.418/hour base for the default, or $0.802/hour for the
+optional fast size ($2.41 for 3h), before I/O,
 network egress, taxes and subscription-specific charges. No reservation or
 commitment. Recheck rates before approval; stopping compute does not stop
 disk/network charges.
