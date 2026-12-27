@@ -1,0 +1,25 @@
+name: Cloud RAG acceptance contract
+
+on:
+  pull_request:
+    paths:
+      - 'frontend/e2e/cloud/**'
+      - '.github/workflows/cloud-annual-acceptance-contract.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  offline-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Validate offline acceptance controls (not cloud proof)
+        run: |
+          set -euo pipefail
+          node --check frontend/e2e/cloud/annual-acceptance.cjs
+          node --test frontend/e2e/cloud/annual-acceptance.test.cjs
+          PYTHONDONTWRITEBYTECODE=1 python3 frontend/e2e/cloud/test_verify_stored_reports.py
