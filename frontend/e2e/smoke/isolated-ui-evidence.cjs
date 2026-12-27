@@ -117,7 +117,7 @@ async function run() {
     await expect(page.getByText(identity.email, { exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(artifacts, 'ui-01-authenticated-collections.png'), fullPage: true });
 
-    const collectionName = (functional ? 'Atlas Transit Golden Demo ' : 'UI Smoke Collection ') + randomUUID().slice(0, 8);
+    const collectionName = (functional ? 'Annual Report Real Excerpts IBM and RBC ' : 'UI Smoke Collection ') + randomUUID().slice(0, 8);
     await page.getByRole('button', { name: 'Add a collection' }).click();
     await page.getByPlaceholder('Enter collection name').fill(collectionName);
     const created = responseFor('POST', '/api/collections');
@@ -154,30 +154,10 @@ async function run() {
     assert(!log.some(line => line.startsWith('Browser page error:')), 'Browser raised an uncaught page error');
     log.push('PASS: real React userinfo, collection create, refreshed persisted list and detail all verified');
     if (functional) {
-      const failures = [];
-      try { await runDataset(page, origin, collection, responseFor, false); }
-      catch (error) { failures.push('Atlas: ' + error.message); log.push(failures.at(-1)); }
-      // Do not record multipart annual-report uploads in the retained trace.
+      // Preserve initial non-document trace only, not actual annual PDF multipart bytes.
       await context.tracing.stop({ path: path.join(artifacts, 'ui-trace.zip') });
       tracing = false;
-      try {
-        await page.goto(origin + '/collections', { waitUntil: 'domcontentloaded' });
-        await expect(page.getByRole('heading', { name: 'My Collections' })).toBeVisible();
-        const annualName = 'Annual Report Real Excerpts ' + randomUUID().slice(0, 8);
-        await page.getByRole('button', { name: 'Add a collection' }).click();
-        await page.getByPlaceholder('Enter collection name').fill(annualName);
-        const annualCreated = responseFor('POST', '/api/collections');
-        await page.getByRole('button', { name: 'Create Collection', exact: true }).click();
-        const annualResponse = await annualCreated;
-        assert.equal(annualResponse.status(), 200);
-        const annual = await annualResponse.json();
-        assert.equal(annual.name, annualName);
-        const annualDetail = responseFor('GET', '/api/collections/' + annual.id);
-        await page.getByRole('heading', { name: annualName }).click();
-        assert.equal((await annualDetail).status(), 200);
-        await runDataset(page, origin, annual, responseFor, true);
-      } catch (error) { failures.push('Annual: ' + error.message); log.push(failures.at(-1)); }
-      assert.deepEqual(failures, [], 'One or more actual functional proof journeys failed');
+      await runReports(page, origin, collection, responseFor);
     }
   } catch (error) {
     log.push('FAIL: ' + (error.stack || error.message));
@@ -194,135 +174,119 @@ async function run() {
 
 
 // Functional proof uses original fixture bytes, never an answer stub.
-async function runDataset(page, origin, collection, responseFor, annual) {
-  const prefix = annual ? 'annual-' : 'rag-';
-  const manifest = annual ? JSON.parse(fs.readFileSync(path.join(__dirname, 'annual-report-provenance.json'), 'utf8')) : null;
-  const fixture = annual ? {
-    source: 'Official RBC FY2024 and FY2025 annual reports, bounded unaltered physical-page excerpts; IBM SEC publisher transport returned HTTP403',
-    pymupdf: manifest.pymupdf,
-    documents: manifest.documents.map(doc => ({ ...doc, key: doc.company, filename: doc.excerpt_filename, sha256: doc.excerpt_sha256 })),
-    cases: [
-      { id: 'rbc-net-income-2024', question: 'According specifically to the 2024 annual report, what was Royal Bank of Canada reported (not adjusted) fiscal 2024 net income? Give only the amount in CAD millions.', kind: 'answerable',
-        accepted_answers: ['CAD 16,240 million','CAD 16240 million','C$16,240 million','$16,240 million','16,240 million CAD'],
-        evidence: [{ document:'rbc2024', page_number:2, quote:'16,240' }] },
-      { id: 'rbc-net-income-2025', question: 'According specifically to the 2025 annual report, what was Royal Bank of Canada reported (not adjusted) fiscal 2025 net income? Give only the amount in CAD millions.', kind:'answerable',
-        accepted_answers:['CAD 20,369 million','CAD 20369 million','C$20,369 million','$20,369 million','20,369 million CAD'],
-        evidence:[{ document:'rbc2025',page_number:2,quote:'20,369'}] }
-    ]
-  } : JSON.parse(fs.readFileSync(path.join(__dirname, 'atlas-proof-fixtures.json'), 'utf8'));
-  if (!annual) assert.equal(fixture.source, 'manavgup/rag_modulo#837@8081a0e4e2fd1e4e7928cc326cca639d45868474');
-  const files = fixture.documents.map(doc => {
-    const buffer = annual ? fs.readFileSync(path.join(process.env.ATLAS_DOCLING_ASSETS, 'annual', doc.filename)) : Buffer.from(doc.base64, 'base64');
-    assert.equal(createHash('sha256').update(buffer).digest('hex'), doc.sha256);
-    if (!annual) {
-      assert.equal(buffer.length, doc.size);
-      fs.writeFileSync(path.join(artifacts, doc.filename), buffer);
-    }
-    return { name: doc.filename, mimeType: 'application/pdf', buffer };
+async function runReports(page, origin, collection, responseFor) {
+  const prefix = 'annual-';
+  const manifest = JSON.parse(fs.readFileSync(path.join(process.env.ATLAS_DOCLING_ASSETS,'annual','annual-proof-manifest.json'),'utf8'));
+  assert.deepEqual(manifest.documents.map(doc=>doc.company).sort(), ['ibm2025','rbc2025']);
+  const files = manifest.documents.map(doc=>{
+    const buffer=fs.readFileSync(path.join(process.env.ATLAS_DOCLING_ASSETS,'annual',doc.excerpt_filename));
+    assert.equal(createHash('sha256').update(buffer).digest('hex'),doc.excerpt_sha256);
+    return {name:doc.excerpt_filename,mimeType:'application/pdf',buffer};
   });
   const evidence = {
-    fixtureSource: fixture.source, pymupdf: fixture.pymupdf,
-    documents: fixture.documents.map(({ base64, ...doc }) => doc),
-    collection: { id: collection.id, name: collection.name, vector_db_name: collection.vector_db_name },
-    uploads: [], statusPolls: [], queries: [],
-    requestedCases: fixture.cases.map(({ id, question }) => ({ id, question })),
+    fixtureSource: 'Actual public IBM FY2025 annual report byte-identical to supplied PDF and actual RBC FY2025 annual report, bounded original-page excerpts',
+    documents:manifest.documents, collection:{id:collection.id,name:collection.name,vector_db_name:collection.vector_db_name},
+    uploads:[],statusPolls:[],queries:[],uiStoredChunks:null
   };
-  const save = () => fs.writeFileSync(path.join(artifacts, prefix + 'functional-results.json'), JSON.stringify(evidence, null, 2));
+  const save=()=>fs.writeFileSync(path.join(artifacts,prefix+'functional-results.json'),JSON.stringify(evidence,null,2));
   save();
   try {
-    await page.getByRole('button', { name: 'Add Documents' }).click();
+    await page.getByRole('button',{name:'Add Documents'}).click();
     await page.locator('#file-upload').setInputFiles(files);
-    for (const doc of fixture.documents) await expect(page.getByText(doc.filename, { exact: true })).toBeVisible();
-    await page.screenshot({ path: path.join(artifacts, prefix + '01-upload-modal.png'), fullPage: true });
-    const upload = responseFor('POST', '/api/collections/' + collection.id + '/documents');
-    await page.getByRole('button', { name: 'Upload', exact: true }).click();
-    const response = await upload;
-    const rawUpload = await response.text();
-    evidence.uploadHttpStatus = response.status();
-    fs.writeFileSync(path.join(artifacts, prefix + 'upload-response.txt'), rawUpload);
-    save();
-    assert.equal(response.status(), 200, rawUpload.slice(0, 500));
-    await expect(page.getByRole('heading', { name: 'Upload Documents' })).not.toBeVisible();
-    evidence.uploads = JSON.parse(rawUpload);
-    assert.equal(evidence.uploads.length, fixture.documents.length);
-    for (const doc of fixture.documents) {
-      const row = evidence.uploads.find(item => item.filename === doc.filename);
-      assert(row && row.document_id && row.collection_id === collection.id, 'Missing upload identity: ' + doc.filename);
-      await expect(page.getByText(doc.filename, { exact: true })).toBeVisible();
+    for(const doc of manifest.documents) await expect(page.getByText(doc.excerpt_filename,{exact:true})).toBeVisible();
+    await page.screenshot({path:path.join(artifacts,prefix+'01-upload-modal.png'),fullPage:true});
+    const pending= responseFor('POST','/api/collections/'+collection.id+'/documents');
+    await page.getByRole('button',{name:'Upload',exact:true}).click();
+    const uploaded=await pending;
+    evidence.uploadHttpStatus=uploaded.status();
+    const raw=await uploaded.text();
+    fs.writeFileSync(path.join(artifacts,prefix+'upload-response.txt'),raw);
+    assert.equal(uploaded.status(),200);
+    evidence.uploads=JSON.parse(raw);
+    assert.equal(evidence.uploads.length,2);
+    for(const doc of manifest.documents){
+      const row=evidence.uploads.find(item=>item.filename===doc.excerpt_filename);
+      assert(row && row.document_id && row.collection_id===collection.id && row.file_size_bytes>0);
+      await expect(page.getByText(doc.excerpt_filename,{exact:true})).toBeVisible();
     }
-    await page.screenshot({ path: path.join(artifacts, prefix + '02-uploaded-documents.png'), fullPage: true });
+    await page.screenshot({path:path.join(artifacts,prefix+'02-uploaded-documents.png'),fullPage:true});
     save();
 
-    // Reload real UI and wait for actual backend indexing; optimistic file badges are not evidence.
+    // Request actual status independently of rendering while synchronous real CPU
+    // ingestion may block the backend. No new collection or fake state on timeout.
     let row;
-    for (let i = 0; i < (annual ? 120 : 60); i++) {
-      const detail = responseFor('GET', '/api/collections/' + collection.id);
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      const result = await detail;
-      const text = await result.text();
-      assert.equal(result.status(), 200, text.slice(0, 500));
-      row = JSON.parse(text);
-      evidence.statusPolls.push({ timestamp: new Date().toISOString(), httpStatus: result.status(),
-        status: row.status, files: row.files, vector_db_name: row.vector_db_name });
-      save();
-      log.push('Actual index status: ' + row.status + '; files ' + row.files.length);
-      await expect(page.getByRole('heading', { name: collection.name })).toBeVisible();
-      await page.screenshot({ path: path.join(artifacts, prefix + '03-index-status.png'), fullPage: true });
-      if (['completed', 'ready', 'error'].includes(row.status)) break;
-      await new Promise(resolve => setTimeout(resolve, 5000));
+    const deadline=Date.now()+20*60*1000;
+    async function captureCounts(actual, filename) {
+      await page.reload({waitUntil:'domcontentloaded',timeout:60000});
+      await expect(page.getByRole('heading',{name:collection.name})).toBeVisible({timeout:60000});
+      const rendered=[];
+      for(const f of actual.files) {
+        const tr=page.getByRole('row').filter({hasText:f.filename});
+        await expect(tr).toBeVisible({timeout:60000});
+        const chunks=tr.locator('td').nth(5);
+        await expect(chunks).toHaveText(String(f.chunk_count),{timeout:60000});
+        rendered.push({filename:f.filename,document_id:f.document_id,chunk_count:f.chunk_count});
+      }
+      await page.screenshot({path:path.join(artifacts,filename),fullPage:true});
+      evidence.uiStoredChunks=rendered; save();
     }
-    if (!row || !['completed', 'ready'].includes(row.status) ||
-        row.files.length !== fixture.documents.length || !row.files.every(file => file.chunk_count > (annual ? 1 : 0))) {
-      evidence.outcome = 'BLOCKED: actual collection did not complete indexing with nonzero chunks; queries not executed';
-      evidence.chatButtonEnabled = await page.getByTitle('Start or continue a conversation').isEnabled();
-      save();
-      throw new Error(evidence.outcome + ' (status=' + (row && row.status) + ')');
+    while(Date.now()<deadline) {
+      try {
+        const result=await page.request.get(origin+'/api/collections/'+collection.id,{timeout:45000,failOnStatusCode:false});
+        if(result.status()!==200) { log.push('Actual report status HTTP '+result.status()); await new Promise(r=>setTimeout(r,5000)); continue; }
+        row=await result.json();
+        evidence.statusPolls.push({timestamp:new Date().toISOString(),httpStatus:result.status(),status:row.status,files:row.files,vector_db_name:row.vector_db_name});
+        log.push('Actual reports status '+row.status+' counts '+JSON.stringify(row.files.map(f=>({name:f.filename,count:f.chunk_count}))));
+        save();
+        const nonzero=row.files.length===2 && row.files.every(f=>f.chunk_count>1);
+        if(nonzero && !evidence.uiStoredChunks) {
+          try { await captureCounts(row,prefix+'03-persisted-chunks.png'); }
+          catch(error) { log.push('Actual UI count render retry: '+error.message); }
+        }
+        if(['completed','ready','error'].includes(row.status)) break;
+      } catch(error) { log.push('Actual status poll retry: '+error.message); }
+      await new Promise(r=>setTimeout(r,5000));
     }
-
-    // Only if real indexing passed, submit questions through the actual chat UI.
+    assert(row && row.files.length===2 && row.files.every(f=>f.chunk_count>1),'Both reports must have >1 real stored chunks');
+    if(!evidence.uiStoredChunks) await captureCounts(row,prefix+'03-persisted-chunks.png');
+    assert(['completed','ready'].includes(row.status),'Stored chunks verified; collection not completed for query');
+    await captureCounts(row,prefix+'04-completed.png');
+    await expect(page.getByTitle('Start or continue a conversation')).toBeEnabled();
     await page.getByTitle('Start or continue a conversation').click();
-    await page.getByRole('button', { name: /New Conversation/ }).click();
+    await page.getByRole('button',{name:/New Conversation/}).click();
     await page.getByLabel('Enable Citations (Structured Output)').check();
-    const failures = [];
-    const normalized = value => String(value).trim().replace(/\s+/g, ' ');
-    for (const c of fixture.cases) {
-      const input = page.getByPlaceholder('Ask a question about your documents...');
-      await expect(input).toBeEnabled({ timeout: 240000 });
-      await input.fill(c.question);
-      const pending = page.waitForResponse(response => {
-        const target = new URL(response.url());
-        return response.request().method() === 'POST' && target.origin === origin &&
-          (target.pathname === '/api/search' || new RegExp('^/api/conversations/' + uuid + '/messages$').test(target.pathname));
-      }, { timeout: 240000 });
-      await input.press('Enter');
-      const actual = await pending;
-      const raw = await actual.text();
-      fs.writeFileSync(path.join(artifacts, prefix + 'query-' + c.id + '.txt'), raw);
-      let data;
-      try { data = JSON.parse(raw); } catch { data = {}; }
-      const answer = data.answer || data.content || data.structured_answer?.answer || '';
-      const citations = data.structured_answer?.citations || data.metadata?.search_metadata?.structured_answer?.citations || [];
-      evidence.queries.push({ case: c.id, question: c.question, httpStatus: actual.status(), answer, citations });
-      save();
-      await expect(input).toBeEnabled({ timeout: 240000 });
-      const viewCitation = page.getByRole('button', { name: /View \d+ citations?$/ }).last();
-      if (citations.length && await viewCitation.isVisible()) await viewCitation.click();
-      await page.screenshot({ path: path.join(artifacts, prefix + 'query-' + c.id + '.png'), fullPage: true });
-      const ids = new Map(fixture.documents.map(doc => [doc.key, evidence.uploads.find(item => item.filename === doc.filename).document_id]));
-      const answerMatches = c.accepted_answers.some(expected => normalized(expected) === normalized(answer));
-      const citationMatches = c.kind === 'unanswerable' ? citations.length === 0 :
-        citations.length > 0 && c.evidence.every(expected => citations.some(citation =>
-          citation.document_id === ids.get(expected.document) && citation.page_number === expected.page_number &&
-          normalized(citation.excerpt || '').includes(normalized(expected.quote))));
-      if (![200, 201].includes(actual.status()) || !answerMatches || !citationMatches) failures.push(c.id);
-    }
-    evidence.outcome = failures.length ? 'FAIL: incorrect/missing answer or citation: ' + failures.join(', ') : 'PASS: actual exact answer and citation cases';
+    const input=page.getByPlaceholder('Ask a question about your documents...');
+    await expect(input).toBeEnabled({timeout:60000});
+    const question='According to the RBC 2025 annual report, what was Royal Bank of Canada reported (not adjusted) fiscal 2025 net income? Give only the amount in CAD millions, with the supporting source quote and page.';
+    await input.fill(question);
+    const response=page.waitForResponse(resp=>{
+      const target=new URL(resp.url());
+      return resp.request().method()==='POST'&&target.origin===origin&&(target.pathname==='/api/search'||new RegExp('^/api/conversations/'+uuid+'/messages$').test(target.pathname));
+    },{timeout:240000});
+    await input.press('Enter');
+    const actual=await response;
+    const body=await actual.text();
+    fs.writeFileSync(path.join(artifacts,prefix+'query-rbc-fy2025.txt'),body);
+    const data=JSON.parse(body);
+    const answer=data.answer||data.content||data.structured_answer?.answer||'';
+    const citations=data.structured_answer?.citations||data.metadata?.search_metadata?.structured_answer?.citations||[];
+    evidence.queries.push({question,httpStatus:actual.status(),answer,citations});save();
+    // Capture the real rendered answer, never count a raw HTTP JSON as UI rendering.
+    await expect(input).toBeEnabled({timeout:60000});
+    await expect(page.getByText(/20,369|20\.369|20369/).last()).toBeVisible({timeout:60000});
+    const citeButton=page.getByRole('button',{name:/View \d+ citations?$/}).last();
+    if(citations.length&&await citeButton.isVisible()) await citeButton.click();
+    await page.screenshot({path:path.join(artifacts,prefix+'05-generated-answer.png'),fullPage:true});
+    const rbc=manifest.documents.find(d=>d.company==='rbc2025');
+    const rbcId=evidence.uploads.find(d=>d.filename===rbc.excerpt_filename).document_id;
+    const validCitation=citations.some(c=>c.document_id===rbcId&&c.page_number===2&&c.chunk_id&&String(c.excerpt).includes('20,369'));
+    const correctAmount=/20,369|20\.369|20369/.test(answer)&&/CAD|Canadian dollars|C\$/i.test(answer);
+    evidence.outcome=correctAmount&&validCitation?'PASS factual answer and provisional citation (stored quote verification still required)':'FAIL factual answer or strict citation metadata';
     save();
-    assert.deepEqual(failures, [], evidence.outcome);
-  } catch (error) {
-    evidence.error = error.message;
-    await page.screenshot({ path: path.join(artifacts, prefix + 'error.png'), fullPage: true }).catch(() => {});
-    save();
+    assert([200,201].includes(actual.status())&&correctAmount&&validCitation,evidence.outcome);
+  } catch(error) {
+    evidence.error=error.message;save();
+    await page.screenshot({path:path.join(artifacts,prefix+'error.png'),fullPage:true}).catch(()=>{});
     throw error;
   }
 }

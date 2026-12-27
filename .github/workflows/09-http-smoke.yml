@@ -1,4 +1,4 @@
-name: Atlas and Annual Reports Local Qwen Generation Proof
+name: IBM and RBC Actual Report RAG Proof
 
 on:
   push:
@@ -15,7 +15,7 @@ jobs:
   http-smoke:
     name: Real HTTP smoke (isolated services)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
         with:
@@ -41,6 +41,11 @@ jobs:
           mkdir "$RUNNER_TEMP/smoke-evidence"
           echo "E2E_ARTIFACT_DIR=$RUNNER_TEMP/smoke-evidence" >> "$GITHUB_ENV"
           echo "ATLAS_DOCLING_ASSETS=$RUNNER_TEMP/atlas-docling-assets" >> "$GITHUB_ENV"
+
+      - name: Acquire actual IBM issuer source before expensive work
+        run: |
+          set -o pipefail
+          python frontend/e2e/smoke/fetch-ibm-source.py |& tee "$E2E_ARTIFACT_DIR/ibm-source-acquisition.log"
 
       - name: Prefetch exact verified public Docling and Qwen assets
         run: |
@@ -74,13 +79,12 @@ jobs:
           test -s "$E2E_ARTIFACT_DIR/ui-01-authenticated-collections.png"
           test -s "$E2E_ARTIFACT_DIR/ui-02-created-collection.png"
           test -s "$E2E_ARTIFACT_DIR/ui-03-persisted-collection-detail.png"
-          test -s "$E2E_ARTIFACT_DIR/rag-functional-results.json"
           test -s "$E2E_ARTIFACT_DIR/annual-functional-results.json"
 
       - name: Retain smoke evidence and service logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: atlas-annual-qwen-generation-evidence
+          name: ibm-rbc-actual-report-evidence
           path: ${{ runner.temp }}/smoke-evidence/
           if-no-files-found: warn

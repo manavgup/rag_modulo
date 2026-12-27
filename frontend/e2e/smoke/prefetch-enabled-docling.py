@@ -9,7 +9,7 @@ from zipfile import ZipFile
 import tarfile
 
 root = Path(os.environ["ATLAS_DOCLING_ASSETS"]).resolve()
-root.mkdir(parents=True, exist_ok=False)
+root.mkdir(parents=True, exist_ok=True)
 (root / "models" / "EasyOcr").mkdir(parents=True)
 (root / "downloads").mkdir()
 tasks = []
@@ -47,8 +47,6 @@ hf("Qwen/Qwen3-1.7B-GGUF", "90862c4b9d2787eaed51d12237eafdfe7c5f6077", "qwen-1.7
 tasks += [
     ("https://github.com/ggml-org/llama.cpp/releases/download/b13735/llama-b13735-bin-ubuntu-x64.tar.gz",
      root / "downloads/llama-cpu.tar.gz", 24846639, "225f8bc8050b5a897390e2d686dff5c61603c1f830351d2c2563855ad09f9dd5", None),
-    ("https://www.rbc.com/investor-relations/_assets-custom/pdf/ar_2024_e.pdf",
-     root / "annual/rbc-2024-full.pdf", 6464097, "c61ff9620a166aa8f3f3cb41efd87cc22e3161927dc7f09d0b6ce884dddd47a3", None),
     ("https://www.rbc.com/investor-relations/_assets-custom/pdf/ar_2025_e.pdf",
      root / "annual/rbc-2025-full.pdf", 13863652, "a0e79381aea04b357ced6ed112c524ef102516631f62fe8860e2e6d0fbcfaecc", None),
     ("https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/craft_mlt_25k.zip",
