@@ -25,7 +25,7 @@ const mime = {
 const uuid = '[0-9a-f-]{36}';
 const allowed = (method, pathname) =>
   (method === 'GET' && (
-    ['/api/auth/userinfo', '/api/collections', '/api/conversations'].includes(pathname) ||
+    ['/api/auth/userinfo', '/api/collections', '/api/conversations', '/api/podcasts/'].includes(pathname) ||
     new RegExp('^/api/collections/' + uuid + '(/questions)?$').test(pathname)
   )) ||
   (method === 'POST' && pathname === '/api/collections');
@@ -138,6 +138,7 @@ async function run() {
     await expect(page).toHaveURL(origin + '/collections/' + collection.id);
     await page.screenshot({ path: path.join(artifacts, 'ui-03-persisted-collection-detail.png'), fullPage: true });
     assert.deepEqual(blocked, [], 'Unexpected API calls blocked by isolated scope');
+    assert(!log.some(line => /^GET \/api\/podcasts\/ -> [45][0-9]{2}$/.test(line)), 'Sidebar podcast list request failed');
     assert(!log.some(line => line.startsWith('Browser page error:')), 'Browser raised an uncaught page error');
     log.push('PASS: real React userinfo, collection create, refreshed persisted list and detail all verified');
   } catch (error) {
