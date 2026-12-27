@@ -1,0 +1,112 @@
+# TEMPORARY PROOF ONLY. Never merge this file into main.
+name: Cloud OIDC pre-merge claims proof (no provider access)
+
+on:
+  push:
+    branches:
+      - proof/cloud-oidc-e2e-647
+    paths:
+      - .github/workflows/cloud-oidc-claims-proof.yml
+
+permissions: {}
+
+concurrency:
+  group: cloud-oidc-claims-proof-647
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    env:
+      PUSH_BEFORE: ${{ github.event.before }}
+      PUSH_AFTER: ${{ github.event.after }}
+      PUSH_FORCED: ${{ github.event.forced }}
+      PUSH_CREATED: ${{ github.event.created }}
+      PUSH_DELETED: ${{ github.event.deleted }}
+    steps:
+      - name: "Permit only one non-force update from the exact #855 head"
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == manavgup/rag_modulo &&
+             "$GITHUB_REPOSITORY_ID" == 796125713 &&
+             "$GITHUB_REPOSITORY_OWNER_ID" == 22166641 &&
+             "$GITHUB_REF" == refs/heads/proof/cloud-oidc-e2e-647 &&
+             "$GITHUB_REF_TYPE" == branch &&
+             "$GITHUB_EVENT_NAME" == push &&
+             "$GITHUB_RUN_ATTEMPT" == 1 &&
+             "$PUSH_BEFORE" == 330dba480fc60446bfc991aa1ed2afab2eb76941 &&
+             "$PUSH_AFTER" == "$GITHUB_SHA" &&
+             "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$PUSH_FORCED" == false &&
+             "$PUSH_CREATED" == false &&
+             "$PUSH_DELETED" == false ]] || {
+            echo "Unsupported push; proof requires controlled update from exact #855."
+            exit 1
+          }
+          echo "One-shot proof push validated. No OIDC token requested."
+
+  claims:
+    needs: guard
+    if: >-
+      github.repository == 'manavgup/rag_modulo' && github.repository_id == '796125713' &&
+      github.repository_owner_id == '22166641' && github.ref == 'refs/heads/proof/cloud-oidc-e2e-647' &&
+      github.event_name == 'push' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - provider: aws
+            environment: rag-cloud-proof-aws
+          - provider: azure
+            environment: rag-cloud-proof-azure
+    environment: ${{ matrix.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Require owner's independently approved exact proof commit
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ vars.RAG_CLOUD_PROOF_EXPECTED_SHA }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$EXPECTED_SHA" &&
+             "$GITHUB_WORKFLOW_SHA" == "$EXPECTED_SHA" ]] || {
+            echo "Missing or different reviewed SHA in protected environment."
+            exit 1
+          }
+          echo "Approved proof commit: $GITHUB_SHA"
+      - name: Checkout reviewed exact commit without persistent Git credentials
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: "Require #855 as exact parent and unchanged four PR blobs"
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=330dba480fc60446bfc991aa1ed2afab2eb76941
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" &&
+             "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $base" ]]
+          git diff --quiet "$base" HEAD -- \
+            .github/workflows/cloud-oidc-preflight.yml \
+            scripts/cloud_oidc_preflight.py \
+            tests/unit/test_cloud_oidc_preflight.py \
+            deployment/oidc/README.md
+          git diff --name-only "$base" HEAD > "$RUNNER_TEMP/proof-diff"
+          printf '%s\n' \
+            .github/workflows/cloud-oidc-claims-proof.yml \
+            deployment/oidc/CLAIMS-PROOF.md \
+            scripts/cloud_oidc_claims_proof.py \
+            tests/unit/test_cloud_oidc_claims_proof.py | diff - "$RUNNER_TEMP/proof-diff"
+          echo "Exact #855 code unchanged; only four reviewed proof files added."
+      - name: "Inspect actual proof-environment claims using exact #855 token reader"
+        env:
+          EXPECTED_SHA: ${{ vars.RAG_CLOUD_PROOF_EXPECTED_SHA }}
+          PROVIDER: ${{ matrix.provider }}
+        run: python3 scripts/cloud_oidc_claims_proof.py
