@@ -4,9 +4,9 @@ import os
 import tempfile
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic.fields import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -103,6 +103,15 @@ class Settings(BaseSettings):
     cot_max_reasoning_depth: Annotated[int, Field(default=3, alias="COT_MAX_REASONING_DEPTH")]
     cot_reasoning_strategy: Annotated[str, Field(default="decomposition", alias="COT_REASONING_STRATEGY")]
     cot_token_budget_multiplier: Annotated[float, Field(default=2.0, alias="COT_TOKEN_BUDGET_MULTIPLIER")]
+
+    # Embedding selection is independent of LLM_PROVIDER (answer generation).
+    # None preserves the legacy database-backed provider selection.
+    embedding_provider: Annotated[
+        Literal["watsonx", "openai", "openai-compatible"] | None,
+        Field(default=None, alias="EMBEDDING_PROVIDER"),
+    ]
+    embedding_base_url: Annotated[str | None, Field(default=None, alias="EMBEDDING_BASE_URL")]
+    embedding_api_key: Annotated[SecretStr | None, Field(default=None, alias="EMBEDDING_API_KEY")]
 
     # Embedding settings
     embedding_model: Annotated[
