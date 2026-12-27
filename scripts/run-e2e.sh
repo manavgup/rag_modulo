@@ -106,6 +106,14 @@ check_empty_project || { echo "Refusing to reuse nonempty E2E project $project" 
 echo "Starting isolated E2E project: $project"
 started=true
 "${compose[@]}" build backend-e2e
+"${compose[@]}" build generation-server
+# Use locked runtime PyMuPDF without modifying host or canonical image dependencies.
+docker run --rm --network none --label "com.docker.compose.project=$project" \
+    --user "$(id -u):$(id -g)" \
+    -v "$ATLAS_DOCLING_ASSETS/annual:/annual" \
+    -v "$root/frontend/e2e/smoke/prepare-annual-excerpts.py:/proof/prepare-annual-excerpts.py:ro" \
+    -v "$root/frontend/e2e/smoke/annual-report-provenance.json:/proof/annual-report-provenance.json:ro" \
+    "$ATLAS_BACKEND_PROOF_IMAGE" python /proof/prepare-annual-excerpts.py |& tee "$artifact_dir/annual-provenance.log"
 "${compose[@]}" up -d --wait --wait-timeout 300
 address=$("${compose[@]}" port backend-e2e 8000)
 if [[ ! "$address" =~ ^127\.0\.0\.1:[1-9][0-9]{0,4}$ ]]; then
@@ -140,6 +148,12 @@ if [[ "${E2E_UI_EVIDENCE:-0}" == "1" ]]; then
         id=$(poetry run python -c 'import json,sys; from uuid import UUID; print(UUID(json.load(open(sys.argv[1]))["collection"]["id"]))' "$artifact_dir/rag-functional-results.json")
         "${compose[@]}" exec -T -e ATLAS_PROOF_COLLECTION_ID="$id" backend-e2e python - < frontend/e2e/smoke/inspect-enabled-atlas.py |& tee "$artifact_dir/enabled-docling-chunk-evidence.log" || inspect_status=$?
         if [[ "$browser_status" == 0 && "$inspect_status" != 0 ]]; then browser_status=$inspect_status; fi
+    fi
+    if [[ -f "$artifact_dir/annual-functional-results.json" ]]; then
+        annual_status=0
+        annual_id=$(poetry run python -c 'import json,sys; from uuid import UUID; print(UUID(json.load(open(sys.argv[1]))["collection"]["id"]))' "$artifact_dir/annual-functional-results.json")
+        "${compose[@]}" exec -T -e ANNUAL_PROOF_COLLECTION_ID="$annual_id" backend-e2e python - < frontend/e2e/smoke/inspect-annual-report-chunks.py |& tee "$artifact_dir/annual-stored-chunks.log" || annual_status=$?
+        if [[ "$browser_status" == 0 && "$annual_status" != 0 ]]; then browser_status=$annual_status; fi
     fi
     if [[ "$browser_status" != 0 ]]; then exit "$browser_status"; fi
 fi

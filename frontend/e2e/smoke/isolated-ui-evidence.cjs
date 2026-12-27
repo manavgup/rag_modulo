@@ -75,13 +75,14 @@ const server = http.createServer((req, res) => {
 });
 
 async function run() {
-  let browser, context, page;
+  let browser, context, page, tracing = false;
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const origin = 'http://127.0.0.1:' + server.address().port;
     browser = await chromium.launch({ headless: true });
     context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
     await context.tracing.start({ screenshots: true, snapshots: true });
+    tracing = true;
     // Do not let the browser load or send requests outside the isolated local frontend.
     await context.route('**/*', route => {
       if (new URL(route.request().url()).origin === origin) return route.continue();
@@ -152,13 +153,38 @@ async function run() {
     assert(!log.some(line => /^GET \/api\/podcasts\/ -> [45][0-9]{2}$/.test(line)), 'Sidebar podcast list request failed');
     assert(!log.some(line => line.startsWith('Browser page error:')), 'Browser raised an uncaught page error');
     log.push('PASS: real React userinfo, collection create, refreshed persisted list and detail all verified');
-    if (functional) await runAtlas(page, origin, collection, responseFor);
+    if (functional) {
+      const failures = [];
+      try { await runDataset(page, origin, collection, responseFor, false); }
+      catch (error) { failures.push('Atlas: ' + error.message); log.push(failures.at(-1)); }
+      // Do not record multipart annual-report uploads in the retained trace.
+      await context.tracing.stop({ path: path.join(artifacts, 'ui-trace.zip') });
+      tracing = false;
+      try {
+        await page.goto(origin + '/collections', { waitUntil: 'domcontentloaded' });
+        await expect(page.getByRole('heading', { name: 'My Collections' })).toBeVisible();
+        const annualName = 'Annual Report Real Excerpts ' + randomUUID().slice(0, 8);
+        await page.getByRole('button', { name: 'Add a collection' }).click();
+        await page.getByPlaceholder('Enter collection name').fill(annualName);
+        const annualCreated = responseFor('POST', '/api/collections');
+        await page.getByRole('button', { name: 'Create Collection', exact: true }).click();
+        const annualResponse = await annualCreated;
+        assert.equal(annualResponse.status(), 200);
+        const annual = await annualResponse.json();
+        assert.equal(annual.name, annualName);
+        const annualDetail = responseFor('GET', '/api/collections/' + annual.id);
+        await page.getByRole('heading', { name: annualName }).click();
+        assert.equal((await annualDetail).status(), 200);
+        await runDataset(page, origin, annual, responseFor, true);
+      } catch (error) { failures.push('Annual: ' + error.message); log.push(failures.at(-1)); }
+      assert.deepEqual(failures, [], 'One or more actual functional proof journeys failed');
+    }
   } catch (error) {
     log.push('FAIL: ' + (error.stack || error.message));
     if (page) await page.screenshot({ path: path.join(artifacts, 'ui-error.png'), fullPage: true }).catch(() => {});
     throw error;
   } finally {
-    if (context) await context.tracing.stop({ path: path.join(artifacts, 'ui-trace.zip') });
+    if (context && tracing) await context.tracing.stop({ path: path.join(artifacts, 'ui-trace.zip') });
     if (browser) await browser.close();
     if (server.listening) await new Promise(resolve => server.close(resolve));
     fs.writeFileSync(path.join(artifacts, 'ui-browser.log'), log.join('\n') + '\n');
@@ -168,14 +194,30 @@ async function run() {
 
 
 // Functional proof uses original fixture bytes, never an answer stub.
-async function runAtlas(page, origin, collection, responseFor) {
-  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'atlas-proof-fixtures.json'), 'utf8'));
-  assert.equal(fixture.source, 'manavgup/rag_modulo#837@8081a0e4e2fd1e4e7928cc326cca639d45868474');
+async function runDataset(page, origin, collection, responseFor, annual) {
+  const prefix = annual ? 'annual-' : 'rag-';
+  const manifest = annual ? JSON.parse(fs.readFileSync(path.join(__dirname, 'annual-report-provenance.json'), 'utf8')) : null;
+  const fixture = annual ? {
+    source: 'Official 2025 IBM SEC filing and RBC annual report, bounded unaltered physical-page excerpts',
+    pymupdf: manifest.pymupdf,
+    documents: manifest.documents.map(doc => ({ ...doc, key: doc.company, filename: doc.excerpt_filename, sha256: doc.excerpt_sha256 })),
+    cases: [
+      { id: 'ibm-revenue-2025', question: 'What was IBM total fiscal 2025 revenue? Give only the amount in USD millions.', kind: 'answerable',
+        accepted_answers: ['USD 67,535 million', 'USD 67535 million', 'US$67,535 million', '$67,535 million', '67,535 million USD'],
+        evidence: [{ document:'ibm', page_number:1, quote:'67,535' }] },
+      { id: 'rbc-net-income-2025', question: 'What was Royal Bank of Canada reported (not adjusted) fiscal 2025 net income? Give only the amount in CAD millions.', kind:'answerable',
+        accepted_answers:['CAD 20,369 million','CAD 20369 million','C$20,369 million','$20,369 million','20,369 million CAD'],
+        evidence:[{ document:'rbc',page_number:2,quote:'20,369'}] }
+    ]
+  } : JSON.parse(fs.readFileSync(path.join(__dirname, 'atlas-proof-fixtures.json'), 'utf8'));
+  if (!annual) assert.equal(fixture.source, 'manavgup/rag_modulo#837@8081a0e4e2fd1e4e7928cc326cca639d45868474');
   const files = fixture.documents.map(doc => {
-    const buffer = Buffer.from(doc.base64, 'base64');
+    const buffer = annual ? fs.readFileSync(path.join(process.env.ATLAS_DOCLING_ASSETS, 'annual', doc.filename)) : Buffer.from(doc.base64, 'base64');
     assert.equal(createHash('sha256').update(buffer).digest('hex'), doc.sha256);
-    assert.equal(buffer.length, doc.size);
-    fs.writeFileSync(path.join(artifacts, doc.filename), buffer);
+    if (!annual) {
+      assert.equal(buffer.length, doc.size);
+      fs.writeFileSync(path.join(artifacts, doc.filename), buffer);
+    }
     return { name: doc.filename, mimeType: 'application/pdf', buffer };
   });
   const evidence = {
@@ -185,19 +227,19 @@ async function runAtlas(page, origin, collection, responseFor) {
     uploads: [], statusPolls: [], queries: [],
     requestedCases: fixture.cases.map(({ id, question }) => ({ id, question })),
   };
-  const save = () => fs.writeFileSync(path.join(artifacts, 'rag-functional-results.json'), JSON.stringify(evidence, null, 2));
+  const save = () => fs.writeFileSync(path.join(artifacts, prefix + 'functional-results.json'), JSON.stringify(evidence, null, 2));
   save();
   try {
     await page.getByRole('button', { name: 'Add Documents' }).click();
     await page.locator('#file-upload').setInputFiles(files);
     for (const doc of fixture.documents) await expect(page.getByText(doc.filename, { exact: true })).toBeVisible();
-    await page.screenshot({ path: path.join(artifacts, 'rag-01-upload-modal.png'), fullPage: true });
+    await page.screenshot({ path: path.join(artifacts, prefix + '01-upload-modal.png'), fullPage: true });
     const upload = responseFor('POST', '/api/collections/' + collection.id + '/documents');
     await page.getByRole('button', { name: 'Upload', exact: true }).click();
     const response = await upload;
     const rawUpload = await response.text();
     evidence.uploadHttpStatus = response.status();
-    fs.writeFileSync(path.join(artifacts, 'rag-upload-response.txt'), rawUpload);
+    fs.writeFileSync(path.join(artifacts, prefix + 'upload-response.txt'), rawUpload);
     save();
     assert.equal(response.status(), 200, rawUpload.slice(0, 500));
     await expect(page.getByRole('heading', { name: 'Upload Documents' })).not.toBeVisible();
@@ -208,12 +250,12 @@ async function runAtlas(page, origin, collection, responseFor) {
       assert(row && row.document_id && row.collection_id === collection.id, 'Missing upload identity: ' + doc.filename);
       await expect(page.getByText(doc.filename, { exact: true })).toBeVisible();
     }
-    await page.screenshot({ path: path.join(artifacts, 'rag-02-uploaded-documents.png'), fullPage: true });
+    await page.screenshot({ path: path.join(artifacts, prefix + '02-uploaded-documents.png'), fullPage: true });
     save();
 
     // Reload real UI and wait for actual backend indexing; optimistic file badges are not evidence.
     let row;
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < (annual ? 120 : 60); i++) {
       const detail = responseFor('GET', '/api/collections/' + collection.id);
       await page.reload({ waitUntil: 'domcontentloaded' });
       const result = await detail;
@@ -225,12 +267,12 @@ async function runAtlas(page, origin, collection, responseFor) {
       save();
       log.push('Actual index status: ' + row.status + '; files ' + row.files.length);
       await expect(page.getByRole('heading', { name: collection.name })).toBeVisible();
-      await page.screenshot({ path: path.join(artifacts, 'rag-03-index-status.png'), fullPage: true });
+      await page.screenshot({ path: path.join(artifacts, prefix + '03-index-status.png'), fullPage: true });
       if (['completed', 'ready', 'error'].includes(row.status)) break;
       await new Promise(resolve => setTimeout(resolve, 5000));
     }
     if (!row || !['completed', 'ready'].includes(row.status) ||
-        row.files.length !== fixture.documents.length || !row.files.every(file => file.chunk_count > 0)) {
+        row.files.length !== fixture.documents.length || !row.files.every(file => file.chunk_count > (annual ? 1 : 0))) {
       evidence.outcome = 'BLOCKED: actual collection did not complete indexing with nonzero chunks; queries not executed';
       evidence.chatButtonEnabled = await page.getByTitle('Start or continue a conversation').isEnabled();
       save();
@@ -245,25 +287,27 @@ async function runAtlas(page, origin, collection, responseFor) {
     const normalized = value => String(value).trim().replace(/\s+/g, ' ');
     for (const c of fixture.cases) {
       const input = page.getByPlaceholder('Ask a question about your documents...');
-      await expect(input).toBeEnabled({ timeout: 120000 });
+      await expect(input).toBeEnabled({ timeout: 240000 });
       await input.fill(c.question);
       const pending = page.waitForResponse(response => {
         const target = new URL(response.url());
         return response.request().method() === 'POST' && target.origin === origin &&
           (target.pathname === '/api/search' || new RegExp('^/api/conversations/' + uuid + '/messages$').test(target.pathname));
-      }, { timeout: 120000 });
+      }, { timeout: 240000 });
       await input.press('Enter');
       const actual = await pending;
       const raw = await actual.text();
-      fs.writeFileSync(path.join(artifacts, 'rag-query-' + c.id + '.txt'), raw);
+      fs.writeFileSync(path.join(artifacts, prefix + 'query-' + c.id + '.txt'), raw);
       let data;
       try { data = JSON.parse(raw); } catch { data = {}; }
-      const answer = data.answer || data.content || '';
+      const answer = data.answer || data.content || data.structured_answer?.answer || '';
       const citations = data.structured_answer?.citations || data.metadata?.search_metadata?.structured_answer?.citations || [];
       evidence.queries.push({ case: c.id, question: c.question, httpStatus: actual.status(), answer, citations });
       save();
-      await expect(input).toBeEnabled({ timeout: 120000 });
-      await page.screenshot({ path: path.join(artifacts, 'rag-query-' + c.id + '.png'), fullPage: true });
+      await expect(input).toBeEnabled({ timeout: 240000 });
+      const viewCitation = page.getByRole('button', { name: /View \d+ citations?$/ }).last();
+      if (citations.length && await viewCitation.isVisible()) await viewCitation.click();
+      await page.screenshot({ path: path.join(artifacts, prefix + 'query-' + c.id + '.png'), fullPage: true });
       const ids = new Map(fixture.documents.map(doc => [doc.key, evidence.uploads.find(item => item.filename === doc.filename).document_id]));
       const answerMatches = c.accepted_answers.some(expected => normalized(expected) === normalized(answer));
       const citationMatches = c.kind === 'unanswerable' ? citations.length === 0 :
@@ -277,6 +321,7 @@ async function runAtlas(page, origin, collection, responseFor) {
     assert.deepEqual(failures, [], evidence.outcome);
   } catch (error) {
     evidence.error = error.message;
+    await page.screenshot({ path: path.join(artifacts, prefix + 'error.png'), fullPage: true }).catch(() => {});
     save();
     throw error;
   }

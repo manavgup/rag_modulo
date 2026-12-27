@@ -146,6 +146,52 @@ services:
     networks:
       - e2e-network
 
+  # Proof-only real CPU generation endpoint. No host port or external API.
+  generation-server:
+    build:
+      context: .
+      dockerfile: frontend/e2e/smoke/Dockerfile.generation-proof
+      args:
+        BASE_IMAGE: ${ATLAS_BACKEND_PROOF_IMAGE:?isolated built image is required}
+    command:
+      - /opt/llama/llama-b13735/llama-server
+      - --model
+      - /opt/qwen-generation/Qwen3-1.7B-Q8_0.gguf
+      - --alias
+      - Qwen/Qwen3-1.7B
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8081"
+      - --ctx-size
+      - "16384"
+      - --parallel
+      - "1"
+      - --threads
+      - "2"
+      - --threads-batch
+      - "2"
+      - --n-gpu-layers
+      - "0"
+      - --reasoning
+      - "off"
+      - --chat-template-kwargs
+      - '{"enable_thinking":false}'
+    environment:
+      OMP_NUM_THREADS: "2"
+      LD_LIBRARY_PATH: /opt/llama/llama-b13735
+    volumes:
+      - ${ATLAS_DOCLING_ASSETS:?verified public asset directory is required}/llama-cpu:/opt/llama:ro
+      - ${ATLAS_DOCLING_ASSETS:?verified public asset directory is required}/qwen-1.7b:/opt/qwen-generation:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=5).status == 200"]
+      interval: 10s
+      timeout: 7s
+      retries: 12
+      start_period: 90s
+    networks:
+      - e2e-network
+
   # Backend service for E2E API testing
   backend-e2e:
     build:
@@ -178,6 +224,9 @@ services:
       EMBEDDING_BASE_URL: http://embedding-server:8080/v1
       EMBEDDING_MODEL: Qwen/Qwen3-Embedding-0.6B
       EMBEDDING_DIM: 1024
+      MAX_NEW_TOKENS: 384
+      MAX_CONTEXT_LENGTH: 4096
+      LLM_CONCURRENCY: 2
       E2E_MODE: "true"
       TESTING: "true"
       SKIP_AUTH: "true"
@@ -212,6 +261,8 @@ services:
         target: /opt/atlas-docling/models
         read_only: true
     depends_on:
+      generation-server:
+        condition: service_healthy
       embedding-server:
         condition: service_healthy
       postgres-e2e:

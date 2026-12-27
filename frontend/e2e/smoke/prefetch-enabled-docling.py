@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 from zipfile import ZipFile
+import tarfile
 
 root = Path(os.environ["ATLAS_DOCLING_ASSETS"]).resolve()
 root.mkdir(parents=True, exist_ok=False)
@@ -40,7 +41,16 @@ hf("Qwen/Qwen3-Embedding-0.6B", "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3", "qwe
     ("tokenizer.json", 11423705, "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a"),
     ("model.safetensors", 1191586416, "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd"),
 ])
+hf("Qwen/Qwen3-1.7B-GGUF", "90862c4b9d2787eaed51d12237eafdfe7c5f6077", "qwen-1.7b", [
+    ("Qwen3-1.7B-Q8_0.gguf", 1834426016, "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a"),
+])
 tasks += [
+    ("https://github.com/ggml-org/llama.cpp/releases/download/b13735/llama-b13735-bin-ubuntu-x64.tar.gz",
+     root / "downloads/llama-cpu.tar.gz", 24846639, "225f8bc8050b5a897390e2d686dff5c61603c1f830351d2c2563855ad09f9dd5", None),
+    ("https://www.sec.gov/Archives/edgar/data/51143/000005114326000027/ibmars2025.pdf",
+     root / "annual/ibm-2025-full.pdf", 5028636, "82cdf404d244d70ccc7861b61ae8128612115647ac9fc77437514b147e608c92", None),
+    ("https://www.rbc.com/investor-relations/_assets-custom/pdf/ar_2025_e.pdf",
+     root / "annual/rbc-2025-full.pdf", 13863652, "a0e79381aea04b357ced6ed112c524ef102516631f62fe8860e2e6d0fbcfaecc", None),
     ("https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/craft_mlt_25k.zip",
      root / "downloads/craft_mlt_25k.zip", 77251756, "8dc6a1c703a89ed56308ef742d26ebd45c656248cbbbda6e7fe60e569f873e65",
      ("craft_mlt_25k.pth", "4a5efbfb48b4081100544e75e1e2b57f8de3d84f213004b14b85fd4b3748db17")),
@@ -77,3 +87,9 @@ print("Prefetch verified public asset bytes", sum(task[2] for task in tasks), fl
 with ThreadPoolExecutor(max_workers=3) as pool:
     list(pool.map(fetch, tasks))
 print("PASS: all pinned public tokenizer/layout/table/OCR and Qwen asset bytes verified", flush=True)
+
+(root / "llama-cpu").mkdir()
+with tarfile.open(root / "downloads/llama-cpu.tar.gz") as archive:
+    archive.extractall(root / "llama-cpu", filter="data")
+assert (root / "llama-cpu/llama-b13735/llama-server").is_file()
+print("PASS: pinned CPU llama.cpp extracted", flush=True)

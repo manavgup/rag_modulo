@@ -1,4 +1,4 @@
-name: Atlas Local Qwen Retrieval Proof
+name: Atlas and Annual Reports Local Qwen Generation Proof
 
 on:
   push:
@@ -75,11 +75,12 @@ jobs:
           test -s "$E2E_ARTIFACT_DIR/ui-02-created-collection.png"
           test -s "$E2E_ARTIFACT_DIR/ui-03-persisted-collection-detail.png"
           test -s "$E2E_ARTIFACT_DIR/rag-functional-results.json"
+          test -s "$E2E_ARTIFACT_DIR/annual-functional-results.json"
 
       - name: Retain smoke evidence and service logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: atlas-qwen-retrieval-evidence
+          name: atlas-annual-qwen-generation-evidence
           path: ${{ runner.temp }}/smoke-evidence/
           if-no-files-found: warn
