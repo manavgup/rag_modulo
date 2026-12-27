@@ -3,13 +3,14 @@
 # Security: Use bookworm (Debian 12) for latest security patches
 FROM python:3.12-slim-bookworm AS builder
 
-# Pre-configure poetry to install to system Python
+# Keep the pinned Poetry CLI separate from the application virtualenv.
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     POETRY_VERSION=2.5.3 \
     POETRY_HOME="/opt/poetry" \
-    POETRY_VIRTUALENVS_IN_PROJECT=false \
-    POETRY_VIRTUALENVS_CREATE=false \
+    POETRY_VIRTUALENVS_IN_PROJECT=true \
+    POETRY_VIRTUALENVS_CREATE=true \
+    POETRY_INSTALLER_RE_RESOLVE=false \
     POETRY_NO_INTERACTION=1 \
     POETRY_CACHE_DIR="/opt/poetry/cache"
 
@@ -32,37 +33,20 @@ ENV PATH="/root/.cargo/bin:${PATH}"
 
 WORKDIR /app
 
-# CACHE_BUST: Force rebuild to use CPU-only PyTorch (Issue #506)
-# Previous: POETRY_ROOT_MIGRATION=20251027 (Poetry root migration)
-# Updated: 20251119 to fix numpy._core.tests cleanup and invalidate cache
-ARG CACHE_BUST=20251119
-RUN echo "Cache bust: $CACHE_BUST"
+# Keep the dependency layer independent of application source. README is
+# required by Poetry's manifest validation.
+# Poetry selects the CPU torch/torchvision wheels on Linux x86_64 using the
+# explicit lockfile source/markers; other platforms retain their locked wheels.
+COPY pyproject.toml poetry.lock README.md ./
+RUN --mount=type=cache,target=/opt/poetry/cache \
+    test "$(poetry --version)" = "Poetry (version $POETRY_VERSION)" && \
+    poetry check --lock && \
+    poetry sync --only main --no-root --no-interaction --no-ansi
 
-# Copy dependency files first for better layer caching
-COPY pyproject.toml poetry.lock ./
-
-# Install dependencies directly with pip, bypassing poetry.lock
-# CRITICAL: poetry.lock has CUDA PyTorch (2.8.0) which pulls 6-8GB of NVIDIA libs
-# Solution: Use pip to install from pyproject.toml with CPU-only PyTorch index
-# This matches Docling's official Docker approach:
-# https://github.com/docling-project/docling/blob/main/Dockerfile
-# Note: We normalize dependency strings by removing spaces before parentheses
-# (e.g., "psutil (>=7.0.0,<8.0.0)" -> "psutil>=7.0.0,<8.0.0")
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-RUN --mount=type=cache,target=/root/.cache/pip \
-    python -c "import tomllib; f=open('pyproject.toml','rb'); data=tomllib.load(f); deps = data['project']['dependencies']; print('\n'.join(d.replace(' (', '').replace(')', '') for d in deps))" | \
-    xargs pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu
-
-# Install transformers with vision support for Docling's AutoModelForImageTextToText
-# This is required by docling.models.code_formula_model
-RUN pip install --no-cache-dir "transformers[vision]>=4.46.0" --extra-index-url https://download.pytorch.org/whl/cpu
-
-# Clean up system Python installation
-# NOTE: Do NOT remove numpy._core.tests as it's needed at runtime
-RUN find /usr/local -name "*.pyc" -delete && \
-    find /usr/local -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true && \
-    find /usr/local -name "tests" -type d -not -path "*/numpy/*" -exec rm -rf {} + 2>/dev/null || true && \
-    find /usr/local -name "*.egg-info" -type d -exec rm -rf {} + 2>/dev/null || true
+# Transformers' locked vision extra requires Pillow >=10.0.1,<=15.0.
+# Pillow is already in the locked main group (via torchvision/docling).
+# Never install floating extras with a second pip resolver. The runtime
+# verification below checks actual importability of the vision entrypoint.
 
 # Final stage - clean runtime
 # Security: Use bookworm (Debian 12) for latest security patches
@@ -84,12 +68,15 @@ ARG BACKEND_CACHE_BUST=local-build
 
 WORKDIR /app
 
-# Copy system Python packages from builder
-COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
-COPY --from=builder /usr/local/bin /usr/local/bin
+# Preserve installed package metadata, entrypoint shebangs and exact versions.
+# Both stages use the same Python base and the same absolute virtualenv path.
+COPY --from=builder /app/.venv /app/.venv
+ENV PATH="/app/.venv/bin:$PATH"
 
-# Copy Poetry config from project root (moved from backend/ in Issue #501)
 COPY pyproject.toml poetry.lock ./
+COPY scripts/verify_backend_lock.py ./
+RUN HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 python verify_backend_lock.py poetry.lock && \
+    python -m pip check
 
 # Use BACKEND_CACHE_BUST to invalidate cache before copying backend files
 # This ensures that when backend/** files change, this layer (and subsequent COPY layers)
