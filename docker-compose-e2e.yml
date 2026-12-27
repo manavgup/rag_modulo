@@ -157,6 +157,14 @@ services:
       FILE_STORAGE_PATH: /data
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
+      ENABLE_DOCLING: "true"
+      USE_DOCLING_CHUNKER: "true"
+      DOCLING_FALLBACK_ENABLED: "false"
+      CHUNKING_TOKENIZER_MODEL: /opt/atlas-docling/tokenizer
+      DOCLING_ARTIFACTS_PATH: /opt/atlas-docling/models
+      HF_HOME: /data/.hf
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
 
       # No model/provider secrets or dev .env values enter this smoke stack.
       JWT_SECRET_KEY: e2e-test-key-only-not-for-production
@@ -164,6 +172,11 @@ services:
       WATSONX_INSTANCE_ID: ""
       OPENAI_API_KEY: ""
       ANTHROPIC_API_KEY: ""
+    volumes:
+      - type: bind
+        source: ${ATLAS_DOCLING_ASSETS:?verified public asset directory is required}
+        target: /opt/atlas-docling
+        read_only: true
     depends_on:
       postgres-e2e:
         condition: service_healthy

@@ -1,4 +1,4 @@
-name: Atlas RAG Functional Proof
+name: Atlas RAG Enabled Docling Proof
 
 on:
   push:
@@ -40,6 +40,12 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/smoke-evidence"
           echo "E2E_ARTIFACT_DIR=$RUNNER_TEMP/smoke-evidence" >> "$GITHUB_ENV"
+          echo "ATLAS_DOCLING_ASSETS=$RUNNER_TEMP/atlas-docling-assets" >> "$GITHUB_ENV"
+
+      - name: Prefetch exact verified public Docling assets
+        run: |
+          set -o pipefail
+          python frontend/e2e/smoke/prefetch-enabled-docling.py |& tee "$E2E_ARTIFACT_DIR/docling-public-assets.log"
 
       - uses: actions/setup-node@v4
         with:
@@ -74,6 +80,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: atlas-rag-functional-evidence
+          name: atlas-enabled-docling-evidence
           path: ${{ runner.temp }}/smoke-evidence/
           if-no-files-found: warn

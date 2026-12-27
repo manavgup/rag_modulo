@@ -131,7 +131,15 @@ print(f"Verified actual HTTP evidence: {len(cases)} passed")
 PY
 # Optional browser proof runs while the same verified backend is still alive.
 if [[ "${E2E_UI_EVIDENCE:-0}" == "1" ]]; then
-    node frontend/e2e/smoke/isolated-ui-evidence.cjs
+    browser_status=0
+    node frontend/e2e/smoke/isolated-ui-evidence.cjs || browser_status=$?
+    if [[ "${E2E_FUNCTIONAL_RAG:-0}" == "1" && -f "$artifact_dir/rag-functional-results.json" ]]; then
+        inspect_status=0
+        id=$(poetry run python -c 'import json,sys; from uuid import UUID; print(UUID(json.load(open(sys.argv[1]))["collection"]["id"]))' "$artifact_dir/rag-functional-results.json")
+        "${compose[@]}" exec -T -e ATLAS_PROOF_COLLECTION_ID="$id" backend-e2e python - < frontend/e2e/smoke/inspect-enabled-atlas.py |& tee "$artifact_dir/enabled-docling-chunk-evidence.log" || inspect_status=$?
+        if [[ "$browser_status" == 0 && "$inspect_status" != 0 ]]; then browser_status=$inspect_status; fi
+    fi
+    if [[ "$browser_status" != 0 ]]; then exit "$browser_status"; fi
 fi
 # Show success only after evidence and teardown succeeded.
 capture_evidence

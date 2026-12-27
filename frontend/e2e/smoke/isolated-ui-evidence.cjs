@@ -89,6 +89,7 @@ async function run() {
       return route.abort();
     });
     page = await context.newPage();
+    if (functional) page.setDefaultTimeout(60000);
     page.on('response', response => {
       const url = new URL(response.url());
       if (url.origin === origin && url.pathname.startsWith('/api/')) {
@@ -231,13 +232,13 @@ async function runAtlas(page, origin, collection, responseFor) {
     if (!row || !['completed', 'ready'].includes(row.status) ||
         row.files.length !== fixture.documents.length || !row.files.every(file => file.chunk_count > 0)) {
       evidence.outcome = 'BLOCKED: actual collection did not complete indexing with nonzero chunks; queries not executed';
-      evidence.chatButtonEnabled = await page.getByRole('button', { name: 'Chat', exact: true }).isEnabled();
+      evidence.chatButtonEnabled = await page.getByTitle('Start or continue a conversation').isEnabled();
       save();
       throw new Error(evidence.outcome + ' (status=' + (row && row.status) + ')');
     }
 
     // Only if real indexing passed, submit questions through the actual chat UI.
-    await page.getByRole('button', { name: 'Chat', exact: true }).click();
+    await page.getByTitle('Start or continue a conversation').click();
     await page.getByRole('button', { name: /New Conversation/ }).click();
     await page.getByLabel('Enable Citations (Structured Output)').check();
     const failures = [];
