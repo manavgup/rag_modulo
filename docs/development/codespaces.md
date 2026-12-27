@@ -217,11 +217,9 @@ root ➜ /workspace $ make dev-down && make dev-up
 - **Code reviews** - Create for PR review and testing
 - **Team collaboration** - Share Codespaces for pair programming
 
-#### Automated Creation (CI/CD Integration)
-- **PR validation** - Automatically create Codespaces for PRs
-- **Automated testing** - Run tests in Codespace environment
-- **Environment validation** - Ensure Dev Container works
-- **Documentation generation** - Build docs in Codespace
+#### Optional manual runtime smoke
+- PR verification does not create a Codespace automatically.
+- A maintainer may opt in to the manual runtime smoke on a previously prepared, already-running dedicated test Codespace.
 
 ### Development
 - **Commit frequently** to save work
@@ -241,37 +239,15 @@ root ➜ /workspace $ make dev-down && make dev-up
 - **Regular security updates** in Dev Container
 - **Monitor Codespace usage** and costs
 
-## Automated Codespace Workflows
+## Optional Codespace Runtime Smoke
 
-### PR Validation Workflow
-The project includes automated Codespace creation for PRs:
+`.github/workflows/codespace-testing.yml` runs only by manual dispatch. Ordinary PR CI is separate and does not create or run tests in a Codespace. The PR dev-container info workflow posts setup instructions; Development Environment CI and Makefile Testing validate their applicable changes without claiming live Codespace runtime.
 
-```yaml
-# .github/workflows/pr-codespace.yml
-# Automatically creates Codespace for PR review
-# Comments on PR with Codespace URL
-# Validates Dev Container configuration
-```
+The optional smoke connects to an exact, maintainer-selected, already-running dedicated test Codespace. The checkout must be clean and match the chosen workflow SHA. The maintainer must prepare and start the application services separately. No Codespace is automatically created, started, stopped or deleted.
 
-### Testing Workflow
-Automated testing in Codespace environment:
+The Actions runner and remote Codespace need Bash and `jq`; GitHub CLI is required on the runner, and Git, curl and Poetry in the Codespace. Before configuring any token, a maintainer must create and protect the GitHub Actions environment `codespace-smoke` with required reviewers and trusted deployment branch restrictions. GitHub may create an unprotected environment on its first use, so do not add credentials before the protections are in place. If an authorized dedicated test-account token is later needed, store it only as the environment-scoped `CODESPACES_TEST_TOKEN` secret, with the minimum required access. Never put a personal token in repository-level secrets.
 
-```yaml
-# .github/workflows/codespace-testing.yml
-# Runs tests in Codespace environment
-# Validates hot reloading functionality
-# Tests CLI commands
-```
-
-### Validation Workflow
-Ensures Dev Container configuration works:
-
-```yaml
-# .github/workflows/codespace-validation.yml
-# Validates Dev Container setup
-# Tests development workflow commands
-# Ensures all tools are available
-```
+Manual smoke checks API local-component health, frontend HTTP application HTML and CLI help. It does not run full unit, integration or browser tests, validate hot reloading or prove external provider functionality. Missing prerequisites, API or SSH failures, and failing probes produce a failed run, not successful runtime evidence. Starting or keeping the test Codespace running is a maintainer action and may incur usage charges.
 
 ---
 

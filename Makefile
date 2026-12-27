@@ -126,29 +126,24 @@ local-dev-setup:
 	@echo "  3. make local-dev-frontend   # Start frontend (Terminal 2)"
 	@echo "  OR: make local-dev-all       # Start everything in background"
 
-# Local infrastructure uses named volumes with bind-mounted host paths.
-# Keep these directories aligned with docker-compose-infra.yml (including MCP).
+# Local infrastructure uses bind-backed volumes; Codespaces uses managed
+# volumes selected by scripts/infra-compose.sh, not workspace data directories.
+INFRA_COMPOSE := bash scripts/infra-compose.sh
 .PHONY: create-infra-volumes
 create-infra-volumes:
-	@if [ -d ./volumes/minio ]; then \
+	@if [ "$${CODESPACES:-}" = true ]; then exit 0; fi; \
+	if [ -d ./volumes/minio ]; then \
 		legacy_data=$$(find ./volumes/minio -mindepth 1 -maxdepth 1 -print -quit) || exit 1; \
 		if [ -n "$$legacy_data" ]; then \
 			echo "Legacy MinIO data found. Stop the old stack and back up MinIO/etcd/Milvus together before moving those directories aside manually, or use a clean isolated checkout/project. No automatic migration." >&2; \
 			exit 1; \
 		fi; \
-	fi
-	@mkdir -p ./volumes/postgres ./volumes/etcd ./volumes/rustfs ./volumes/milvus ./volumes/redis ./volumes/mcp_tools
+	fi; \
+	mkdir -p ./volumes/postgres ./volumes/etcd ./volumes/rustfs ./volumes/milvus ./volumes/redis ./volumes/mcp_tools
 
 local-dev-infra: create-infra-volumes
 	@echo "$(CYAN)🏗️  Starting infrastructure (Postgres, Milvus, S3, MLFlow)...$(NC)"
-	@if docker ps --format '{{.Names}}' | grep -q 'milvus-etcd'; then \
-		echo "$(YELLOW)⚠️  Infrastructure containers already running$(NC)"; \
-	else \
-		$(DOCKER_COMPOSE) -f docker-compose-infra.yml up -d --remove-orphans || \
-		(echo "$(YELLOW)⚠️  Containers exist but stopped, starting them...$(NC)" && \
-		 $(DOCKER_COMPOSE) -f docker-compose-infra.yml start); \
-	fi
-	@echo "$(GREEN)✅ Infrastructure ready$(NC)"
+	@$(PYTHON) scripts/check-dev-infra.py --start
 	@echo "$(CYAN)💡 Services:$(NC)"
 	@echo "  PostgreSQL: localhost:5432"
 	@echo "  Milvus:     localhost:19530"
@@ -156,6 +151,7 @@ local-dev-infra: create-infra-volumes
 	@echo "  MLFlow:     localhost:5001"
 
 local-dev-backend: venv
+	@$(PYTHON) scripts/check-dev-infra.py --check
 	@echo "$(CYAN)🐍 Starting backend with hot-reload (uvicorn)...$(NC)"
 	@echo "$(YELLOW)⚠️  Make sure infrastructure is running: make local-dev-infra$(NC)"
 	@$(POETRY) run uvicorn main:app --reload --host 0.0.0.0 --port 8000 --app-dir backend
@@ -166,9 +162,9 @@ local-dev-frontend:
 
 local-dev-all: venv
 	@echo "$(CYAN)🚀 Starting full local development stack...$(NC)"
+	@$(MAKE) local-dev-infra
 	@PROJECT_ROOT=$$(pwd); \
 	mkdir -p $$PROJECT_ROOT/.dev-pids $$PROJECT_ROOT/logs; \
-	$(MAKE) local-dev-infra; \
 	echo "$(CYAN)🐍 Starting backend in background...$(NC)"; \
 	$(POETRY) run uvicorn main:app --reload --host 0.0.0.0 --port 8000 --app-dir backend > $$PROJECT_ROOT/logs/backend.log 2>&1 & echo $$! > $$PROJECT_ROOT/.dev-pids/backend.pid; \
 	sleep 2; \
@@ -219,7 +215,7 @@ local-dev-stop:
 	else \
 		echo "Frontend not running (no PID file)"; \
 	fi
-	@$(DOCKER_COMPOSE) -f docker-compose-infra.yml down
+	@$(INFRA_COMPOSE) down
 	@rm -rf .dev-pids
 	@echo "$(GREEN)✅ Local development stopped$(NC)"
 
@@ -227,7 +223,7 @@ local-dev-status:
 	@echo "$(CYAN)📊 Local Development Status$(NC)"
 	@echo ""
 	@echo "$(CYAN)🐳 Infrastructure:$(NC)"
-	@$(DOCKER_COMPOSE) -f docker-compose-infra.yml ps
+	@$(INFRA_COMPOSE) ps
 	@echo ""
 	@echo "$(CYAN)🐍 Backend:$(NC)"
 	@if [ -f .dev-pids/backend.pid ]; then \
@@ -887,7 +883,7 @@ clean-all: clean local-dev-stop
 		fi
 
 logs:
-	@$(DOCKER_COMPOSE) -f docker-compose-infra.yml logs -f
+	@$(INFRA_COMPOSE) logs -f
 
 check-docker:
 	@echo "$(CYAN)🔍 Checking Docker requirements...$(NC)"

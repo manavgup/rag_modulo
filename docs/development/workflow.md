@@ -338,32 +338,16 @@ The project fully supports GitHub Codespaces for cloud-based development:
 
 **See [GitHub Codespaces Guide](codespaces.md) for complete details.**
 
-### Automated PR Validation
+### PR Validation and Optional Codespace Smoke
 
-The project includes automated GitHub Actions workflows for PR validation:
+GitHub Actions runs separate PR verification workflows. No workflow automatically creates a Codespace for every PR.
 
-#### PR Codespace Creation
-- ✅ **Automatic Codespace**: Creates Codespace for each PR
-- ✅ **PR Comments**: Automatically comments with Codespace URL
-- ✅ **Environment Validation**: Ensures Dev Container works
-- ✅ **Quick Testing**: Enables immediate testing of PR changes
+- `pr-devcontainer-info.yml` posts setup instructions on newly opened/reopened PRs; it is not runtime evidence.
+- `dev-environment-ci.yml` checks development configuration on applicable PR changes.
+- `makefile-testing.yml` checks Makefile targets on applicable PR changes.
+- `codespace-testing.yml` is a manual, optional smoke on an already-running dedicated test Codespace at the exact selected ref. It checks local backend health, frontend HTTP application HTML and CLI help. It neither starts a Codespace nor runs on PRs, and it does not prove full tests, hot reloading, browser behavior or external provider connectivity. Unavailable or failed probes fail the run.
 
-#### Codespace Testing Workflow
-- ✅ **Automated Testing**: Runs tests in Codespace environment
-- ✅ **Hot Reloading Validation**: Tests file change detection
-- ✅ **CLI Testing**: Validates all CLI commands work
-- ✅ **Service Validation**: Ensures all services start correctly
-
-#### Environment Validation
-- ✅ **Dev Container Validation**: Ensures configuration works
-- ✅ **Tool Availability**: Verifies all development tools installed
-- ✅ **Extension Validation**: Confirms VS Code extensions work
-- ✅ **Workflow Commands**: Tests all `make` targets
-
-**Workflow Files:**
-- `.github/workflows/pr-codespace.yml` - PR Codespace creation
-- `.github/workflows/codespace-testing.yml` - Automated testing
-- `.github/workflows/codespace-validation.yml` - Environment validation
+See [Optional Codespace Runtime Smoke](codespaces.md#optional-codespace-runtime-smoke) for requirements.
 
 ## Related Issues
 
