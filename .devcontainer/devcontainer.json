@@ -82,7 +82,7 @@
       "upgradePackages": true
     }
   },
-  "forwardPorts": [8000, 3000, 5001, 5432, 19530],
+  "forwardPorts": [8000, 3000],
   "portsAttributes": {
     "8000": {
       "label": "Backend API",
@@ -94,16 +94,19 @@
     },
     "5001": {
       "label": "MLflow",
-      "onAutoForward": "silent"
+      "onAutoForward": "ignore"
     },
     "5432": {
       "label": "PostgreSQL",
-      "onAutoForward": "silent"
+      "onAutoForward": "ignore"
     },
     "19530": {
       "label": "Milvus",
-      "onAutoForward": "silent"
+      "onAutoForward": "ignore"
     }
+  },
+  "otherPortsAttributes": {
+    "onAutoForward": "ignore"
   },
   "remoteEnv": {
     "PYTHONPATH": "/workspaces/${localWorkspaceFolderBasename}/backend:/workspaces/${localWorkspaceFolderBasename}/backend/rag_solution:/workspaces/${localWorkspaceFolderBasename}/backend/vectordbs",
