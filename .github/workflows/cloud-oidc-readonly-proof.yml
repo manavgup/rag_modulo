@@ -1,0 +1,158 @@
+# TEMPORARY PROOF ONLY. Never merge to main.
+name: Cloud OIDC pre-merge read-only proof
+
+on:
+  push:
+    branches:
+      - proof/cloud-oidc-e2e-647
+    paths:
+      - .github/workflows/cloud-oidc-readonly-proof.yml
+
+permissions: {}
+
+concurrency:
+  group: cloud-oidc-readonly-proof-647
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    env:
+      PUSH_BEFORE: ${{ github.event.before }}
+      PUSH_AFTER: ${{ github.event.after }}
+      PUSH_FORCED: ${{ github.event.forced }}
+      PUSH_CREATED: ${{ github.event.created }}
+      PUSH_DELETED: ${{ github.event.deleted }}
+    steps:
+      - name: Permit only one non-force update from measured claims proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == manavgup/rag_modulo &&
+             "$GITHUB_REPOSITORY_ID" == 796125713 &&
+             "$GITHUB_REPOSITORY_OWNER_ID" == 22166641 &&
+             "$GITHUB_REF" == refs/heads/proof/cloud-oidc-e2e-647 &&
+             "$GITHUB_REF_TYPE" == branch &&
+             "$GITHUB_EVENT_NAME" == push &&
+             "$GITHUB_RUN_ATTEMPT" == 1 &&
+             "$PUSH_BEFORE" == 5a44d7811028a52a3ede00c3ea8c842abff2e6e0 &&
+             "$PUSH_AFTER" == "$GITHUB_SHA" &&
+             "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$PUSH_FORCED" == false &&
+             "$PUSH_CREATED" == false &&
+             "$PUSH_DELETED" == false ]]
+          echo "Controlled proof update verified, no token requested."
+
+  aws:
+    needs: guard
+    if: >-
+      github.repository == 'manavgup/rag_modulo' && github.repository_id == '796125713' &&
+      github.repository_owner_id == '22166641' && github.ref == 'refs/heads/proof/cloud-oidc-e2e-647' &&
+      github.event_name == 'push' && github.run_attempt == 1
+    environment: rag-cloud-proof-aws
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROVIDER: aws
+      EXPECTED_SHA: ${{ vars.RAG_CLOUD_PROOF_EXPECTED_SHA }}
+      AWS_REGION: ca-central-1
+      AWS_PAGER: ""
+      AWS_CLI_AUTO_PROMPT: "off"
+    steps:
+      - name: Require reviewed SHA before token request
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$EXPECTED_SHA" &&
+             "$GITHUB_WORKFLOW_SHA" == "$EXPECTED_SHA" ]]
+      - name: Checkout exact reviewed proof commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact approved ancestry and proof-only diff
+        run: python3 scripts/cloud_oidc_readonly_proof.py provenance
+      - name: Verify actual claim equals measured AWS proof subject
+        run: python3 scripts/cloud_oidc_readonly_proof.py claims
+      - name: Validate exact AWS configured identity
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: python3 scripts/cloud_oidc_readonly_proof.py config
+      - name: Authenticate to the dedicated proof read-only role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ca-central-1
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
+          role-duration-seconds: 900
+          role-session-name: rag-oidc-proof-647-${{ github.run_id }}
+          mask-aws-account-id: true
+          unset-current-credentials: true
+          retry-max-attempts: 3
+      - name: Read plan state, regional offering and quota only
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: python3 scripts/cloud_oidc_readonly_proof.py read-only
+
+  azure:
+    needs: guard
+    if: >-
+      github.repository == 'manavgup/rag_modulo' && github.repository_id == '796125713' &&
+      github.repository_owner_id == '22166641' && github.ref == 'refs/heads/proof/cloud-oidc-e2e-647' &&
+      github.event_name == 'push' && github.run_attempt == 1
+    environment: rag-cloud-proof-azure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROVIDER: azure
+      EXPECTED_SHA: ${{ vars.RAG_CLOUD_PROOF_EXPECTED_SHA }}
+      AZURE_CORE_OUTPUT: none
+      AZURE_CORE_COLLECT_TELEMETRY: "0"
+    steps:
+      - name: Require reviewed SHA before token request
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$EXPECTED_SHA" &&
+             "$GITHUB_WORKFLOW_SHA" == "$EXPECTED_SHA" ]]
+      - name: Checkout exact reviewed proof commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact approved ancestry and proof-only diff
+        run: python3 scripts/cloud_oidc_readonly_proof.py provenance
+      - name: Verify actual claim equals measured Azure proof subject
+        run: python3 scripts/cloud_oidc_readonly_proof.py claims
+      - name: Validate exact Azure configured identity
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          AZURE_TARGET_RESOURCE_GROUP: ${{ secrets.AZURE_TARGET_RESOURCE_GROUP }}
+        run: python3 scripts/cloud_oidc_readonly_proof.py config
+      - name: Authenticate to dedicated proof UAMI with scoped Reader
+        uses: Azure/login@f5d393ae46f8fde4be8b75f32e3fc50e654ad0ca # v3.0.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Read exact tagged and empty Azure group only
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          AZURE_TARGET_RESOURCE_GROUP: ${{ secrets.AZURE_TARGET_RESOURCE_GROUP }}
+        run: python3 scripts/cloud_oidc_readonly_proof.py read-only
