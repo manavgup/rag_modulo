@@ -1,0 +1,151 @@
+name: Cloud OIDC read-only preflight
+
+# Owner-approved environments, no automatic push/PR/schedule triggers.
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: "Personal cloud sandbox"
+        type: choice
+        required: true
+        options:
+          - aws
+          - azure
+      mode:
+        description: "Inspect GitHub claims first (no cloud access), then read-only provider preflight"
+        type: choice
+        required: true
+        default: claims
+        options:
+          - claims
+          - read-only
+
+permissions: {}
+
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    env:
+      PROVIDER: ${{ inputs.provider }}
+      MODE: ${{ inputs.mode }}
+    steps:
+      - name: Reject wrong repository, ref, event or input before requesting any token
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == manavgup/rag_modulo &&
+             "$GITHUB_REPOSITORY_ID" == 796125713 &&
+             "$GITHUB_REPOSITORY_OWNER_ID" == 22166641 &&
+             "$GITHUB_REF" == refs/heads/main &&
+             "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || {
+            echo "Only manual dispatch from protected main in the canonical repository is allowed."
+            exit 1
+          }
+          [[ "$PROVIDER" == aws || "$PROVIDER" == azure ]] || exit 1
+          [[ "$MODE" == claims || "$MODE" == read-only ]] || exit 1
+
+  aws:
+    needs: guard
+    if: >-
+      github.repository == 'manavgup/rag_modulo' && github.repository_id == '796125713' &&
+      github.repository_owner_id == '22166641' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.provider == 'aws' &&
+      (inputs.mode == 'claims' || inputs.mode == 'read-only')
+    environment: rag-cloud-smoke-aws
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ca-central-1
+      AWS_PAGER: ""
+      AWS_CLI_AUTO_PROMPT: "off"
+      MODE: ${{ inputs.mode }}
+    steps:
+      - name: Check out exact reviewed commit without persistent Git credentials
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Inspect actual OIDC claims, never print JWT
+        env:
+          EXPECTED_SUBJECT: ${{ vars.RAG_CLOUD_EXPECTED_SUB }}
+        run: python3 scripts/cloud_oidc_preflight.py claims aws
+      - name: Validate read-only configuration
+        if: inputs.mode == 'read-only'
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: python3 scripts/cloud_oidc_preflight.py config aws
+      - name: Obtain scoped temporary AWS credentials
+        if: inputs.mode == 'read-only'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ca-central-1
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
+          role-duration-seconds: 900
+          role-session-name: rag-oidc-preflight-${{ github.run_id }}
+          mask-aws-account-id: true
+          unset-current-credentials: true
+          retry-max-attempts: 3
+      - name: Verify actual AWS identity, regional offerings and quota
+        if: inputs.mode == 'read-only'
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: python3 scripts/cloud_oidc_preflight.py read-only aws
+
+  azure:
+    needs: guard
+    if: >-
+      github.repository == 'manavgup/rag_modulo' && github.repository_id == '796125713' &&
+      github.repository_owner_id == '22166641' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.provider == 'azure' &&
+      (inputs.mode == 'claims' || inputs.mode == 'read-only')
+    environment: rag-cloud-smoke-azure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MODE: ${{ inputs.mode }}
+      AZURE_CORE_OUTPUT: none
+      AZURE_CORE_COLLECT_TELEMETRY: "0"
+    steps:
+      - name: Check out exact reviewed commit without persistent Git credentials
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Inspect actual OIDC claims, never print JWT
+        env:
+          EXPECTED_SUBJECT: ${{ vars.RAG_CLOUD_EXPECTED_SUB }}
+        run: python3 scripts/cloud_oidc_preflight.py claims azure
+      - name: Validate read-only configuration
+        if: inputs.mode == 'read-only'
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          AZURE_TARGET_RESOURCE_GROUP: ${{ secrets.AZURE_TARGET_RESOURCE_GROUP }}
+        run: python3 scripts/cloud_oidc_preflight.py config azure
+      - name: Obtain scoped temporary Azure credentials
+        if: inputs.mode == 'read-only'
+        uses: Azure/login@f5d393ae46f8fde4be8b75f32e3fc50e654ad0ca # v3.0.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Verify actual Azure identity and empty Canada Central target group
+        if: inputs.mode == 'read-only'
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          AZURE_TARGET_RESOURCE_GROUP: ${{ secrets.AZURE_TARGET_RESOURCE_GROUP }}
+        run: python3 scripts/cloud_oidc_preflight.py read-only azure
