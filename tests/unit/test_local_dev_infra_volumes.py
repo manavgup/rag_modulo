@@ -31,6 +31,16 @@ class TestLocalDevInfraVolumes(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(repo / name, target)
 
+        (self.root / "scripts/check-dev-infra.py").write_text(
+            "# Storage-only fixture: verify actual Compose selector startup.\n"
+            "# Functional readiness is tested separately by test_dev_infra_readiness.py.\n"
+            "import subprocess, sys\n"
+            'assert sys.argv[1:] == ["--start"]\n'
+            'result = subprocess.run(["bash", "scripts/infra-compose.sh", "up", "-d"], check=False)\n'
+            "if result.returncode:\n"
+            '    print(f"Compose startup: exit {result.returncode}", file=sys.stderr)\n'
+            "    sys.exit(1)\n"
+        )
         self.post_start = json.loads((repo / ".devcontainer/devcontainer.json").read_text())["postStartCommand"]
         compose = yaml.safe_load((self.root / "docker-compose-infra.yml").read_text())
         self.bind_dirs = [
@@ -171,7 +181,8 @@ class TestLocalDevInfraVolumes(unittest.TestCase):
     def test_post_start_propagates_compose_failure(self) -> None:
         """Do not report ready when Compose itself fails after preparation."""
         result = self.run_post_start(compose_exit=37)
-        self.assertEqual(result.returncode, 37, result.stdout + result.stderr)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Compose startup: exit 37", result.stderr)
         self.assertEqual((self.root / "compose-invocations.log").read_text(), "up\n")
         self.assertNotIn("Infrastructure containers started", result.stdout)
 

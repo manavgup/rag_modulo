@@ -157,6 +157,7 @@ def _classify(
         (["docker-compose-infra.codespaces.yml"], True),
         (["scripts/infra-compose.sh"], True),
         (["scripts/check-infra-compose.py"], True),
+        (["scripts/check-dev-infra.py"], True),
         ([".github/workflows/dev-environment-ci.yml"], True),
         (["Makefile"], True),
         ([".env.example"], True),

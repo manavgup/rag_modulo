@@ -134,16 +134,7 @@ create-infra-volumes:
 
 local-dev-infra: create-infra-volumes
 	@echo "$(CYAN)🏗️  Starting infrastructure (Postgres, Milvus, S3, MLFlow)...$(NC)"
-	@if [ "$${CODESPACES:-}" = true ]; then \
-		$(INFRA_COMPOSE) up -d; \
-	elif docker ps --format '{{.Names}}' | grep -q 'milvus-etcd'; then \
-		echo "$(YELLOW)⚠️  Infrastructure containers already running$(NC)"; \
-	else \
-		$(INFRA_COMPOSE) up -d --remove-orphans || \
-		(echo "$(YELLOW)⚠️  Containers exist but stopped, starting them...$(NC)" && \
-		 $(INFRA_COMPOSE) start); \
-	fi
-	@echo "$(GREEN)✅ Infrastructure ready$(NC)"
+	@$(PYTHON) scripts/check-dev-infra.py --start
 	@echo "$(CYAN)💡 Services:$(NC)"
 	@echo "  PostgreSQL: localhost:5432"
 	@echo "  Milvus:     localhost:19530"
@@ -151,6 +142,7 @@ local-dev-infra: create-infra-volumes
 	@echo "  MLFlow:     localhost:5001"
 
 local-dev-backend: venv
+	@$(PYTHON) scripts/check-dev-infra.py --check
 	@echo "$(CYAN)🐍 Starting backend with hot-reload (uvicorn)...$(NC)"
 	@echo "$(YELLOW)⚠️  Make sure infrastructure is running: make local-dev-infra$(NC)"
 	@$(POETRY) run uvicorn main:app --reload --host 0.0.0.0 --port 8000 --app-dir backend
