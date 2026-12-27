@@ -1,0 +1,51 @@
+name: Cloud annual report source preflight
+on:
+  push:
+    branches: [test/cloud-rag-acceptance-647]
+    paths: [.github/workflows/cloud-annual-report-source-preflight.yml]
+permissions:
+  contents: read
+jobs:
+  issuer-download:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Acquire and identify full IBM FY2024 issuer report (no cloud)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v pdfinfo >/dev/null || ! command -v pdftotext >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
+          pdf=$(mktemp --suffix=.pdf)
+          trap 'rm -f "$pdf"' EXIT
+          url=https://www.ibm.com/downloads/documents/us-en/1227cc9d6ecb9697
+          final=$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 --max-filesize 30000000 --output "$pdf" --write-out '%{url_effective}' "$url")
+          test "$(head -c 4 "$pdf")" = '%PDF'
+          python3 - "$pdf" "$url" "$final" <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          from urllib.parse import urlsplit
+
+          path, url, final = sys.argv[1:]
+          assert urlsplit(final).hostname in {"www.ibm.com", "ibm.com"}, "Unexpected issuer redirect"
+          info = subprocess.check_output(["pdfinfo", path], text=True)
+          pages = int(re.search(r"^Pages:\s+(\d+)$", info, re.M).group(1))
+          text = subprocess.check_output(["pdftotext", "-layout", path, "-"], text=True)
+          assert pages > 100 and "2024 Annual Report" in text, "Not a complete annual report"
+          fact_pages = [i + 1 for i, page in enumerate(text.split("\f")) if "62,753" in page]
+          assert fact_pages, "Expected FY2024 total revenue not present in full original source"
+          file = Path(path)
+          print("MEASURED_ISSUER_SOURCE " + json.dumps({
+              "source_url": url, "resolved_url": final, "full_filename": "ibm-2024-full.pdf",
+              "full_bytes": file.stat().st_size, "full_pages": pages,
+              "full_sha256": hashlib.sha256(file.read_bytes()).hexdigest(),
+              "fact_amount": "62,753", "physical_fact_pages": fact_pages,
+          }, sort_keys=True))
+          PY
+          echo "Source acquisition only; no PDF artifact, deployment, or RAG verdict."
