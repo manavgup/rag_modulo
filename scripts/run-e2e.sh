@@ -22,6 +22,13 @@ if [[ "${1:-}" == "--smoke" && ! -f "$suite/seed_provider.py" ]]; then
     echo "Missing required isolated smoke seed: $suite/seed_provider.py" >&2
     exit 1
 fi
+if [[ "${E2E_UI_EVIDENCE:-0}" == "1" ]]; then
+    [[ "${1:-}" == "--smoke" && -n "${E2E_ARTIFACT_DIR:-}" ]] || {
+        echo "Isolated UI proof requires --smoke and an artifact directory" >&2
+        exit 2
+    }
+    command -v node >/dev/null || { echo "Install locked frontend build tools first" >&2; exit 1; }
+fi
 command -v poetry >/dev/null || { echo "Install the locked Poetry dev/test environment first" >&2; exit 1; }
 docker compose version >/dev/null
 
@@ -122,6 +129,10 @@ if not cases or any(case.find(tag) is not None for case in cases for tag in ("fa
     raise SystemExit("E2E requires nonempty passing JUnit evidence with no skips, errors, or failures")
 print(f"Verified actual HTTP evidence: {len(cases)} passed")
 PY
+# Optional browser proof runs while the same verified backend is still alive.
+if [[ "${E2E_UI_EVIDENCE:-0}" == "1" ]]; then
+    node frontend/e2e/smoke/isolated-ui-evidence.cjs
+fi
 # Show success only after evidence and teardown succeeded.
 capture_evidence
 tear_down
