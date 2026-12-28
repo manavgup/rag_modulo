@@ -87,10 +87,13 @@ def test_prepare_nginx_conf_passes_nginx_t_when_available(tmp_path: Path) -> Non
     for sub in ("logs", "conf", "tmp"):
         (prefix / sub).mkdir(parents=True)
 
-    # frontend/default.conf hardcodes /var/log/nginx/*; remap for unprivileged -t.
+    # frontend/default.conf is Docker-oriented: remap host/log paths for unprivileged -t.
+    # Structural timeout assertions above already ran against the unmodified rewrite.
     remapped = prepared.read_text()
     remapped = remapped.replace("/var/log/nginx/error.log", str(prefix / "logs" / "error.log"))
     remapped = remapped.replace("/var/log/nginx/access.log", str(prefix / "logs" / "access.log"))
+    # Compose DNS name `backend` is not resolvable on CI runners; nginx -t resolves upstreams.
+    remapped = remapped.replace("http://backend:8000", "http://127.0.0.1:8000")
     prepared.write_text(remapped)
 
     main_conf = prefix / "conf" / "nginx.conf"
