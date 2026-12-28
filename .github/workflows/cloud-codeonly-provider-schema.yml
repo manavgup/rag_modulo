@@ -1,0 +1,42 @@
+# Credential-free validation only. Never plans, provisions, or uses OIDC.
+name: Code-only cloud provider schema validation
+on:
+  push:
+    branches: [proof/code-only-schema-647]
+permissions:
+  contents: read
+jobs:
+  schema:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [aws, azure]
+    name: Terraform schema (${{ matrix.provider }})
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify pinned Terraform binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --fail --silent --show-error --proto '=https' --tlsv1.2 --max-time 120 https://releases.hashicorp.com/terraform/1.11.4/terraform_1.11.4_linux_amd64.zip -o "$dir/tf.zip"
+          printf '%s  %s\n' 1ce994251c00281d6845f0f268637ba50c0005657eb3cf096b92f753b42ef4dc "$dir/tf.zip" | sha256sum -c
+          unzip -q "$dir/tf.zip" terraform -d "$dir"
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Resolve exact provider and validate schema (backend disabled)
+        working-directory: proof-schema/${{ matrix.provider }}
+        shell: bash
+        env:
+          TF_IN_AUTOMATION: '1'
+        run: |
+          set -euo pipefail
+          terraform version
+          terraform fmt -check
+          terraform init -backend=false -lockfile=readonly -input=false
+          terraform validate -no-color
+          git diff --exit-code -- .terraform.lock.hcl
