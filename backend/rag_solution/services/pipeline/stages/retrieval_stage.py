@@ -7,6 +7,7 @@ Wraps the document retrieval functionality from PipelineService.
 
 from core.logging_utils import get_logger
 from rag_solution.services.pipeline.base_stage import BaseStage, StageResult
+from rag_solution.services.pipeline.chunk_provenance import chunk_descriptors_from_results, merge_chunk_provenance
 from rag_solution.services.pipeline.search_context import SearchContext
 
 logger = get_logger("services.pipeline.stages.retrieval")
@@ -79,6 +80,9 @@ class RetrievalStage(BaseStage):  # pylint: disable=too-few-public-methods
             # Update context
             context.query_results = query_results
             context.document_metadata = document_metadata
+            merge_chunk_provenance(
+                context, retrieved=chunk_descriptors_from_results(query_results), retrieval_top_k=top_k
+            )
             context.add_metadata(
                 "retrieval",
                 {

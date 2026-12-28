@@ -510,6 +510,9 @@ class ConversationService:  # pylint: disable=too-many-instance-attributes,too-m
         result_documents = getattr(search_result, "documents", []) or []
         result_query_results = getattr(search_result, "query_results", []) or []
         serialized_documents = serialize_documents(result_documents, result_query_results)
+        chunk_provenance = None
+        if search_result.metadata and isinstance(search_result.metadata, dict):
+            chunk_provenance = search_result.metadata.get("chunk_provenance")
 
         # IMPROVED TOKEN TRACKING: Better estimation for assistant response
         try:
@@ -649,6 +652,7 @@ class ConversationService:  # pylint: disable=too-many-instance-attributes,too-m
             },
             # Store full source data for frontend consumption
             "sources": serialized_documents if serialized_documents else None,
+            "chunk_provenance": chunk_provenance,
             # Store CoT output for frontend consumption
             "cot_output": result_cot_output if (cot_used and result_cot_output) else None,
         }
@@ -687,6 +691,9 @@ class ConversationService:  # pylint: disable=too-many-instance-attributes,too-m
         if serialized_documents:
             assistant_message.sources = serialized_documents
             logger.info(f"📊 CONVERSATION SERVICE: Added {len(serialized_documents)} sources to response")
+
+        if chunk_provenance:
+            assistant_message.chunk_provenance = chunk_provenance
 
         # Add CoT output to the response if CoT was used
         if cot_used and result_cot_output:

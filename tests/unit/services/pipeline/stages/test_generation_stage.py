@@ -28,6 +28,7 @@ def mock_pipeline_service() -> Mock:
     service._validate_configuration = Mock()
     service._get_templates = Mock()
     service._format_context = Mock()
+    service.format_context_for_generation = Mock()
     service._generate_answer = Mock()
     return service
 
@@ -142,7 +143,10 @@ class TestGenerationStage:
         # Setup mocks
         mock_pipeline_service._validate_configuration.return_value = (None, Mock(), Mock())
         mock_pipeline_service._get_templates.return_value = (Mock(id=uuid4()), None)
-        mock_pipeline_service._format_context.return_value = "Formatted context"
+        mock_pipeline_service.format_context_for_generation.return_value = (
+            "Formatted context",
+            search_context_without_cot.query_results,
+        )
         mock_pipeline_service._generate_answer.return_value = "Generated answer from LLM"
 
         stage = GenerationStage(mock_pipeline_service)
@@ -177,7 +181,10 @@ class TestGenerationStage:
         """Test that answer prefixes are removed during cleaning."""
         mock_pipeline_service._validate_configuration.return_value = (None, Mock(), Mock())
         mock_pipeline_service._get_templates.return_value = (Mock(id=uuid4()), None)
-        mock_pipeline_service._format_context.return_value = "Formatted context"
+        mock_pipeline_service.format_context_for_generation.return_value = (
+            "Formatted context",
+            search_context_without_cot.query_results,
+        )
         mock_pipeline_service._generate_answer.return_value = "Answer: This is the actual answer"
 
         stage = GenerationStage(mock_pipeline_service)
@@ -192,7 +199,10 @@ class TestGenerationStage:
         """Test that thinking tags are removed during cleaning."""
         mock_pipeline_service._validate_configuration.return_value = (None, Mock(), Mock())
         mock_pipeline_service._get_templates.return_value = (Mock(id=uuid4()), None)
-        mock_pipeline_service._format_context.return_value = "Formatted context"
+        mock_pipeline_service.format_context_for_generation.return_value = (
+            "Formatted context",
+            search_context_without_cot.query_results,
+        )
         mock_pipeline_service._generate_answer.return_value = (
             "<thinking>Internal reasoning</thinking>This is the actual answer"
         )
@@ -210,7 +220,10 @@ class TestGenerationStage:
         """Test that extra whitespace is cleaned."""
         mock_pipeline_service._validate_configuration.return_value = (None, Mock(), Mock())
         mock_pipeline_service._get_templates.return_value = (Mock(id=uuid4()), None)
-        mock_pipeline_service._format_context.return_value = "Formatted context"
+        mock_pipeline_service.format_context_for_generation.return_value = (
+            "Formatted context",
+            search_context_without_cot.query_results,
+        )
         mock_pipeline_service._generate_answer.return_value = "  Answer\n\n\n\nwith    spaces  "
 
         stage = GenerationStage(mock_pipeline_service)
@@ -265,7 +278,7 @@ class TestGenerationStage:
         search_context_without_cot.query_results = []
         mock_pipeline_service._validate_configuration.return_value = (None, Mock(), Mock())
         mock_pipeline_service._get_templates.return_value = (Mock(id=uuid4()), None)
-        mock_pipeline_service._format_context.return_value = ""
+        mock_pipeline_service.format_context_for_generation.return_value = ("", [])
         mock_pipeline_service._generate_answer.return_value = "No relevant documents found"
 
         stage = GenerationStage(mock_pipeline_service)
@@ -343,7 +356,10 @@ class TestGenerationStage:
         # Setup mocks for regular generation fallback
         mock_pipeline_service._validate_configuration.return_value = (None, Mock(), mock_provider)
         mock_pipeline_service._get_templates.return_value = (Mock(id=uuid4()), None)
-        mock_pipeline_service._format_context.return_value = "Formatted context"
+        mock_pipeline_service.format_context_for_generation.return_value = (
+            "Formatted context",
+            search_context_with_structured_output.query_results,
+        )
         mock_pipeline_service._generate_answer.return_value = "Fallback answer from regular generation"
 
         stage = GenerationStage(mock_pipeline_service)
@@ -366,7 +382,10 @@ class TestGenerationStage:
         # Setup mocks for regular generation fallback
         mock_pipeline_service._validate_configuration.return_value = (None, Mock(), mock_provider)
         mock_pipeline_service._get_templates.return_value = (Mock(id=uuid4()), None)
-        mock_pipeline_service._format_context.return_value = "Formatted context"
+        mock_pipeline_service.format_context_for_generation.return_value = (
+            "Formatted context",
+            search_context_with_structured_output.query_results,
+        )
         mock_pipeline_service._generate_answer.return_value = "Fallback answer after error"
 
         stage = GenerationStage(mock_pipeline_service)

@@ -610,6 +610,15 @@ class SearchService:
                 else "NO DOCUMENT_NAME",
             )
 
+        output_metadata = {
+            "pipeline_architecture": "v2_stage_based",
+            "stages_executed": executor.get_stage_names(),
+            **result_context.metadata,
+        }
+        if provenance := result_context.metadata.get("chunk_provenance"):
+            output_metadata["chunk_provenance"] = provenance
+            output_metadata["chunk_provenance"]["display_source_limit"] = self.settings.generation_top_k
+
         search_output = SearchOutput(
             answer=cleaned_answer,
             documents=result_context.document_metadata,
@@ -620,11 +629,7 @@ class SearchService:
             cot_output=cot_output_dict,
             token_warning=result_context.token_warning,
             structured_answer=result_context.structured_answer,
-            metadata={
-                "pipeline_architecture": "v2_stage_based",
-                "stages_executed": executor.get_stage_names(),
-                **result_context.metadata,
-            },
+            metadata=output_metadata,
         )
 
         logger.info("✨ Pipeline execution completed successfully in %.2f seconds", result_context.execution_time)
