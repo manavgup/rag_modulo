@@ -53,8 +53,6 @@ CREATE TABLE prompt_templates (
 e2e/
 ├── profile/
 │   └── prompt-templates.spec.ts    # User Profile -> AI Preferences -> Prompt Templates
-├── system-config/
-│   └── operational-overrides.spec.ts # System Configuration -> Operational Overrides
 └── helpers/
     └── test-helpers.ts              # Shared helper functions
 ```
@@ -90,9 +88,6 @@ npm run test:e2e:headed
 ```bash
 # Prompt templates tests only
 npx playwright test e2e/profile/prompt-templates.spec.ts
-
-# Operational overrides tests only
-npx playwright test e2e/system-config/operational-overrides.spec.ts
 ```
 
 ### Run in Debug Mode

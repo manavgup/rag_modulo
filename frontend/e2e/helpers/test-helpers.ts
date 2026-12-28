@@ -63,19 +63,6 @@ export async function goToAIPreferences(page: Page) {
 }
 
 /**
- * Navigate to System Configuration -> Operational Overrides tab.
- */
-export async function goToOperationalOverrides(page: Page) {
-  await page.goto('/configuration');
-
-  // Click "Operational Overrides" tab
-  await page.click('button:has-text("Operational Overrides")');
-
-  // Wait for content to load
-  await expect(page.locator('text=Operational Overrides').first()).toBeVisible({ timeout: 10000 });
-}
-
-/**
  * Wait for API response with timeout.
  */
 export async function waitForApiResponse(
