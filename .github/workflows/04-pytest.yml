@@ -90,7 +90,7 @@ jobs:
             "$cache_dir" "$python_version" "$poetry_version" >> "$GITHUB_OUTPUT"
 
       - name: 📚 Cache Poetry package artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ steps.poetry_artifacts.outputs.path }}
           key: rag-modulo-poetry-artifacts-v2-${{ runner.os }}-${{ runner.arch }}-py${{ steps.poetry_artifacts.outputs.python_version }}-poetry${{ steps.poetry_artifacts.outputs.poetry_version }}-${{ hashFiles('poetry.lock', 'pyproject.toml') }}
