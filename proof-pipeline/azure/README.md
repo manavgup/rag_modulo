@@ -11,7 +11,8 @@ See [owner setup and retirement](OWNER-BOOTSTRAP.md) for the one-time
 administrator-authenticated control setup before the unprivileged workflow can
 authenticate. The unconfigured example deliberately fails before cloud access.
 Exact reviewed source refs and source-review metadata must satisfy the common
-guide; public source commits must be reachable from reviewed main. GitHub
+guide; public source commits must be reachable from reviewed main unless the
+independently approved protected draft-proof mode in the common guide is satisfied. GitHub
 environment owner approval, exact branch restriction and no administrator
 bypass are mandatory.
 

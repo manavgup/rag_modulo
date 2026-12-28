@@ -46,8 +46,8 @@ artifacts, static cloud credentials, SSH or public application endpoints.
    secrets `AWS_ACCOUNT_ID` and `AWS_DEPLOY_ROLE_ARN`. Use the exact committed
    `proof-pipeline/source-refs.json` and owner-reviewed
    `proof-pipeline/source-review.json` from the common guide, including SHA256
-   of the exact raw Git blob. A public source must already be merged and
-   reachable from reviewed main.
+   of the exact raw Git blob. Public source must be reachable from reviewed main unless the independently
+   approved, protected draft-proof mode in the common guide is satisfied.
 5. The first protected job validates actual GitHub claims and the scope,
    generates the CI payload, saves its plan privately and prints the exact
    digest; it does not create a VM. Independently review this plan, then set

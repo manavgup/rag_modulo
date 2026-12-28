@@ -65,6 +65,12 @@ def verify_environment(c,env,reader):
     check(p['total_count']==1 and len(p['branch_policies'])==1 and p['branch_policies'][0]['name']=='proof/code-only-azure-647' and p['branch_policies'][0]['type']=='branch','Exact branch-only environment restriction missing')
 
 
+def verify_source_context(c,env=os.environ,reader=get_json):
+    def branch_check(name,commit):
+        result=reader('https://api.github.com/repos/'+c['repository']+'/branches/'+urllib.parse.quote(name,safe=''),env['GH_TOKEN'])
+        return result['name']==name and result['protected'] is True and result['commit']['sha']==commit
+    return make_payload.verify_source(pathlib.Path(env['GITHUB_WORKSPACE']),c['source_commit'],public_safe=not c['repository_private'],approved_product_commit=c['approved_product_commit'],review_sha=c['security_review_sha256'],proof_ref=c['ref'],branch_check=branch_check)
+
 def verify_context(c,env=os.environ,reader=get_json):
     exact={'GITHUB_REPOSITORY':c['repository'],'GITHUB_REPOSITORY_ID':c['repository_id'],'GITHUB_REPOSITORY_OWNER_ID':c['owner_id'],'GITHUB_REF':c['ref'],'GITHUB_REF_TYPE':'branch','GITHUB_EVENT_NAME':'push','GITHUB_RUN_ATTEMPT':'1','GITHUB_SHA':c['source_commit'],'GITHUB_WORKFLOW_SHA':c['source_commit'],'GITHUB_WORKFLOW_REF':c['repository']+'/'+WORKFLOW+'@'+c['ref']}
     check(all(env.get(k)==v for k,v in exact.items()) and env.get('GITHUB_RUN_ID','').isdigit() and env.get('RUNNER_DEBUG','0')!='1','Unauthorized workflow execution context')
@@ -198,7 +204,7 @@ def baseline(r,c,w,name):
 def plan(r,c,w):
     prereq(r,c)
     check(not exists(r,c,'state',STATE) and not exists(r,c,'state',PLAN) and not exists(r,c,'state',REVIEW),'Previous state/plan exists; no rerun')
-    payload=w/'payload.tar.gz';p_sha=make_payload.build(pathlib.Path(os.environ['GITHUB_WORKSPACE']),payload,c['source_commit'],public_safe=not c['repository_private'],approved_product_commit=c['approved_product_commit'],review_sha=c['security_review_sha256'])
+    payload=w/'payload.tar.gz';p_sha=make_payload.build(pathlib.Path(os.environ['GITHUB_WORKSPACE']),payload,c['source_commit'],public_safe=not c['repository_private'],approved_product_commit=c['approved_product_commit'],review_sha=c['security_review_sha256'],proof_ref=c['ref'])
     cfg={**c,'payload_sha256':p_sha};s.scope(cfg,now());gc=guest_config(c,p_sha)
     upload(r,c,'payload',guest.payload_name(gc),payload)
     raw=render_cloud_init.data(gc,(ROOT/'guest_transport.py').read_text());key=w/'unused-key'
@@ -292,7 +298,9 @@ def cleanup(r,c,w):
 def main():
     p=argparse.ArgumentParser();p.add_argument('phase',choices=['context','plan','apply','poll','result','cleanup']);a=p.parse_args()
     try:
-        os.umask(0o077);c=config();verify_context(c);w=workdir();r=Runner()
+        os.umask(0o077);c=config();
+        if a.phase=='context':verify_source_context(c)
+        verify_context(c);w=workdir();r=Runner()
         if a.phase=='context':return 0
         if a.phase=='result':result(w)
         else:globals()[a.phase](r,c,w)

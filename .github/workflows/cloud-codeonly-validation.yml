@@ -32,7 +32,7 @@ jobs:
           export PYTHONPATH="$PWD/proof-pipeline"
           python3 -B -m unittest discover -s proof-pipeline/aws -p 'test_*.py' -v
           python3 -B -m unittest discover -s proof-pipeline/azure -p 'test_*.py' -v
-          python3 -B -m unittest discover -s proof-pipeline -p 'test_annual_evidence.py' -v
+          python3 -B -m unittest discover -s proof-pipeline -p 'test_*.py' -v
           PYTHONOPTIMIZE=1 python3 -B test_combined_layout.py -v
           find proof-pipeline -type f -name '*.sh' -print0 | xargs -0 -r -n1 bash -n
           find proof-pipeline -type f -name '*.cjs' -print0 | xargs -0 -r -n1 node --check

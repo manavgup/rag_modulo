@@ -1,0 +1,140 @@
+name: Read-only live provider IaC preview
+on:
+  push:
+    branches: ['proof/code-only-aws-647', 'proof/code-only-azure-647']
+    paths: ['.github/workflows/cloud-codeonly-provider-preview.yml']
+permissions: {}
+jobs:
+  aws:
+    if: github.ref == 'refs/heads/proof/code-only-aws-647' && github.event_name == 'push' && github.run_attempt == 1 && !github.event.created && !github.event.forced && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: rag-cloud-codeonly-aws-647
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RAG_PREVIEW_EXPECTED_SHA: ${{ vars.RAG_PREVIEW_EXPECTED_SHA }}
+      RAG_PREVIEW_PARENT_SHA: ${{ vars.RAG_PREVIEW_PARENT_SHA }}
+      PUSH_CREATED: ${{ github.event.created }}
+      PUSH_FORCED: ${{ github.event.forced }}
+      PUSH_DELETED: ${{ github.event.deleted }}
+      GH_TOKEN: ${{ github.token }}
+      AWS_PREVIEW_ROLE_ARN: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
+      AWS_PREVIEW_ACCOUNT_ID: ${{ vars.AWS_PREVIEW_ACCOUNT_ID }}
+      AWS_PREVIEW_AMI_ID: ${{ vars.AWS_PREVIEW_AMI_ID }}
+    steps:
+      - name: Require exact owner-approved commit before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RAG_PREVIEW_EXPECTED_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$RAG_PREVIEW_PARENT_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$GITHUB_SHA" == "$RAG_PREVIEW_EXPECTED_SHA" &&
+             "$GITHUB_WORKFLOW_SHA" == "$RAG_PREVIEW_EXPECTED_SHA" &&
+             "${RUNNER_DEBUG:-0}" != 1 ]] || exit 1
+          [[ -n "$AWS_PREVIEW_ROLE_ARN" ]] || exit 1
+          printf "::add-mask::%s\n" "$AWS_PREVIEW_ROLE_ARN"
+          [[ -n "$AWS_PREVIEW_ACCOUNT_ID" ]] || exit 1
+          printf "::add-mask::%s\n" "$AWS_PREVIEW_ACCOUNT_ID"
+          [[ -n "$AWS_PREVIEW_AMI_ID" ]] || exit 1
+          printf "::add-mask::%s\n" "$AWS_PREVIEW_AMI_ID"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact ancestry and protected actual claims
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$RAG_PREVIEW_EXPECTED_SHA $RAG_PREVIEW_PARENT_SHA" ]] || exit 1
+          python3 -B proof-pipeline/provider_preview.py guard aws
+      - name: Install pinned Terraform 1.11.4
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d "$RUNNER_TEMP/rag-preview.XXXXXXXX")
+          curl --fail --silent --show-error --proto '=https' --tlsv1.2 --max-time 120 https://releases.hashicorp.com/terraform/1.11.4/terraform_1.11.4_linux_amd64.zip -o "$dir/tf.zip"
+          echo "1ce994251c00281d6845f0f268637ba50c0005657eb3cf096b92f753b42ef4dc  $dir/tf.zip" | sha256sum -c -
+          unzip -q "$dir/tf.zip" terraform -d "$dir"
+          echo "TERRAFORM=$dir/terraform" >> "$GITHUB_ENV"
+      - name: Federated scoped read-only AWS login
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
+          aws-region: ca-central-1
+          allowed-account-ids: ${{ vars.AWS_PREVIEW_ACCOUNT_ID }}
+          role-session-name: rag-preview-${{ github.run_id }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+      - name: Live provider preview only (no saved plan or cloud mutations)
+        shell: bash
+        run: python3 -B proof-pipeline/provider_preview.py preview aws
+  azure:
+    if: github.ref == 'refs/heads/proof/code-only-azure-647' && github.event_name == 'push' && github.run_attempt == 1 && !github.event.created && !github.event.forced && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: rag-cloud-codeonly-azure-647
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RAG_PREVIEW_EXPECTED_SHA: ${{ vars.RAG_PREVIEW_EXPECTED_SHA }}
+      RAG_PREVIEW_PARENT_SHA: ${{ vars.RAG_PREVIEW_PARENT_SHA }}
+      PUSH_CREATED: ${{ github.event.created }}
+      PUSH_FORCED: ${{ github.event.forced }}
+      PUSH_DELETED: ${{ github.event.deleted }}
+      GH_TOKEN: ${{ github.token }}
+      AZURE_PREVIEW_CLIENT_ID: ${{ vars.AZURE_PREVIEW_CLIENT_ID }}
+      AZURE_PREVIEW_TENANT_ID: ${{ vars.AZURE_PREVIEW_TENANT_ID }}
+      AZURE_PREVIEW_SUBSCRIPTION_ID: ${{ vars.AZURE_PREVIEW_SUBSCRIPTION_ID }}
+      AZURE_PREVIEW_IMAGE_VERSION: ${{ vars.AZURE_PREVIEW_IMAGE_VERSION }}
+    steps:
+      - name: Require exact owner-approved commit before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RAG_PREVIEW_EXPECTED_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$RAG_PREVIEW_PARENT_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$GITHUB_SHA" == "$RAG_PREVIEW_EXPECTED_SHA" &&
+             "$GITHUB_WORKFLOW_SHA" == "$RAG_PREVIEW_EXPECTED_SHA" &&
+             "${RUNNER_DEBUG:-0}" != 1 ]] || exit 1
+          [[ -n "$AZURE_PREVIEW_CLIENT_ID" ]] || exit 1
+          printf "::add-mask::%s\n" "$AZURE_PREVIEW_CLIENT_ID"
+          [[ -n "$AZURE_PREVIEW_TENANT_ID" ]] || exit 1
+          printf "::add-mask::%s\n" "$AZURE_PREVIEW_TENANT_ID"
+          [[ -n "$AZURE_PREVIEW_SUBSCRIPTION_ID" ]] || exit 1
+          printf "::add-mask::%s\n" "$AZURE_PREVIEW_SUBSCRIPTION_ID"
+          [[ -n "$AZURE_PREVIEW_IMAGE_VERSION" ]] || exit 1
+          printf "::add-mask::%s\n" "$AZURE_PREVIEW_IMAGE_VERSION"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact ancestry and protected actual claims
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$RAG_PREVIEW_EXPECTED_SHA $RAG_PREVIEW_PARENT_SHA" ]] || exit 1
+          python3 -B proof-pipeline/provider_preview.py guard azure
+      - name: Install pinned Terraform 1.11.4
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d "$RUNNER_TEMP/rag-preview.XXXXXXXX")
+          curl --fail --silent --show-error --proto '=https' --tlsv1.2 --max-time 120 https://releases.hashicorp.com/terraform/1.11.4/terraform_1.11.4_linux_amd64.zip -o "$dir/tf.zip"
+          echo "1ce994251c00281d6845f0f268637ba50c0005657eb3cf096b92f753b42ef4dc  $dir/tf.zip" | sha256sum -c -
+          unzip -q "$dir/tf.zip" terraform -d "$dir"
+          echo "TERRAFORM=$dir/terraform" >> "$GITHUB_ENV"
+      - name: Federated scoped read-only Azure login
+        uses: Azure/login@f5d393ae46f8fde4be8b75f32e3fc50e654ad0ca
+        with:
+          client-id: ${{ vars.AZURE_PREVIEW_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_PREVIEW_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_PREVIEW_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Live provider preview only (no saved plan or cloud mutations)
+        shell: bash
+        run: python3 -B proof-pipeline/provider_preview.py preview azure

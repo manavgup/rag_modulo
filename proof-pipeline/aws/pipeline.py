@@ -1,7 +1,7 @@
 """Private code-only AWS workflow. Fail closed, no raw tokens/logs, no public artifacts."""
 from __future__ import annotations
 import base64,datetime as dt,hashlib,importlib.util,json,os,pathlib,re,subprocess,sys,time,tarfile,tempfile,urllib.request,urllib.parse
-from make_payload import build,git as read_git
+from make_payload import build,verify_source,git as read_git
 from render_cloud_init import render
 from verify_plan import verify,EXPECTED
 from policy_generator import scoped_policies
@@ -65,13 +65,13 @@ def context(c,env=os.environ,claims=False):
     require(len(reviewers)==1 and len(reviewers[0]['reviewers'])==1 and reviewers[0]['reviewers'][0]['type']=='User' and str(reviewers[0]['reviewers'][0]['reviewer']['id'])==c['owner_id'],'Actual sole-owner required-reviewer gate missing')
     branches=https(env_path+'/deployment-branch-policies?per_page=100',env['GH_TOKEN'])
     require(branches['total_count']==1 and len(branches['branch_policies'])==1 and branches['branch_policies'][0]['name']==c['ref'].removeprefix('refs/heads/') and branches['branch_policies'][0]['type']=='branch','Unexpected protected deployment branch/tag')
-    # Public workflow can build only after explicit source review and protected merge.
+    # Verify source before obtaining OIDC. Draft mode additionally requires
+    # exact protected artifact branches and an independently approved receipt.
     repo_root=pathlib.Path(env['GITHUB_WORKSPACE'])
-    receipt=read_git(repo_root,'show',c['source_commit']+':proof-pipeline/source-review.json',raw=True)
-    require(sha(receipt)==c['source_review_sha256'],'Source safety receipt not owner approved')
-    review=json.loads(receipt)
-    manifest=json.loads(read_git(repo_root,'show',c['source_commit']+':proof-pipeline/source-refs.json',raw=True))
-    require(review=={'decision':'APPROVED_REVIEWED_SOURCE_ONLY','security_review':'APPROVED','source_refs':manifest,'public_safe':c['repository_visibility']=='public'},'No approved source safety receipt')
+    def branch_check(name,commit):
+        result=https('https://api.github.com/repos/'+c['repository']+'/branches/'+urllib.parse.quote(name,safe=''),env['GH_TOKEN'])
+        return result['name']==name and result['protected'] is True and result['commit']['sha']==commit
+    verify_source(repo_root,c['source_commit'],public_safe=c['repository_visibility']=='public',review_sha=c['source_review_sha256'],proof_ref=c['ref'],branch_check=branch_check)
     if claims:
         endpoint=urllib.parse.urlsplit(env['ACTIONS_ID_TOKEN_REQUEST_URL']);host=endpoint.hostname or ''
         require(endpoint.scheme=='https' and endpoint.port in (None,443) and not endpoint.username and not endpoint.password and not endpoint.fragment and host.endswith('.actions.githubusercontent.com'),'Unexpected OIDC endpoint')
@@ -184,7 +184,7 @@ def plan(c,tmp):
     require(baseline_state(c,tmp,'initial-state.json') is None,'Previous durable state exists; no repeated plan')
     payload=tmp/'payload.tar.gz'
     manifest=json.loads(read_git(pathlib.Path(os.environ['GITHUB_WORKSPACE']),'show',c['source_commit']+':proof-pipeline/source-refs.json',raw=True))
-    digest=build(pathlib.Path(os.environ['GITHUB_WORKSPACE']),payload,c['source_commit'],public_safe=c['repository_visibility']=='public',approved_product_commit=manifest['product']['commit'],review_sha=c['source_review_sha256']);put(c,'payload.tar.gz',payload)
+    digest=build(pathlib.Path(os.environ['GITHUB_WORKSPACE']),payload,c['source_commit'],public_safe=c['repository_visibility']=='public',approved_product_commit=manifest['product']['commit'],review_sha=c['source_review_sha256'],proof_ref=c['ref']);put(c,'payload.tar.gz',payload)
     v=input_values(c,digest);vars=tmp/'run.tfvars.json';vars.write_bytes(canonical(v));init(c,tmp)
     saved=tmp/'plan.tfplan';tf(tmp,'plan','-input=false','-lock-timeout=15s','-var-file='+str(vars),'-out='+str(saved))
     summary=verify(json.loads(tf(tmp,'show','-json',str(saved))),v,now())

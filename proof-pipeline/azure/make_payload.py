@@ -17,28 +17,37 @@ ORCH_FILES={'guest_contract.py','extend_private_idp_session.py','prepare_private
 STAGING_FILES={'private-staging.override.yml','check-private-staging-infra.py'}
 FILES={*ROOT_FILES,*('orchestration/'+f for f in ORCH_FILES),*('private-staging/'+f for f in STAGING_FILES)}
 
-def build(repo,out,expected_commit,*,public_safe=False,approved_product_commit=None,review_sha=None):
+DRAFT_POLICY='REVIEWED_DRAFT_PROOF_ONLY'
+PROOF_REF='refs/heads/proof/code-only-azure-647'
+
+def verify_source(repo,expected_commit,*,public_safe=False,approved_product_commit=None,review_sha=None,proof_ref=None,branch_check=None):
     require(re.fullmatch('[0-9a-f]{40}',expected_commit) and git(repo,'rev-parse','HEAD')==expected_commit)
-    # protected workflow separately checks actual repo visibility and exact claims before invoking.
     manifest=json.loads(git(repo,'show',expected_commit+':proof-pipeline/source-refs.json'))
     require(set(manifest)=={'product','proof','harness'})
+    review=None;draft=False
     if approved_product_commit is not None:require(manifest['product']['commit']==approved_product_commit)
     if review_sha is not None:
         raw=git(repo,'show',expected_commit+':proof-pipeline/source-review.json',raw=True)
         require(hashlib.sha256(raw).hexdigest()==review_sha)
-        require(json.loads(raw)=={'decision':'APPROVED_REVIEWED_SOURCE_ONLY','security_review':'APPROVED','source_refs':manifest,'public_safe':public_safe})
+        review=json.loads(raw)
+        base={'decision':'APPROVED_REVIEWED_SOURCE_ONLY','security_review':'APPROVED','source_refs':manifest,'public_safe':public_safe}
+        draft=review=={**base,'source_mode':DRAFT_POLICY,'history_review':'APPROVED_PUBLIC_SAFE'}
+        require(review==base or (draft and public_safe and proof_ref==PROOF_REF))
     if public_safe:require(review_sha is not None)
-    refs=[]
     for name,ref in manifest.items():
         require(set(ref)=={'ref','commit','tree'} and ref['ref']==f'private-artifact-{name}' and re.fullmatch('[0-9a-f]{40}',ref['commit']) and re.fullmatch('[0-9a-f]{40}',ref['tree']))
-        # No mutable branch accepted: fetch-depth=0 checkout already provided refs, verify exact identities.
-        if public_safe:
-            # In public mode all source trees must already be reachable from reviewed public main.
-            # No unreviewed public branch, unmerged patch, or secret-bearing local content.
+        require(git(repo,'rev-parse',ref['commit']+'^{tree}')==ref['tree'])
+        if public_safe and not draft:
             git(repo,'merge-base','--is-ancestor',ref['commit'],'refs/remotes/origin/main')
-            require(git(repo,'rev-parse',ref['commit']+'^{tree}')==ref['tree'])
         else:
-            remote='refs/remotes/origin/'+ref['ref'];require(git(repo,'rev-parse',remote)==ref['commit'] and git(repo,'rev-parse',ref['commit']+'^{tree}')==ref['tree'])
+            remote='refs/remotes/origin/'+ref['ref'];require(git(repo,'rev-parse',remote)==ref['commit'])
+            if draft and branch_check is not None:require(branch_check(ref['ref'],ref['commit']))
+    return manifest
+
+def build(repo,out,expected_commit,*,public_safe=False,approved_product_commit=None,review_sha=None,proof_ref=None):
+    manifest=verify_source(repo,expected_commit,public_safe=public_safe,approved_product_commit=approved_product_commit,review_sha=review_sha,proof_ref=proof_ref)
+    refs=[]
+    for ref in manifest.values():
         local='refs/heads/'+ref['ref'];git(repo,'update-ref',local,ref['commit']);refs.append(local)
     with tempfile.TemporaryDirectory(prefix='rag-proof-build-') as d:
         bundle=pathlib.Path(d)/'private-source.bundle';git(repo,'bundle','create',str(bundle),*refs)

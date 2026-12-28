@@ -36,7 +36,20 @@ infrastructure, not a production deployment. The app is cloud-agnostic.
 
 Fill `source-refs.json` from `source-refs.example.json` with exact approved
 product, build/proof and harness commit/tree pairs. Public mode accepts only
-commits reachable from reviewed main. The harness commit must include the
+commits reachable from reviewed main by default. For pre-merge proof only,
+an independently reviewed public-safe draft may instead use separately protected
+`private-artifact-product`, `private-artifact-proof`, and
+`private-artifact-harness` branches at their exact approved commit/tree pairs.
+The owner-approved raw receipt must explicitly add
+`"source_mode":"REVIEWED_DRAFT_PROOF_ONLY"` and
+`"history_review":"APPROVED_PUBLIC_SAFE"`; all reachable Git history entering
+the bundle must be reviewed public-safe, not just the tips. The protected
+provider proof workflow verifies live GitHub branch protection and exact heads,
+plus the existing environment, identity, scope and plan gates. No main or
+production workflow can use this mode. Never use public mode for confidential
+source changes; the separately approved private repository mode remains
+unchanged. This is not a substitute for a security review or owner approval.
+The harness commit must include the
 full-year acceptance implementation, and the build/proof commit must contain
 the pinned local generation/embedding build assets. Never use raw local files
 or untracked secrets to construct the payload.
