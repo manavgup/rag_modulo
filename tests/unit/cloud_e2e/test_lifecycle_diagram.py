@@ -14,6 +14,7 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[3]
 DIAGRAM_JS = ROOT / "cloud-e2e" / "scripts" / "lifecycle-diagram.js"
+ARCHITECTURE_PY = ROOT / "cloud-e2e" / "scripts" / "lifecycle_architecture_diagram.py"
 LOCKER_JS = ROOT / "cloud-e2e" / "scripts" / "generate-evidence-locker.js"
 CAPTURE_SH = ROOT / "cloud-e2e" / "scripts" / "capture-lifecycle.sh"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -37,6 +38,7 @@ def _node_eval(script: str) -> dict:
 
 def test_lifecycle_module_and_locker_exist() -> None:
     assert DIAGRAM_JS.is_file()
+    assert ARCHITECTURE_PY.is_file()
     assert LOCKER_JS.is_file()
     assert CAPTURE_SH.is_file()
     assert CAPTURE_SH.stat().st_mode & 0o111
@@ -307,6 +309,134 @@ process.stdout.write(JSON.stringify({{ emptySvg, section }}));
     assert "legacy" in payload["section"].lower() or "skipped" in payload["section"].lower()
 
 
+def _has_graphviz() -> bool:
+    return shutil.which("dot") is not None
+
+
+def test_architecture_diagram_renders_aws_fixture(tmp_path: Path) -> None:
+    if not _has_graphviz():
+        pytest.skip("graphviz dot not installed")
+    try:
+        __import__("diagrams")
+    except ImportError:
+        pytest.skip("diagrams package not installed")
+
+    before = tmp_path / "before.json"
+    after = tmp_path / "after.json"
+    _node(
+        str(DIAGRAM_JS),
+        "inventory",
+        "--provider",
+        "aws",
+        "--region",
+        "ca-central-1",
+        "--run-id",
+        "arch-run",
+        "--input",
+        str(FIXTURES / "aws-terraform-show.json"),
+        "--output",
+        str(before),
+    )
+    _node(
+        str(DIAGRAM_JS),
+        "after",
+        "--provider",
+        "aws",
+        "--teardown",
+        str(FIXTURES / "aws-teardown-clean.json"),
+        "--destroy-outcome",
+        "success",
+        "--teardown-verified",
+        "true",
+        "--tfstate-deleted",
+        "true",
+        "--output",
+        str(after),
+    )
+    out = tmp_path / "aws-arch.png"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ARCHITECTURE_PY),
+            "--provider",
+            "aws",
+            "--before",
+            str(before),
+            "--after",
+            str(after),
+            "--output",
+            str(out),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert out.is_file() and out.stat().st_size > 10_000
+
+
+def test_architecture_diagram_renders_azure_fixture(tmp_path: Path) -> None:
+    if not _has_graphviz():
+        pytest.skip("graphviz dot not installed")
+    try:
+        __import__("diagrams")
+    except ImportError:
+        pytest.skip("diagrams package not installed")
+
+    before = tmp_path / "before.json"
+    after = tmp_path / "after.json"
+    _node(
+        str(DIAGRAM_JS),
+        "inventory",
+        "--provider",
+        "azure",
+        "--region",
+        "canadacentral",
+        "--input",
+        str(FIXTURES / "azure-terraform-show.json"),
+        "--output",
+        str(before),
+    )
+    _node(
+        str(DIAGRAM_JS),
+        "after",
+        "--provider",
+        "azure",
+        "--teardown",
+        str(FIXTURES / "azure-teardown-clean.json"),
+        "--destroy-outcome",
+        "success",
+        "--teardown-verified",
+        "true",
+        "--tfstate-deleted",
+        "true",
+        "--output",
+        str(after),
+    )
+    out = tmp_path / "azure-arch.png"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ARCHITECTURE_PY),
+            "--provider",
+            "azure",
+            "--before",
+            str(before),
+            "--after",
+            str(after),
+            "--output",
+            str(out),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert out.is_file() and out.stat().st_size > 5_000
+
+
 def test_evidence_locker_embeds_lifecycle_svg(tmp_path: Path) -> None:
     evidence_root = tmp_path / "evidence"
     aws_dir = evidence_root / "aws"
@@ -381,6 +511,7 @@ const result = generateEvidenceLocker({{
   githubRef: 'refs/heads/main',
   generatedAt: '2026-12-28T00:00:00.000Z',
   manifest: [],
+  skipArchitectureRender: true,
 }});
 process.stdout.write(JSON.stringify({{
   outputPath: result.outputPath,
@@ -392,10 +523,12 @@ process.stdout.write(JSON.stringify({{
     assert meta["awsLifecycle"] is True
     assert meta["azureLifecycle"] is True
     html = out.read_text(encoding="utf-8")
-    assert "Before &amp; After Cloud Resource Provisioning &amp; Teardown" in html
+    assert "Cloud Resource Architecture (Provisioned → Teardown)" in html
     assert html.count("<svg") >= 2
     assert "AWS Resource Lifecycle" in html
     assert "AZURE Resource Lifecycle" in html
+    assert 'href="#aws-lifecycle"' in html
+    assert 'href="#azure-lifecycle"' in html
     assert "cdn.jsdelivr" not in html
     assert "googleapis.com" not in html
     assert "0 remaining" in html
@@ -440,6 +573,8 @@ generateEvidenceLocker({{
 
 def test_workflow_wires_lifecycle_capture_and_tfstate_cleanup() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
+    assert "graphviz" in text
+    assert "pip install diagrams" in text
     assert "capture-lifecycle.sh before aws" in text
     assert "capture-lifecycle.sh after aws" in text
     assert "capture-lifecycle.sh before azure" in text

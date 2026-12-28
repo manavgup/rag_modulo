@@ -107,7 +107,7 @@ The acceptance tests use publisher-original annual reports (never committed to g
 The pipeline generates a self-contained HTML evidence locker (`evidence-locker.html`) containing:
 - Workflow run and commit references, step timings, and logs for each cloud
 - Provisioning status and estimated cost for both clouds
-- Before/after cloud resource lifecycle diagram (inline SVG) from Terraform inventory + teardown verification
+- Cloud resource architecture diagram (inline PNG via Python Diagrams/Graphviz, with SVG inventory fallback) from Terraform inventory + teardown verification
 - Docling chunk and Milvus vector counts per report
 - Document verification results
 - Collection creation status
