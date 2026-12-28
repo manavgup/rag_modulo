@@ -2,13 +2,9 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import {
-  PaperAirplaneIcon,
-  LinkIcon,
-} from '@heroicons/react/24/outline';
+import { PaperAirplaneIcon } from '@heroicons/react/24/outline';
 import { useNotification } from '../../contexts/NotificationContext';
 import MessageMetadataFooter from './MessageMetadataFooter';
-import SourceModal from './SourceModal';
 import SourcesAccordion from './SourcesAccordion';
 import ChainOfThoughtAccordion from './ChainOfThoughtAccordion';
 import TokenAnalysisAccordion from './TokenAnalysisAccordion';
@@ -34,16 +30,11 @@ const LightweightSearchInterface: React.FC = () => {
   const [showTokens, setShowTokens] = useState<{ [key: string]: boolean }>({});
   const [showCoT, setShowCoT] = useState<{ [key: string]: boolean }>({});
   const [showCitations, setShowCitations] = useState<{ [key: string]: boolean }>({});
-  const [sourceModalOpen, setSourceModalOpen] = useState<string | null>(null);
-  const [sourceModalSources, setSourceModalSources] = useState<any[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>({ connected: false, connecting: false });
   const [isTyping, setIsTyping] = useState(false);
   const [currentCollectionId, setCurrentCollectionId] = useState<string>('');
   const [currentCollectionName, setCurrentCollectionName] = useState<string>('');
-
-  // Message referencing state
-  const [referencedMessage, setReferencedMessage] = useState<ChatMessage | null>(null);
 
   // Summary state
   const [showSummaryModal, setShowSummaryModal] = useState(false);
@@ -53,8 +44,6 @@ const LightweightSearchInterface: React.FC = () => {
   // Conversation management state
   const [conversations, setConversations] = useState<ConversationSession[]>([]);
   const [currentConversation, setCurrentConversation] = useState<ConversationSession | null>(null);
-  const [showNewConversationModal, setShowNewConversationModal] = useState(false);
-  const [newConversationName, setNewConversationName] = useState('');
 
   // Structured output toggle
   const [structuredOutputEnabled, setStructuredOutputEnabled] = useState(false);
@@ -287,12 +276,6 @@ const LightweightSearchInterface: React.FC = () => {
             // Only send cot_enabled/show_cot_steps when structured output needs them off.
             ...(structuredOutputEnabled ? { cot_enabled: false, show_cot_steps: false } : {}),
             structured_output_enabled: structuredOutputEnabled,
-            referenced_message: referencedMessage ? {
-              id: referencedMessage.id,
-              content: referencedMessage.content,
-              timestamp: referencedMessage.timestamp.toISOString(),
-              type: referencedMessage.type
-            } : undefined
           }
         );
 
@@ -325,12 +308,6 @@ const LightweightSearchInterface: React.FC = () => {
             // Only send cot_enabled/show_cot_steps when structured output needs them off.
             ...(structuredOutputEnabled ? { cot_enabled: false, show_cot_steps: false } : {}),
             structured_output_enabled: structuredOutputEnabled,
-            referenced_message: referencedMessage ? {
-              id: referencedMessage.id,
-              content: referencedMessage.content,
-              timestamp: referencedMessage.timestamp.toISOString(),
-              type: referencedMessage.type
-            } : undefined
           }
         });
       }
@@ -448,96 +425,6 @@ const LightweightSearchInterface: React.FC = () => {
     }
   };
 
-  // Conversation management functions
-  const createNewConversation = async () => {
-    if (!newConversationName.trim() || !currentCollectionId || currentCollectionId === 'all') {
-      addNotification('warning', 'Invalid Input', 'Please enter a conversation name and select a collection.');
-      return;
-    }
-
-    try {
-      const conversationData: CreateConversationInput = {
-        collection_id: currentCollectionId,
-        session_name: newConversationName.trim(),
-        context_window_size: 4000,
-        max_messages: 50,
-        is_archived: false,
-        is_pinned: false,
-        metadata: {
-          created_from: 'search_interface',
-          collection_name: currentCollectionName
-        }
-      };
-
-      const newConversation = await apiClient.createConversation(conversationData);
-      setConversations(prev => [newConversation, ...prev]);
-      setCurrentConversation(newConversation);
-
-      // Store the new conversation for persistence
-      if (currentCollectionId) {
-        localStorage.setItem(`lastConversation_${currentCollectionId}`, newConversation.id);
-      }
-
-      setMessages([]); // Clear messages for new conversation
-      setNewConversationName('');
-      setShowNewConversationModal(false);
-      addNotification('success', 'Conversation Created', `Created new conversation: ${newConversation.session_name}`);
-    } catch (error) {
-      addNotification('error', 'Creation Error', 'Failed to create new conversation.');
-    }
-  };
-
-  const switchToConversation = async (conversation: ConversationSession) => {
-    if (currentConversation?.id === conversation.id) return;
-
-    try {
-      setCurrentConversation(conversation);
-
-      // Store the selection for persistence across browser sessions
-      if (currentCollectionId) {
-        localStorage.setItem(`lastConversation_${currentCollectionId}`, conversation.id);
-      }
-
-      // Load messages for this conversation
-      const messages = await apiClient.getConversationMessages(conversation.id);
-      const chatMessages: ChatMessage[] = messages.map(msg => ({
-        id: msg.id,
-        type: msg.role === 'user' ? 'user' : 'assistant',
-        content: msg.content,
-        timestamp: new Date(msg.created_at),
-        sources: msg.sources,
-        metadata: msg.metadata,
-        token_warning: msg.token_warning as any,
-      }));
-      setMessages(chatMessages);
-      addNotification('info', 'Conversation Switched', `Switched to ${conversation.session_name}`);
-    } catch (error) {
-      addNotification('error', 'Switch Error', 'Failed to switch conversation.');
-    }
-  };
-
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars, no-unused-vars
-  const deleteConversation = async (conversationId: string) => {
-    try {
-      await apiClient.deleteConversation(conversationId);
-      setConversations(prev => prev.filter(c => c.id !== conversationId));
-
-      // If we deleted the current conversation, switch to another or clear
-      if (currentConversation?.id === conversationId) {
-        const remaining = conversations.filter(c => c.id !== conversationId);
-        if (remaining.length > 0) {
-          await switchToConversation(remaining[0]);
-        } else {
-          setCurrentConversation(null);
-          setMessages([]);
-        }
-      }
-      addNotification('success', 'Conversation Deleted', 'Conversation deleted successfully.');
-    } catch (error) {
-      addNotification('error', 'Delete Error', 'Failed to delete conversation.');
-    }
-  };
-
   const loadConversationSummary = async (conversationId: string, summaryType: string = 'brief') => {
     setSummaryLoading(true);
     try {
@@ -549,31 +436,6 @@ const LightweightSearchInterface: React.FC = () => {
       addNotification('error', 'Summary Error', 'Failed to generate conversation summary.');
     } finally {
       setSummaryLoading(false);
-    }
-  };
-
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars, no-unused-vars
-  const exportConversation = async (conversationId: string, format: string = 'json') => {
-    try {
-      const exportData = await apiClient.exportConversation(conversationId, format);
-
-      // Create blob and download
-      const blob = new Blob([JSON.stringify(exportData, null, 2)], {
-        type: format === 'json' ? 'application/json' : 'text/plain'
-      });
-
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `conversation-${conversationId}-${new Date().toISOString().split('T')[0]}.${format}`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-
-      addNotification('success', 'Export Complete', `Conversation exported as ${format.toUpperCase()}.`);
-    } catch (error) {
-      addNotification('error', 'Export Error', 'Failed to export conversation.');
     }
   };
 
@@ -632,12 +494,6 @@ const LightweightSearchInterface: React.FC = () => {
     };
 
     setMessages(prev => [...prev, userMessage]);
-
-    // Clear the referenced message after sending
-    const wasReferencing = referencedMessage !== null;
-    if (wasReferencing) {
-      setReferencedMessage(null);
-    }
 
     setQuery('');
 
@@ -716,16 +572,6 @@ const LightweightSearchInterface: React.FC = () => {
                 {messages.map((message) => (
                   <div key={message.id} className="py-4">
                     <div className="max-w-7xl mx-auto">
-                      {/* Referenced message indicator */}
-                      {referencedMessage?.id === message.id && (
-                        <div className="mb-2 p-2 bg-yellow-10 border border-yellow-30 rounded-md max-w-3xl">
-                          <div className="flex items-center space-x-2 text-xs text-yellow-70">
-                            <LinkIcon className="w-3 h-3" />
-                            <span>This message is being referenced</span>
-                          </div>
-                        </div>
-                      )}
-
                       {/* Message content and accordions stacked vertically */}
                       <div className="space-y-4">
                         {/* Main message content */}
@@ -845,30 +691,6 @@ const LightweightSearchInterface: React.FC = () => {
       {/* Fixed Input Area */}
       <div className="sticky bottom-0 bg-white border-t border-gray-200 px-4 py-4">
         <div className="max-w-3xl mx-auto">
-                {/* Referenced message indicator */}
-                {referencedMessage && (
-                  <div className="mb-3 p-3 bg-blue-10 border border-blue-20 rounded-md">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-2">
-                        <LinkIcon className="w-4 h-4 text-blue-60" />
-                        <div>
-                          <div className="text-sm font-medium text-blue-70">Referencing message:</div>
-                          <div className="text-xs text-blue-60 truncate max-w-md">
-                            "{referencedMessage.content.substring(0, 80)}..."
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => setReferencedMessage(null)}
-                        className="text-blue-50 hover:text-blue-70"
-                        title="Clear reference"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  </div>
-                )}
-
                 {/* Structured Output Toggle */}
                 <div className="mb-2 flex items-center">
                   <input
@@ -892,7 +714,7 @@ const LightweightSearchInterface: React.FC = () => {
                       type="text"
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
-                      placeholder={referencedMessage ? "Ask a follow-up question..." : "Ask a question about your documents..."}
+                      placeholder="Ask a question about your documents..."
                       disabled={isLoading}
                       className="flex-1 bg-transparent outline-none text-gray-900 placeholder-gray-400 disabled:opacity-50"
                     />
@@ -907,71 +729,6 @@ const LightweightSearchInterface: React.FC = () => {
                 </form>
         </div>
       </div>
-
-        {/* New Conversation Modal */}
-        {showNewConversationModal && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
-              <h3 className="text-lg font-semibold text-gray-100 mb-4">New Conversation</h3>
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-100 mb-1">
-                    Conversation Name
-                  </label>
-                  <input
-                    type="text"
-                    value={newConversationName}
-                    onChange={(e) => setNewConversationName(e.target.value)}
-                    placeholder="Enter conversation name..."
-                    className="input-field w-full"
-                    autoFocus
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        createNewConversation();
-                      } else if (e.key === 'Escape') {
-                        setShowNewConversationModal(false);
-                        setNewConversationName('');
-                      }
-                    }}
-                  />
-                </div>
-                <div>
-                  <p className="text-sm text-gray-60">
-                    Collection: <span className="font-medium">{currentCollectionName}</span>
-                  </p>
-                </div>
-              </div>
-              <div className="flex justify-end space-x-3 mt-6">
-                <button
-                  onClick={() => {
-                    setShowNewConversationModal(false);
-                    setNewConversationName('');
-                  }}
-                  className="px-4 py-2 text-gray-60 hover:text-gray-100 border border-gray-30 rounded-md hover:bg-gray-10"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={createNewConversation}
-                  disabled={!newConversationName.trim()}
-                  className="btn-primary px-4 py-2 disabled:opacity-50"
-                >
-                  Create
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Source Modal */}
-        <SourceModal
-          isOpen={sourceModalOpen !== null}
-          onClose={() => {
-            setSourceModalOpen(null);
-            setSourceModalSources([]);
-          }}
-          sources={sourceModalSources}
-        />
 
       {/* Conversation Summary Modal */}
       {showSummaryModal && conversationSummary && (
