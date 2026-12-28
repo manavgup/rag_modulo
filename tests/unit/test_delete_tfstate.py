@@ -68,7 +68,15 @@ def test_requires_run_id(tmp_path: Path) -> None:
     assert "RUN_ID" in result.stderr
 
 
-def test_aws_deletes_state_object(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "not_found_message",
+    [
+        "An error occurred (404) when calling the HeadObject operation: Not Found",
+        "An error occurred (NoSuchKey) when calling the HeadObject operation: The specified key does not exist.",
+        "Not Found",
+    ],
+)
+def test_aws_deletes_state_object_on_not_found(tmp_path: Path, not_found_message: str) -> None:
     log = tmp_path / "aws.log"
     make_stub(
         tmp_path,
@@ -77,7 +85,10 @@ def test_aws_deletes_state_object(tmp_path: Path) -> None:
 echo "$@" >> "{log}"
 case "$1 $2" in
   "s3api delete-object") exit 0 ;;
-  "s3api head-object") exit 1 ;;  # 404 after delete
+  "s3api head-object")
+    echo '{not_found_message}' >&2
+    exit 255
+    ;;
   *) exit 90 ;;
 esac
 """,
@@ -114,6 +125,56 @@ esac
     )
     assert result.returncode == 1
     assert "still exists" in result.stderr
+
+
+def test_aws_fails_closed_on_access_denied_verification(tmp_path: Path) -> None:
+    make_stub(
+        tmp_path,
+        "aws",
+        """
+case "$1 $2" in
+  "s3api delete-object") exit 0 ;;
+  "s3api head-object")
+    echo 'An error occurred (AccessDenied) when calling the HeadObject operation: Access Denied' >&2
+    exit 254
+    ;;
+  *) exit 90 ;;
+esac
+""",
+    )
+    result = run_script(
+        tmp_path,
+        "aws",
+        {"RUN_ID": "run1", "AWS_TFSTATE_BUCKET": "bucket"},
+    )
+    assert result.returncode == 1
+    assert "failed to verify AWS state object absence" in result.stderr
+    assert "AccessDenied" in result.stderr
+
+
+def test_aws_fails_closed_on_non_404_verification_error(tmp_path: Path) -> None:
+    make_stub(
+        tmp_path,
+        "aws",
+        """
+case "$1 $2" in
+  "s3api delete-object") exit 0 ;;
+  "s3api head-object")
+    echo 'Could not connect to the endpoint URL' >&2
+    exit 255
+    ;;
+  *) exit 90 ;;
+esac
+""",
+    )
+    result = run_script(
+        tmp_path,
+        "aws",
+        {"RUN_ID": "run1", "AWS_TFSTATE_BUCKET": "bucket"},
+    )
+    assert result.returncode == 1
+    assert "failed to verify AWS state object absence" in result.stderr
+    assert "Could not connect" in result.stderr
 
 
 def test_azure_deletes_state_blob(tmp_path: Path) -> None:
@@ -177,6 +238,80 @@ exit 90
     )
     assert result.returncode == 0, result.stderr
     assert "already absent" in result.stdout
+
+
+def test_azure_fails_closed_when_exists_errors_pre_delete(tmp_path: Path) -> None:
+    make_stub(
+        tmp_path,
+        "az",
+        """
+if [ "$1" = "storage" ] && [ "$2" = "blob" ] && [ "$3" = "exists" ]; then
+  echo 'ERROR: Unauthorized' >&2
+  exit 1
+fi
+exit 90
+""",
+    )
+    result = run_script(
+        tmp_path,
+        "azure",
+        {"RUN_ID": "run1", "AZURE_STORAGE_ACCOUNT": "acct", "AZURE_STORAGE_KEY": "key"},
+    )
+    assert result.returncode == 1
+    assert "az storage blob exists failed" in result.stderr
+    assert "Unauthorized" in result.stderr
+
+
+def test_azure_fails_closed_when_exists_errors_post_delete(tmp_path: Path) -> None:
+    make_stub(
+        tmp_path,
+        "az",
+        f"""
+STATE="{tmp_path}/deleted"
+if [ "$1" = "storage" ] && [ "$2" = "blob" ] && [ "$3" = "exists" ]; then
+  if [ -f "$STATE" ]; then
+    echo 'ERROR: RBAC permission denied' >&2
+    exit 3
+  fi
+  echo true
+  exit 0
+fi
+if [ "$1" = "storage" ] && [ "$2" = "blob" ] && [ "$3" = "delete" ]; then
+  touch "$STATE"
+  exit 0
+fi
+exit 90
+""",
+    )
+    result = run_script(
+        tmp_path,
+        "azure",
+        {"RUN_ID": "run1", "AZURE_STORAGE_ACCOUNT": "acct", "AZURE_STORAGE_KEY": "key"},
+    )
+    assert result.returncode == 1
+    assert "az storage blob exists failed" in result.stderr
+    assert "RBAC permission denied" in result.stderr
+
+
+def test_azure_fails_closed_on_unexpected_exists_output(tmp_path: Path) -> None:
+    make_stub(
+        tmp_path,
+        "az",
+        """
+if [ "$1" = "storage" ] && [ "$2" = "blob" ] && [ "$3" = "exists" ]; then
+  echo maybe
+  exit 0
+fi
+exit 90
+""",
+    )
+    result = run_script(
+        tmp_path,
+        "azure",
+        {"RUN_ID": "run1", "AZURE_STORAGE_ACCOUNT": "acct", "AZURE_STORAGE_KEY": "key"},
+    )
+    assert result.returncode == 1
+    assert "unexpected az storage blob exists output" in result.stderr
 
 
 def test_rejects_unknown_provider(tmp_path: Path) -> None:
