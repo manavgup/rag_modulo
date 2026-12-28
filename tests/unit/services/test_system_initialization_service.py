@@ -389,3 +389,24 @@ class TestSystemInitializationServiceUnit:
 
     # WatsonX model setup tests removed - require complex mocking
     # Add integration tests for watsonx model setup if needed
+
+    def test_local_openai_base_url_becomes_default_provider(self, service, mock_settings):
+        """A self-hosted OpenAI-compatible endpoint is registered as the default provider."""
+        mock_settings.wx_api_key = ""
+        mock_settings.openai_api_key = None
+        mock_settings.anthropic_api_key = None
+        mock_settings.openai_base_url = "http://generation.example.internal:8081/v1"
+        mock_settings.rag_llm = "Qwen/Qwen3-1.7B"
+
+        configs = service._get_provider_configs()
+        assert list(configs) == ["openai"]
+        assert configs["openai"].base_url == "http://generation.example.internal:8081/v1"
+        assert configs["openai"].is_default is True
+
+        provider_id = uuid4()
+        service.llm_model_service.get_models_by_provider.return_value = []
+        service._setup_local_generation_model(provider_id)
+        created = service.llm_model_service.create_model.call_args.args[0]
+        assert created.model_id == "Qwen/Qwen3-1.7B"
+        assert created.model_type == ModelType.GENERATION
+        assert created.is_default is True

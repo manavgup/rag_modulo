@@ -59,6 +59,13 @@ class VectorStore(ABC):
         self._connected = False
         self._connection_metadata: dict[str, Any] = {}
 
+    def validate_embedding_profile(self, collection_name: str) -> None:  # noqa: ARG002
+        """Validate stored embedding-space identity before generating vectors where supported.
+
+        Legacy stores without profile metadata preserve their existing behavior.
+        """
+        return None  # Explicit no-op for legacy stores without profile metadata.
+
     # Connection Management
 
     def connect(self) -> None:

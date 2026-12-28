@@ -425,7 +425,9 @@ class QuestionService:
                 # Generate standard questions
                 standard_variables = {"num_questions": str(questions_per_chunk)}
 
-                responses = provider.generate_text(
+                # Provider batch APIs are synchronous and may own their event loop.
+                responses = await asyncio.to_thread(
+                    provider.generate_text,
                     user_id=user_id,
                     prompt=batch,
                     model_parameters=parameters,
@@ -460,14 +462,12 @@ class QuestionService:
     def _extract_questions_from_responses(self, responses: Any) -> list[str]:
         """Extract valid questions from LLM responses."""
         questions = []
-
-        if isinstance(responses, list):
-            for response in responses:
-                response_questions = [q.strip() for q in response.split("\n") if q.strip().endswith("?")]
-                questions.extend(response_questions)
-        else:
-            response_questions = [q.strip() for q in responses.split("\n") if q.strip().endswith("?")]
-            questions.extend(response_questions)
+        for response in responses if isinstance(responses, list) else [responses]:
+            for line in response.split("\n"):
+                # Models often wrap each question in Markdown emphasis.
+                question = line.replace("**", "").strip().strip("*_").strip()
+                if question.endswith("?"):
+                    questions.append(question)
 
         return questions
 
@@ -513,7 +513,8 @@ class QuestionService:
                     variables = {"context": full_context, "instruction": cot_prompt}
 
                     # Generate CoT questions
-                    response = provider.generate_text(
+                    response = await asyncio.to_thread(
+                        provider.generate_text,
                         user_id=user_id,
                         prompt=[full_context],  # Single comprehensive context
                         model_parameters=parameters,
@@ -524,7 +525,7 @@ class QuestionService:
                     # Extract questions from response
                     response_text = (response[0] if response else "") if isinstance(response, list) else response
 
-                    batch_cot_questions = [q.strip() for q in response_text.split("\n") if q.strip().endswith("?")]
+                    batch_cot_questions = self._extract_questions_from_responses(response_text)
                     cot_questions.extend(batch_cot_questions)
 
                     logger.info(f"Generated {len(batch_cot_questions)} CoT questions using template {i + 1}")

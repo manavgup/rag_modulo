@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from core.config import Settings
 from core.custom_exceptions import LLMProviderError
 from core.logging_utils import get_logger
-from rag_solution.schemas.llm_model_schema import LLMModelInput, ModelType
+from rag_solution.schemas.llm_model_schema import LLMModelInput, LLMModelUpdate, ModelType
 from rag_solution.schemas.llm_provider_schema import LLMProviderInput, LLMProviderOutput, LLMProviderUpdate
 from rag_solution.services.llm_model_service import LLMModelService
 from rag_solution.services.llm_provider_service import LLMProviderService
@@ -70,7 +70,18 @@ class SystemInitializationService:
             )
             logger.info("Added WatsonX configuration")
 
-        if self.settings.openai_api_key:
+        local_base_url = self._local_openai_base_url()
+        if local_base_url:
+            configs["openai"] = LLMProviderInput.model_validate(
+                {
+                    "name": "openai",
+                    "base_url": local_base_url,
+                    "api_key": SecretStr(self.settings.openai_api_key or "local-generation"),
+                    "is_default": "watsonx" not in configs,
+                }
+            )
+            logger.info("Added self-hosted OpenAI-compatible configuration")
+        elif self.settings.openai_api_key:
             configs["openai"] = LLMProviderInput.model_validate(
                 {
                     "name": "openai",
@@ -91,6 +102,36 @@ class SystemInitializationService:
             logger.info("Added Anthropic configuration")
 
         return configs
+
+    def _local_openai_base_url(self) -> str | None:
+        base_url = getattr(self.settings, "openai_base_url", None)
+        return base_url.strip() if isinstance(base_url, str) and base_url.strip() else None
+
+    def _setup_local_generation_model(self, provider_id: UUID4) -> None:
+        """Register RAG_LLM as the default generation model of a self-hosted endpoint."""
+        model_input = LLMModelInput(
+            provider_id=provider_id,
+            model_id=self.settings.rag_llm,
+            default_model_id=self.settings.rag_llm,
+            model_type=ModelType.GENERATION,
+            timeout=300,
+            is_default=True,
+            is_active=True,
+        )
+        existing = next(
+            (
+                m
+                for m in self.llm_model_service.get_models_by_provider(provider_id)
+                if m.model_type == ModelType.GENERATION
+            ),
+            None,
+        )
+        if existing is None:
+            self.llm_model_service.create_model(model_input)
+        elif existing.model_id != self.settings.rag_llm:
+            self.llm_model_service.update_model(
+                existing.id, LLMModelUpdate(model_id=self.settings.rag_llm, default_model_id=self.settings.rag_llm)
+            )
 
     def _initialize_single_provider(
         self,
@@ -113,6 +154,8 @@ class SystemInitializationService:
 
             if name == "watsonx":
                 self._setup_watsonx_models(provider.id, raise_on_error)
+            elif name == "openai" and self._local_openai_base_url():
+                self._setup_local_generation_model(provider.id)
 
             return provider
         except Exception as e:

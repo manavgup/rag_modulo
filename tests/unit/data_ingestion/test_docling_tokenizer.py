@@ -212,3 +212,34 @@ class TestDoclingProcessorTypeHints:
         assert "tokenizer" in annotations
         # Type hint should be PreTrainedTokenizerBase | None
         assert "PreTrainedTokenizerBase" in str(annotations["tokenizer"])
+
+
+@pytest.mark.unit
+def test_drop_unmapped_glyphs_removes_unreadable_items():
+    """Items made of unmapped font glyphs are removed before chunking."""
+    readable = Mock(text="Total revenue")
+    unreadable = Mock(text="abGLYPH<c=2,font=/AAAA+font>cd")
+    table = Mock()
+    table.data.table_cells = [Mock(text="GLYPH<c=1,font=/AAAA+font>")]
+    document = Mock(texts=[readable, unreadable], tables=[table])
+
+    DoclingProcessor._drop_unmapped_glyphs(document)
+
+    document.delete_items.assert_called_once_with(node_items=[unreadable, table])
+
+
+@pytest.mark.unit
+def test_create_converter_applies_pdf_tuning(mock_settings):
+    """Optional Docling settings configure the PDF pipeline."""
+    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.pipeline_options import TableFormerMode
+
+    mock_settings.docling_do_ocr = False
+    mock_settings.docling_table_mode = "fast"
+    mock_settings.docling_num_threads = 2
+
+    options = DoclingProcessor._create_converter(mock_settings).format_to_options[InputFormat.PDF].pipeline_options
+
+    assert options.do_ocr is False
+    assert options.table_structure_options.mode == TableFormerMode.FAST
+    assert options.accelerator_options.num_threads == 2

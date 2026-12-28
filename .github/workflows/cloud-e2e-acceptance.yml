@@ -1,0 +1,610 @@
+name: Cloud E2E Acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      skip_aws:
+        description: "Skip AWS E2E (debugging only)"
+        type: boolean
+        default: false
+      skip_azure:
+        description: "Skip Azure E2E (debugging only)"
+        type: boolean
+        default: false
+  push:
+    branches:
+      - "cursor/cloud-e2e-acceptance-*"
+    paths:
+      - ".github/workflows/cloud-e2e-acceptance.yml"
+      - "cloud-e2e/**"
+      - "backend/**"
+
+concurrency:
+  group: cloud-e2e-${{ github.ref }}
+  # Let a running pipeline finish so its teardown always completes.
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  AWS_REGION: ca-central-1
+  AZURE_LOCATION: canadacentral
+  BACKEND_IMAGE: ghcr.io/manavgup/rag_modulo/backend:latest
+  FRONTEND_IMAGE: ghcr.io/manavgup/rag_modulo/frontend:latest
+  BUDGET_USD: "5"
+
+jobs:
+  aws-e2e:
+    name: AWS E2E
+    if: ${{ !inputs.skip_aws }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    environment: rag-cloud-e2e
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID || '963649716063' }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN || 'arn:aws:iam::963649716063:role/rag-modulo-github-e2e' }}
+      AWS_TFSTATE_BUCKET: ${{ vars.AWS_TFSTATE_BUCKET || 'rag-modulo-tfstate-963649716063' }}
+    outputs:
+      status: ${{ steps.summary.outputs.status }}
+      evidence_artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          role-session-name: rag-e2e-${{ github.run_id }}
+          role-duration-seconds: 3600
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.0"
+          terraform_wrapper: false
+
+      - name: Generate run ID
+        id: runid
+        run: echo "run_id=$(echo ${{ github.run_id }} | cut -c1-12)" >> $GITHUB_OUTPUT
+
+      - name: Terraform Init
+        working-directory: cloud-e2e/terraform/aws
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ env.AWS_TFSTATE_BUCKET }}" \
+            -backend-config="key=e2e/${{ steps.runid.outputs.run_id }}/terraform.tfstate" \
+            -backend-config="region=${{ env.AWS_REGION }}" \
+            -backend-config="encrypt=true"
+
+      - name: Terraform Apply
+        id: apply
+        working-directory: cloud-e2e/terraform/aws
+        run: |
+          RUNNER_IP=$(curl -fsS --retry 3 https://checkip.amazonaws.com | tr -d '[:space:]')
+          [[ "$RUNNER_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          bash ../../scripts/provision.sh aws \
+            -var="runner_cidr=${RUNNER_IP}/32" \
+            -var="run_id=${{ steps.runid.outputs.run_id }}" \
+            -var="github_sha=${{ github.sha }}" \
+            -var="ttl_hours=5" \
+            -var="disk_size_gb=80"
+
+          echo "instance_id=$(terraform output -raw instance_id)" >> $GITHUB_OUTPUT
+          echo "public_ip=$(terraform output -raw public_ip)" >> $GITHUB_OUTPUT
+          echo "ssh_user=$(terraform output -raw ssh_user)" >> $GITHUB_OUTPUT
+          terraform output -raw ssh_private_key > /tmp/aws-e2e-ssh.pem
+          chmod 600 /tmp/aws-e2e-ssh.pem
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Playwright
+        run: |
+          npm install --prefix /tmp/cloud-e2e-playwright --no-audit --no-fund playwright@1.49.1
+          /tmp/cloud-e2e-playwright/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Wait for instance ready
+        run: |
+          echo "Waiting for EC2 instance to be ready..."
+          aws ec2 wait instance-status-ok --instance-ids ${{ steps.apply.outputs.instance_id }}
+          echo "Instance is ready"
+
+      - name: Run E2E acceptance tests
+        id: acceptance
+        env:
+          CLOUD_PROVIDER: aws
+          VM_IP: ${{ steps.apply.outputs.public_ip }}
+          SSH_USER: ${{ steps.apply.outputs.ssh_user }}
+          SSH_KEY_FILE: /tmp/aws-e2e-ssh.pem
+          PLAYWRIGHT_DIR: /tmp/cloud-e2e-playwright
+          EVIDENCE_DIR: evidence/aws
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -o pipefail
+          mkdir -p evidence/aws
+          timeout --kill-after=3m "${{ steps.apply.outputs.acceptance_minutes }}m" bash cloud-e2e/scripts/run-acceptance.sh 2>&1 | tee evidence/aws/acceptance.log
+          test "$(jq -r .overall_status evidence/aws/acceptance-results.json)" = "PASSED"
+        continue-on-error: true
+
+      - name: Refresh AWS credentials for teardown
+        if: always()
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          role-session-name: rag-e2e-teardown-${{ github.run_id }}
+          role-duration-seconds: 3600
+
+      - name: Terraform Destroy
+        id: destroy
+        if: always()
+        working-directory: cloud-e2e/terraform/aws
+        run: |
+          for attempt in 1 2 3; do
+            if terraform destroy -auto-approve \
+              -var="run_id=${{ steps.runid.outputs.run_id }}" \
+              -var="github_sha=${{ github.sha }}" \
+              -var="ttl_hours=5" \
+              -var="disk_size_gb=80"; then
+              exit 0
+            fi
+            echo "Destroy attempt ${attempt} failed"
+            sleep 20
+          done
+          exit 1
+
+      - name: Verify teardown
+        if: always()
+        id: verify
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+        run: |
+          echo "Verifying no residual resources for run_id=${RUN_ID}..."
+          mkdir -p evidence/aws
+          FILTER="Name=tag:RunId,Values=${RUN_ID}"
+          INSTANCES=$(aws ec2 describe-instances --filters "$FILTER" \
+            --query "Reservations[].Instances[?State.Name!='terminated'].InstanceId" --output text)
+          VPCS=$(aws ec2 describe-vpcs --filters "$FILTER" --query "Vpcs[].VpcId" --output text)
+          VOLUMES=$(aws ec2 describe-volumes --filters "$FILTER" --query "Volumes[].VolumeId" --output text)
+          KEYS=$(aws ec2 describe-key-pairs --filters "$FILTER" --query "KeyPairs[].KeyName" --output text)
+          jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg i "$INSTANCES" --arg v "$VPCS" --arg d "$VOLUMES" --arg k "$KEYS" \
+            '{checked_at: $at, checks: [{resource: "EC2 instances", residual: $i}, {resource: "VPCs", residual: $v},
+              {resource: "EBS volumes", residual: $d}, {resource: "Key pairs", residual: $k}]}' > evidence/aws/teardown.json
+          cat evidence/aws/teardown.json
+          if [ -n "$INSTANCES$VPCS$VOLUMES$KEYS" ]; then
+            echo "ERROR: Found residual resources"
+            echo "teardown_verified=false" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+          echo "Teardown verified: no residual resources found"
+          echo "teardown_verified=true" >> $GITHUB_OUTPUT
+
+      - name: Generate evidence JSON
+        if: always()
+        env:
+          CLOUD_PROVIDER: aws
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          INSTANCE_ID: ${{ steps.apply.outputs.instance_id }}
+          PUBLIC_IP: ${{ steps.apply.outputs.public_ip }}
+          ACCEPTANCE_STATUS: ${{ steps.acceptance.outcome }}
+          TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
+          DESTROY_OUTCOME: ${{ steps.destroy.outcome }}
+          PROVISION_OUTCOME: ${{ steps.apply.outcome }}
+          VM_SIZE: ${{ steps.apply.outputs.vm_size }}
+          HOURLY_USD: ${{ steps.apply.outputs.hourly_usd }}
+        run: bash cloud-e2e/scripts/generate-evidence.sh aws
+
+      - name: Upload AWS evidence
+        id: upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aws-e2e-evidence-${{ github.run_id }}
+          path: evidence/aws/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+      - name: Set job summary
+        id: summary
+        if: always()
+        run: |
+          rm -f /tmp/aws-e2e-ssh.pem
+          RESULT=$(jq -r '.overall_status // "missing"' evidence/aws/acceptance-results.json 2>/dev/null || echo missing)
+          BUDGET=$(jq -r '.cost.within_budget // false' evidence/aws/evidence.json 2>/dev/null || echo false)
+          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "$BUDGET" == "true" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
+            echo "status=success" >> $GITHUB_OUTPUT
+          else
+            echo "status=failure" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+  azure-e2e:
+    name: Azure E2E
+    if: ${{ !inputs.skip_azure }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    environment: rag-cloud-e2e
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID || 'a828feef-077f-4c33-8b76-183379a4c483' }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID || '6b71a7df-7655-46e1-a5f0-fd3cd1c0345c' }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || '8b3465af-1607-466c-b085-1dc92c291e0c' }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rag-modulo-e2e-rg' }}
+    outputs:
+      status: ${{ steps.summary.outputs.status }}
+      evidence_artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Azure login via OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.0"
+          terraform_wrapper: false
+
+      - name: Generate run ID
+        id: runid
+        run: echo "run_id=$(echo ${{ github.run_id }} | cut -c1-12)" >> $GITHUB_OUTPUT
+
+      - name: Ensure resource group exists
+        run: |
+          az group show --name ${{ env.AZURE_RESOURCE_GROUP }} || \
+            az group create --name ${{ env.AZURE_RESOURCE_GROUP }} --location ${{ env.AZURE_LOCATION }}
+
+      - name: Create storage account for state
+        id: storage
+        run: |
+          STORAGE_NAME="rage2etfstate${AZURE_SUBSCRIPTION_ID:0:8}"
+          STORAGE_NAME=$(echo "$STORAGE_NAME" | tr -d '-' | cut -c1-24)
+
+          az storage account show --name $STORAGE_NAME --resource-group ${{ env.AZURE_RESOURCE_GROUP }} 2>/dev/null || \
+            az storage account create \
+              --name $STORAGE_NAME \
+              --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
+              --location ${{ env.AZURE_LOCATION }} \
+              --sku Standard_LRS \
+              --kind StorageV2 \
+              --min-tls-version TLS1_2
+
+          az storage container show --name tfstate --account-name $STORAGE_NAME 2>/dev/null || \
+            az storage container create --name tfstate --account-name $STORAGE_NAME
+
+          echo "storage_account=$STORAGE_NAME" >> $GITHUB_OUTPUT
+
+      - name: Get storage account key
+        id: storage_key
+        run: |
+          KEY=$(az storage account keys list \
+            --account-name ${{ steps.storage.outputs.storage_account }} \
+            --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
+            --query "[0].value" -o tsv)
+          echo "::add-mask::$KEY"
+          echo "key=$KEY" >> $GITHUB_OUTPUT
+
+      - name: Terraform Init
+        working-directory: cloud-e2e/terraform/azure
+        env:
+          ARM_CLIENT_ID: ${{ env.AZURE_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ env.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ env.AZURE_SUBSCRIPTION_ID }}
+          ARM_USE_OIDC: "true"
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ env.AZURE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ steps.storage.outputs.storage_account }}" \
+            -backend-config="container_name=tfstate" \
+            -backend-config="key=e2e/${{ steps.runid.outputs.run_id }}/terraform.tfstate" \
+            -backend-config="access_key=${{ steps.storage_key.outputs.key }}"
+
+      - name: Terraform Apply
+        id: apply
+        working-directory: cloud-e2e/terraform/azure
+        env:
+          ARM_CLIENT_ID: ${{ env.AZURE_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ env.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ env.AZURE_SUBSCRIPTION_ID }}
+          ARM_USE_OIDC: "true"
+        run: |
+          RUNNER_IP=$(curl -fsS --retry 3 https://checkip.amazonaws.com | tr -d '[:space:]')
+          [[ "$RUNNER_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          bash ../../scripts/provision.sh azure \
+            -var="runner_cidr=${RUNNER_IP}/32" \
+            -var="subscription_id=${{ env.AZURE_SUBSCRIPTION_ID }}" \
+            -var="resource_group_name=${{ env.AZURE_RESOURCE_GROUP }}" \
+            -var="run_id=${{ steps.runid.outputs.run_id }}" \
+            -var="github_sha=${{ github.sha }}" \
+            -var="ttl_hours=5" \
+            -var="disk_size_gb=80"
+
+          echo "vm_id=$(terraform output -raw vm_id)" >> $GITHUB_OUTPUT
+          echo "public_ip=$(terraform output -raw public_ip)" >> $GITHUB_OUTPUT
+          echo "ssh_user=$(terraform output -raw ssh_user)" >> $GITHUB_OUTPUT
+          terraform output -raw ssh_private_key > /tmp/azure-e2e-ssh.pem
+          chmod 600 /tmp/azure-e2e-ssh.pem
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Playwright
+        run: |
+          npm install --prefix /tmp/cloud-e2e-playwright --no-audit --no-fund playwright@1.49.1
+          /tmp/cloud-e2e-playwright/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Wait for VM ready
+        run: |
+          echo "Waiting for Azure VM to be ready..."
+          VM_NAME="rag-e2e-${{ steps.runid.outputs.run_id }}-vm"
+          for i in {1..30}; do
+            STATUS=$(az vm get-instance-view \
+              --name "$VM_NAME" \
+              --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
+              --query "instanceView.statuses[?code=='PowerState/running']" -o tsv 2>/dev/null || echo "")
+            if [ -n "$STATUS" ]; then
+              echo "VM is running"
+              break
+            fi
+            echo "Waiting for VM... ($i/30)"
+            sleep 10
+          done
+
+      - name: Run E2E acceptance tests
+        id: acceptance
+        env:
+          CLOUD_PROVIDER: azure
+          VM_IP: ${{ steps.apply.outputs.public_ip }}
+          SSH_USER: ${{ steps.apply.outputs.ssh_user }}
+          SSH_KEY_FILE: /tmp/azure-e2e-ssh.pem
+          PLAYWRIGHT_DIR: /tmp/cloud-e2e-playwright
+          EVIDENCE_DIR: evidence/azure
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -o pipefail
+          mkdir -p evidence/azure
+          timeout --kill-after=3m "${{ steps.apply.outputs.acceptance_minutes }}m" bash cloud-e2e/scripts/run-acceptance.sh 2>&1 | tee evidence/azure/acceptance.log
+          test "$(jq -r .overall_status evidence/azure/acceptance-results.json)" = "PASSED"
+        continue-on-error: true
+
+      - name: Refresh Azure login for teardown
+        if: always()
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Terraform Destroy
+        id: destroy
+        if: always()
+        working-directory: cloud-e2e/terraform/azure
+        env:
+          ARM_CLIENT_ID: ${{ env.AZURE_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ env.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ env.AZURE_SUBSCRIPTION_ID }}
+          ARM_USE_OIDC: "true"
+        run: |
+          for attempt in 1 2 3; do
+            if terraform destroy -auto-approve \
+              -var="subscription_id=${{ env.AZURE_SUBSCRIPTION_ID }}" \
+              -var="resource_group_name=${{ env.AZURE_RESOURCE_GROUP }}" \
+              -var="run_id=${{ steps.runid.outputs.run_id }}" \
+              -var="github_sha=${{ github.sha }}" \
+              -var="ttl_hours=5" \
+              -var="disk_size_gb=80"; then
+              exit 0
+            fi
+            echo "Destroy attempt ${attempt} failed"
+            sleep 20
+          done
+          exit 1
+
+      - name: Verify teardown
+        if: always()
+        id: verify
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+        run: |
+          echo "Verifying no residual resources for run_id=${RUN_ID}..."
+          mkdir -p evidence/azure
+          Q="[?tags.RunId=='${RUN_ID}'].name"
+          RG="${AZURE_RESOURCE_GROUP}"
+          VMS=$(az vm list --resource-group "$RG" --query "$Q" -o tsv)
+          NICS=$(az network nic list --resource-group "$RG" --query "$Q" -o tsv)
+          VNETS=$(az network vnet list --resource-group "$RG" --query "$Q" -o tsv)
+          IPS=$(az network public-ip list --resource-group "$RG" --query "$Q" -o tsv)
+          NSGS=$(az network nsg list --resource-group "$RG" --query "$Q" -o tsv)
+          DISKS=$(az disk list --resource-group "$RG" --query "[?starts_with(name, 'rag-e2e-${RUN_ID}-')].name" -o tsv)
+          jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg vm "$VMS" --arg n "$NICS" --arg v "$VNETS" --arg ip "$IPS" --arg g "$NSGS" --arg d "$DISKS" \
+            '{checked_at: $at, checks: [{resource: "VMs", residual: $vm}, {resource: "NICs", residual: $n},
+              {resource: "VNets", residual: $v}, {resource: "Public IPs", residual: $ip},
+              {resource: "Network security groups", residual: $g}, {resource: "Managed disks", residual: $d}]}' > evidence/azure/teardown.json
+          cat evidence/azure/teardown.json
+          if [ -n "$VMS$NICS$VNETS$IPS$NSGS$DISKS" ]; then
+            echo "ERROR: Found residual resources"
+            echo "teardown_verified=false" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+          echo "Teardown verified: no residual resources found"
+          echo "teardown_verified=true" >> $GITHUB_OUTPUT
+
+      - name: Generate evidence JSON
+        if: always()
+        env:
+          CLOUD_PROVIDER: azure
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          VM_ID: ${{ steps.apply.outputs.vm_id }}
+          PUBLIC_IP: ${{ steps.apply.outputs.public_ip }}
+          ACCEPTANCE_STATUS: ${{ steps.acceptance.outcome }}
+          TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
+          DESTROY_OUTCOME: ${{ steps.destroy.outcome }}
+          PROVISION_OUTCOME: ${{ steps.apply.outcome }}
+          VM_SIZE: ${{ steps.apply.outputs.vm_size }}
+          HOURLY_USD: ${{ steps.apply.outputs.hourly_usd }}
+        run: bash cloud-e2e/scripts/generate-evidence.sh azure
+
+      - name: Upload Azure evidence
+        id: upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: azure-e2e-evidence-${{ github.run_id }}
+          path: evidence/azure/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+      - name: Set job summary
+        id: summary
+        if: always()
+        run: |
+          rm -f /tmp/azure-e2e-ssh.pem
+          RESULT=$(jq -r '.overall_status // "missing"' evidence/azure/acceptance-results.json 2>/dev/null || echo missing)
+          BUDGET=$(jq -r '.cost.within_budget // false' evidence/azure/evidence.json 2>/dev/null || echo false)
+          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "$BUDGET" == "true" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
+            echo "status=success" >> $GITHUB_OUTPUT
+          else
+            echo "status=failure" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+  evidence-locker:
+    name: Generate Evidence Locker
+    needs: [aws-e2e, azure-e2e]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download AWS evidence
+        if: needs.aws-e2e.result != 'skipped'
+        uses: actions/download-artifact@v4
+        with:
+          name: aws-e2e-evidence-${{ github.run_id }}
+          path: evidence/aws/
+        continue-on-error: true
+
+      - name: Download Azure evidence
+        if: needs.azure-e2e.result != 'skipped'
+        uses: actions/download-artifact@v4
+        with:
+          name: azure-e2e-evidence-${{ github.run_id }}
+          path: evidence/azure/
+        continue-on-error: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Generate HTML Evidence Locker
+        env:
+          RUN_ID: ${{ github.run_id }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REF: ${{ github.ref }}
+          AWS_STATUS: ${{ needs.aws-e2e.outputs.status || 'skipped' }}
+          AZURE_STATUS: ${{ needs.azure-e2e.outputs.status || 'skipped' }}
+        run: node cloud-e2e/scripts/generate-evidence-locker.js
+
+      - name: Upload HTML Evidence Locker
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloud-e2e-evidence-locker
+          path: evidence/evidence-locker.html
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
+
+      - name: Fail if acceptance did not fully pass
+        run: |
+          AWS_STATUS="${{ needs.aws-e2e.outputs.status || 'skipped' }}"
+          AZURE_STATUS="${{ needs.azure-e2e.outputs.status || 'skipped' }}"
+          echo "AWS=${AWS_STATUS} Azure=${AZURE_STATUS}"
+          FAILED=0
+          for CLOUD in aws azure; do
+            FILE="evidence/${CLOUD}/evidence.json"
+            jq -c '{acceptance: .acceptance.overall_status, storage: .acceptance_details.storage_verification.status,
+                    teardown: .teardown.status, cost: .cost.estimated_usd, reason: .acceptance_details.failure_reason}' "$FILE" 2>/dev/null \
+              || echo "${CLOUD}: evidence.json missing"
+            if ! jq -e --arg run "${{ github.run_id }}" --arg sha "${{ github.sha }}" '
+                .metadata.workflow_run_id == $run and .metadata.github_sha == $sha
+                and .acceptance.overall_status == "PASSED"
+                and .acceptance_details.overall_status == "PASSED"
+                and .acceptance_details.deployment.generation_model == "Qwen/Qwen3-1.7B"
+                and .acceptance_details.deployment.embedding_model == "Qwen/Qwen3-Embedding-0.6B"
+                and .acceptance_details.deployment.embedding_dim == 1024
+                and .acceptance_details.storage_verification.status == "PASSED"
+                and ([.acceptance_details.storage_verification.collections[].files[]] | length) == 4
+                and all(.acceptance_details.storage_verification.collections[].files[];
+                        .docling_chunks > 0 and .docling_chunks == .milvus_vectors)
+                and (.acceptance_details.searches | length) == 4
+                and all(.acceptance_details.searches[]; .passed and .supporting_citation.filename == .filename)
+                and (.acceptance_details.screenshots | length) >= 16
+                and .cost.within_budget == true
+                and .teardown.status == "verified_clean"' "$FILE" > /dev/null 2>&1; then
+              echo "${CLOUD}: acceptance requirements not met"
+              FAILED=1
+            fi
+            for LOG in acceptance.log logs/stack.log logs/cloud-init.log; do
+              test -s "evidence/${CLOUD}/${LOG}" || { echo "${CLOUD}: ${LOG} missing"; FAILED=1; }
+            done
+            while read -r SHOT; do
+              test -s "evidence/${CLOUD}/screenshots/${SHOT}" || { echo "${CLOUD}: ${SHOT} missing"; FAILED=1; }
+            done < <(jq -r '.acceptance_details.screenshots[]?.file' "$FILE" 2>/dev/null || true)
+          done
+          test -s evidence/evidence-locker.html || FAILED=1
+          grep -q "actions/runs/${{ github.run_id }}" evidence/evidence-locker.html || FAILED=1
+          grep -q "commit/${{ github.sha }}" evidence/evidence-locker.html || FAILED=1
+          test "$(grep -o 'data:image/jpeg;base64,' evidence/evidence-locker.html | wc -l)" -ge 32 || FAILED=1
+          if [ "$AWS_STATUS" != "success" ] || [ "$AZURE_STATUS" != "success" ] || [ "$FAILED" != "0" ]; then
+            echo "Cloud E2E acceptance did not fully pass on both providers"
+            exit 1
+          fi
+
+      - name: Job Summary
+        if: always()
+        run: |
+          cat >> $GITHUB_STEP_SUMMARY << 'EOF'
+          ## Cloud E2E Acceptance Results
+
+          | Provider | Status | Evidence |
+          |----------|--------|----------|
+          | AWS | ${{ needs.aws-e2e.outputs.status || 'skipped' }} | [Download](../artifacts) |
+          | Azure | ${{ needs.azure-e2e.outputs.status || 'skipped' }} | [Download](../artifacts) |
+
+          ### Evidence Locker
+          Download the `cloud-e2e-evidence-locker` artifact for a comprehensive HTML report with embedded screenshots, search answers, and teardown verification.
+
+          **Run ID:** `${{ github.run_id }}`
+          **Commit:** `${{ github.sha }}`
+          **Branch:** `${{ github.ref_name }}`
+          EOF

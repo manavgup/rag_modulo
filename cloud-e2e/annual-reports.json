@@ -1,0 +1,68 @@
+{
+  "documents": [
+    {
+      "company": "RBC",
+      "year": 2024,
+      "filename": "rbc-2024-full.pdf",
+      "url": "https://www.rbc.com/investor-relations/_assets-custom/pdf/ar_2024_e.pdf",
+      "bytes": 6464097,
+      "pages": 250,
+      "sha256": "c61ff9620a166aa8f3f3cb41efd87cc22e3161927dc7f09d0b6ce884dddd47a3",
+      "fact": {
+        "metric": "reported (not adjusted) net income",
+        "currency": "CAD",
+        "amount": "16,240",
+        "query": "What was RBC's reported net income for 2024 in millions of dollars?",
+        "pages": [23, 26, 27, 32, 35, 129, 149, 150, 151, 152, 233, 240, 248]
+      }
+    },
+    {
+      "company": "RBC",
+      "year": 2025,
+      "filename": "rbc-2025-full.pdf",
+      "url": "https://www.rbc.com/investor-relations/_assets-custom/pdf/ar_2025_e.pdf",
+      "bytes": 13863652,
+      "pages": 246,
+      "sha256": "a0e79381aea04b357ced6ed112c524ef102516631f62fe8860e2e6d0fbcfaecc",
+      "fact": {
+        "metric": "reported (not adjusted) net income",
+        "currency": "CAD",
+        "amount": "20,369",
+        "query": "What was RBC's reported net income for 2025 in millions of dollars?",
+        "pages": [25, 28, 34, 36, 127, 147, 148, 149, 150, 229, 235, 236, 244]
+      }
+    },
+    {
+      "company": "IBM",
+      "year": 2024,
+      "filename": "ibm-2024-full.pdf",
+      "url": "https://www.ibm.com/downloads/documents/us-en/1227c12d3a38b173",
+      "bytes": 4421444,
+      "pages": 128,
+      "sha256": "54918aa92371de4691da903c1d7e4c60626134cf3679b5a0a6a4acb615793117",
+      "fact": {
+        "metric": "total revenue",
+        "currency": "USD",
+        "amount": "62,753",
+        "query": "What was IBM's total revenue for 2024 in millions of dollars?",
+        "pages": [10, 18, 22, 48, 69, 73, 75]
+      }
+    },
+    {
+      "company": "IBM",
+      "year": 2025,
+      "filename": "ibm-2025-full.pdf",
+      "url": "https://www.ibm.com/downloads/documents/us-en/15db52348fc203a4",
+      "bytes": 3644305,
+      "pages": 124,
+      "sha256": "2d31534fce2e7cc0a462ebaac864677a465bf0491c9871cd862586e1b0543114",
+      "fact": {
+        "metric": "total revenue",
+        "currency": "USD",
+        "amount": "67,535",
+        "query": "What was IBM's total revenue for 2025 in millions of dollars?",
+        "pages": [10, 18, 22, 44, 65, 68, 69]
+      }
+    }
+  ]
+}

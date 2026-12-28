@@ -6,7 +6,9 @@ enabling document storage, retrieval, and search operations using Milvus.
 
 import json
 import logging
+import re
 import time
+from threading import Lock
 from typing import Any
 
 from pymilvus import Collection, CollectionSchema, DataType, FieldSchema, MilvusException, connections, utility
@@ -27,10 +29,23 @@ from .data_types import (
     VectorSearchRequest,
 )
 from .error_types import CollectionError, DocumentError, VectorStoreError
-from .utils.embeddings import get_embeddings_for_vector_store
+from .utils.embeddings import (
+    LocalEmbeddingProfile,
+    get_embeddings_for_vector_store,
+    get_local_embedding_profile,
+    validate_local_vector,
+)
 from .vector_store import VectorStore
 
 logger = logging.getLogger(__name__)
+
+# Pymilvus's default alias is shared by all store instances in this process.
+_CONNECTION_LOCK = Lock()
+# Reserved, non-secret marker in native Milvus collection description. No schema
+# migration or retroactive tagging: an unmarked legacy index requires reindexing
+# before it can be used by the explicitly selected local embedding profile.
+_PROFILE_PREFIX = "[rag-modulo-embedding-profile:v1:"
+_PROFILE_MARKER = re.compile(r"\[rag-modulo-embedding-profile:v1:([0-9a-f]{64})\]$")
 
 # Remove module-level constants - use dependency injection instead
 
@@ -72,6 +87,9 @@ class MilvusStore(VectorStore):
         # Initialize index and search parameters
         self.index_params = {"metric_type": "COSINE", "index_type": "IVF_FLAT", "params": {"nlist": 1024}}
         self.search_params = {"metric_type": "COSINE", "params": {"nprobe": 10}}
+        search_params = getattr(self.settings, "milvus_search_params", None)
+        if isinstance(search_params, str) and search_params.strip():
+            self.search_params = json.loads(search_params)
 
     def _connect(self, attempts: int = 3) -> None:
         """Connect to Milvus with retry logic and connection reuse.
@@ -83,10 +101,19 @@ class MilvusStore(VectorStore):
         host = self.settings.milvus_host or "localhost"
         port = self.settings.milvus_port or 19530
 
-        # Check if we already have a valid connection to the same host:port
+        with _CONNECTION_LOCK:
+            self._connect_default_alias(host, port, attempts)
+
+    def _connect_default_alias(self, host: str, port: int, attempts: int) -> None:
+        """Inspect and establish the shared alias while holding the connection lock."""
+        # The locked Pymilvus SDK registers the combined "address", not host/port fields.
         try:
             existing_addr = connections.get_connection_addr("default")
-            if existing_addr and existing_addr.get("host") == host and existing_addr.get("port") == str(port):
+            if (
+                existing_addr
+                and existing_addr.get("address") == f"{host}:{port}"
+                and connections.has_connection("default")
+            ):
                 # Verify the connection is still alive with a quick operation
                 try:
                     utility.list_collections()
@@ -134,6 +161,40 @@ class MilvusStore(VectorStore):
             return Collection(name=collection_name)
         raise CollectionError(f"Collection '{collection_name}' does not exist")
 
+    def _embedding_collection_description(self, description: str) -> str:
+        profile = get_local_embedding_profile(self.settings)
+        if _PROFILE_PREFIX in description:
+            raise ValueError("Collection description contains reserved embedding profile marker")
+        if profile is None:
+            return description
+        return f"{description}\n{_PROFILE_PREFIX}{profile.fingerprint}]"
+
+    def _validate_embedding_collection(self, collection: Collection) -> LocalEmbeddingProfile | None:
+        """Never read or write vectors from an unknown/different local embedding space."""
+        profile = get_local_embedding_profile(self.settings)
+        description = collection.schema.description
+        description = description if isinstance(description, str) else ""
+        match = _PROFILE_MARKER.search(description)
+        if _PROFILE_PREFIX in description and (not match or description.count(_PROFILE_PREFIX) != 1):
+            raise ValueError("Invalid collection embedding profile; explicitly reindex into a new collection")
+        if match and (profile is None or match.group(1) != profile.fingerprint):
+            raise ValueError("Collection embedding profile mismatch; explicitly reindex into a new collection")
+        if profile is not None:
+            if not match:
+                raise ValueError(
+                    "Collection has no verified embedding profile; explicitly reindex into a new collection"
+                )
+            vector_field = next(
+                (field for field in collection.schema.fields if field.name == self.settings.embedding_field), None
+            )
+            if vector_field is None or vector_field.params.get("dim") != profile.dimension:
+                raise ValueError("Collection embedding dimension mismatch; explicitly reindex into a new collection")
+        return profile
+
+    def validate_embedding_profile(self, collection_name: str) -> None:
+        """Check the actual collection profile before any embedding request."""
+        self._validate_embedding_collection(self._get_collection(collection_name))
+
     def _create_collection_impl(self, config: CollectionConfig) -> dict[str, Any]:
         """Implementation-specific collection creation with Pydantic model.
 
@@ -152,6 +213,8 @@ class MilvusStore(VectorStore):
 
             # Check if collection already exists
             if config.collection_name in utility.list_collections():
+                if get_local_embedding_profile(self.settings) is not None:
+                    self._validate_embedding_collection(self._get_collection(config.collection_name))
                 logging.info("Collection '%s' already exists", config.collection_name)
                 return {
                     "status": "exists",
@@ -162,7 +225,9 @@ class MilvusStore(VectorStore):
             # Create schema
             schema = CollectionSchema(
                 fields=_create_schema(self.settings),
-                description=config.description or f"Collection for {config.collection_name}",
+                description=self._embedding_collection_description(
+                    config.description or f"Collection for {config.collection_name}"
+                ),
             )
             collection = Collection(name=config.collection_name, schema=schema)
 
@@ -237,6 +302,12 @@ class MilvusStore(VectorStore):
         """
         try:
             collection = self._get_collection(collection_name)
+            profile = self._validate_embedding_collection(collection)
+            if profile is not None:
+                if not chunks:
+                    raise ValueError("Cannot insert an empty local embedding batch")
+                for chunk in chunks:
+                    validate_local_vector(chunk.embeddings, profile.dimension)
 
             # Prepare data for insertion using Pydantic models
             document_ids = []
@@ -301,6 +372,7 @@ class MilvusStore(VectorStore):
         """
         try:
             # Convert documents to EmbeddedChunks
+            profile = get_local_embedding_profile(self.settings)
             chunks: list[EmbeddedChunk] = []
             for document in documents:
                 for chunk in document.chunks:
@@ -314,6 +386,8 @@ class MilvusStore(VectorStore):
                             document_id=chunk.document_id,
                         )
                         chunks.append(embedded_chunk)
+                    elif profile is not None:
+                        raise ValueError("Cannot insert a local-model chunk without an embedding")
 
             # Use Pydantic-based implementation
             chunk_ids = self._add_documents_impl(collection_name, chunks)
@@ -345,6 +419,17 @@ class MilvusStore(VectorStore):
         Raises:
             DocumentError: If retrieval fails
         """
+        # For a marked local profile, verify collection identity before requesting
+        # a vector, and keep the query's model provenance inside the same helper.
+        if get_local_embedding_profile(self.settings) is not None:
+            return self._search_impl(
+                VectorSearchRequest(query_text=query, collection_id=collection_name, top_k=number_of_results)
+            )
+
+        # A previously marked local index must not silently fall back to a
+        # database-backed provider, even when its vector dimensions match.
+        self.validate_embedding_profile(collection_name)
+
         # DEBUG: Log before embedding generation
         logger.debug(
             "MilvusDB.retrieve: query='%s...', collection=%s, n=%d",
@@ -392,6 +477,11 @@ class MilvusStore(VectorStore):
         """
         try:
             collection = self._get_collection(request.collection_id)
+            profile = self._validate_embedding_collection(collection)
+            if profile is not None and request.query_vector is not None:
+                raise ValueError(
+                    "Precomputed query vectors have no verified local embedding provenance; use query text"
+                )
 
             # Get query vector (either from request or generate from text)
             if request.query_vector:
@@ -403,6 +493,9 @@ class MilvusStore(VectorStore):
                 query_embedding = embeddings_list[0]
             else:
                 raise ValueError("Either query_text or query_vector must be provided")
+
+            if profile is not None:
+                validate_local_vector(query_embedding, profile.dimension)
 
             # Perform search
             results = collection.search(

@@ -1,4 +1,5 @@
 import os
+import tempfile
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -86,10 +87,9 @@ def check_file_system(settings: Settings) -> dict[str, str]:
         upload_dir = settings.file_storage_path
         if not os.path.exists(upload_dir):
             os.makedirs(upload_dir)
-        test_file = os.path.join(upload_dir, "test_write.txt")
-        with open(test_file, "w") as f:
-            f.write("test")
-        os.remove(test_file)
+        # A unique temporary file keeps concurrent health checks from colliding.
+        with tempfile.TemporaryFile(dir=upload_dir) as f:
+            f.write(b"test")
         return {"status": "healthy", "message": "File system is accessible and writable"}
     except Exception as e:
         logger.error(f"File system health check failed: {e!s}")

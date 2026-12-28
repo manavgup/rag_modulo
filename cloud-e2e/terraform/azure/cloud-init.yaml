@@ -1,0 +1,24 @@
+#cloud-config
+package_update: false
+package_upgrade: false
+
+runcmd:
+  - |
+    set -e
+    export DEBIAN_FRONTEND=noninteractive
+    APT="apt-get -o DPkg::Lock::Timeout=300 -o Acquire::Retries=5"
+    install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL --retry 5 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+    chmod a+r /etc/apt/keyrings/docker.asc
+    . /etc/os-release
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list
+    $APT update
+    $APT install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    systemctl enable --now docker
+    usermod -aG docker azureuser
+    docker compose version
+    install -d -o azureuser -g azureuser /home/azureuser/e2e
+    printf '{"run_id": "%s", "github_sha": "%s", "ready": true, "timestamp": "%s"}\n' '${run_id}' '${github_sha}' "$(date -Iseconds)" > /home/azureuser/e2e/cloud-init-ready.json
+    chown azureuser:azureuser /home/azureuser/e2e/cloud-init-ready.json
+
+final_message: "Cloud-init completed at $UPTIME seconds"

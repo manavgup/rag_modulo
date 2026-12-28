@@ -83,6 +83,23 @@ class TestRerankingStage:
             query="enhanced test question", results=original_results, top_k=None
         )
 
+    @patch.dict(os.environ, {"ENABLE_RERANKING": "true"})
+    async def test_reranking_keeps_document_metadata_aligned(
+        self, mock_pipeline_service: Mock, mock_reranker: Mock, search_context: SearchContext
+    ) -> None:
+        """Document metadata should follow the reranked order of documents."""
+        first, second = MagicMock(document_id="a"), MagicMock(document_id="b")
+        meta_a, meta_b = MagicMock(), MagicMock()
+        search_context.query_results = [first, second]
+        search_context.document_metadata = [meta_a, meta_b]
+        mock_pipeline_service.get_reranker.return_value = mock_reranker
+        mock_reranker.rerank_async.return_value = [second, first]
+
+        result = await RerankingStage(mock_pipeline_service).execute(search_context)
+
+        assert result.success is True
+        assert result.context.document_metadata == [meta_b, meta_a]
+
     @patch.dict(os.environ, {"ENABLE_RERANKING": "false"})
     async def test_reranking_disabled_env_var(
         self, mock_pipeline_service: Mock, search_context: SearchContext

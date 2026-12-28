@@ -481,6 +481,9 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
                 file_paths, vector_db_name, document_ids, collection_id
             )
 
+            if self.settings.enable_docling is True:
+                self._record_processing_metadata(processed_documents, collection_id)
+
             # Extract document texts for question generation
             document_texts = self._extract_document_texts(processed_documents, collection_id)
 
@@ -503,6 +506,11 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
                 error_type="unexpected_error",
                 message=str(e),
             ) from e
+        except Exception as e:
+            # Never leave a collection in PROCESSING after its background task dies.
+            logger.error("Processing failed for collection %s: %s", str(collection_id), str(e))
+            self.update_collection_status(collection_id, CollectionStatus.ERROR)
+            raise
 
     async def _process_and_ingest_documents(
         self,
@@ -523,6 +531,31 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
                 error_type="ingestion_failed",
                 message=str(e),
             ) from e
+
+    def _record_processing_metadata(self, processed_documents: list[Document], collection_id: UUID4) -> None:
+        """Persist which processor produced each document and how many chunks it created."""
+        from rag_solution.models.file import File
+
+        updated = False
+        for doc in processed_documents:
+            if not isinstance(doc, Document) or doc.metadata is None or not doc.document_id:
+                continue
+            record = (
+                self.db.query(File)
+                .filter(File.collection_id == collection_id, File.document_id == doc.document_id)
+                .first()
+            )
+            if record is None:
+                continue
+            existing = dict(record.file_metadata) if isinstance(record.file_metadata, dict) else {}
+            record.file_metadata = {  # type: ignore[assignment]
+                **existing,
+                "producer": doc.metadata.producer,
+                "total_chunks": len(doc.chunks),
+            }
+            updated = True
+        if updated:
+            self.db.commit()
 
     def _extract_document_texts(self, processed_documents: list[Document], collection_id: UUID4) -> list[str]:
         """Extract text chunks from processed documents."""

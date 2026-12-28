@@ -818,6 +818,23 @@ class TestPipelineServiceExecution:
         assert answer == "Generated answer"
         mock_provider.generate_text.assert_called_once()
 
+    def test_generate_answer_uses_prompt_override(self, pipeline_service):
+        """A configured RAG_PROMPT_TEMPLATE replaces the stored template."""
+        user_id = uuid4()
+        pipeline_service.settings.rag_prompt_template = "Context: {context}\nQuestion: {question}"
+        mock_provider = Mock()
+        mock_provider.generate_text.return_value = "Generated answer"
+        mock_params = Mock()
+
+        answer = pipeline_service._generate_answer(
+            user_id, "test query", "test context", mock_provider, mock_params, Mock()
+        )
+
+        assert answer == "Generated answer"
+        mock_provider.generate_text.assert_called_once_with(
+            user_id=user_id, prompt="Context: test context\nQuestion: test query", model_parameters=mock_params
+        )
+
     def test_generate_answer_returns_string(self, pipeline_service):
         """Test that generate_answer always returns string"""
         user_id = uuid4()
