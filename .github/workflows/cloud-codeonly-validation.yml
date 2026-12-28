@@ -41,9 +41,25 @@ jobs:
         run: |
           set -euo pipefail
           dir=$(mktemp -d)
-          curl --fail --silent --show-error --proto '=https' --tlsv1.2 --max-time 120 \
-            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$dir/actionlint.tar.gz"
-          printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$dir/actionlint.tar.gz" | sha256sum -c
+          # Both URLs point to the same official immutable release asset. The
+          # digest matches the publisher's checksums.txt and GitHub release API.
+          expected=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          verified=false
+          for url in \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            https://api.github.com/repos/rhysd/actionlint/releases/assets/384924896 \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz; do
+            rm -f "$dir/actionlint.tar.gz"
+            if curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+              --max-time 90 --retry 2 --retry-delay 2 -H 'Accept: application/octet-stream' \
+              "$url" -o "$dir/actionlint.tar.gz" && \
+              printf '%s  %s\n' "$expected" "$dir/actionlint.tar.gz" | sha256sum -c; then
+              verified=true
+              break
+            fi
+            echo "Unverified release download; refusing to execute it." >&2
+          done
+          [[ "$verified" == true ]] || { echo "No verified actionlint release asset downloaded." >&2; exit 1; }
           tar -xzf "$dir/actionlint.tar.gz" -C "$dir" actionlint
           "$dir/actionlint" -shellcheck= .github/workflows/aws-codeonly-proof.yml \
             .github/workflows/azure-codeonly-proof.yml .github/workflows/cloud-codeonly-validation.yml
