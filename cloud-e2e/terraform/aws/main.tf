@@ -11,19 +11,16 @@ terraform {
 
 provider "aws" {
   region = var.region
-  default_tags {
-    tags = {
-      Project   = "rag-modulo-e2e"
-      RunId     = var.run_id
-      TTL       = var.ttl_hours
-      ManagedBy = "terraform"
-      CreatedAt = timestamp()
-    }
-  }
 }
 
 locals {
   prefix = "rag-e2e-${var.run_id}"
+  common_tags = {
+    Project   = "rag-modulo-e2e"
+    RunId     = var.run_id
+    TTL       = var.ttl_hours
+    ManagedBy = "terraform"
+  }
 }
 
 data "aws_caller_identity" "current" {}
@@ -53,24 +50,24 @@ resource "aws_vpc" "e2e" {
   cidr_block           = "10.80.0.0/24"
   enable_dns_support   = true
   enable_dns_hostnames = true
-  tags                 = { Name = local.prefix }
+  tags                 = merge(local.common_tags, { Name = local.prefix })
 }
 
 resource "aws_subnet" "e2e" {
   vpc_id                  = aws_vpc.e2e.id
   cidr_block              = "10.80.0.0/26"
   map_public_ip_on_launch = true
-  tags                    = { Name = local.prefix }
+  tags                    = merge(local.common_tags, { Name = local.prefix })
 }
 
 resource "aws_internet_gateway" "e2e" {
   vpc_id = aws_vpc.e2e.id
-  tags   = { Name = local.prefix }
+  tags   = merge(local.common_tags, { Name = local.prefix })
 }
 
 resource "aws_route_table" "e2e" {
   vpc_id = aws_vpc.e2e.id
-  tags   = { Name = local.prefix }
+  tags   = merge(local.common_tags, { Name = local.prefix })
 }
 
 resource "aws_route" "internet" {
@@ -88,7 +85,7 @@ resource "aws_security_group" "e2e" {
   name        = local.prefix
   description = "RAG Modulo E2E test instance - no inbound SSH for automated tests"
   vpc_id      = aws_vpc.e2e.id
-  tags        = { Name = local.prefix }
+  tags        = merge(local.common_tags, { Name = local.prefix })
 }
 
 resource "aws_vpc_security_group_egress_rule" "http" {
@@ -98,6 +95,7 @@ resource "aws_vpc_security_group_egress_rule" "http" {
   from_port         = 80
   to_port           = 80
   cidr_ipv4         = "0.0.0.0/0"
+  tags              = local.common_tags
 }
 
 resource "aws_vpc_security_group_egress_rule" "https" {
@@ -107,6 +105,7 @@ resource "aws_vpc_security_group_egress_rule" "https" {
   from_port         = 443
   to_port           = 443
   cidr_ipv4         = "0.0.0.0/0"
+  tags              = local.common_tags
 }
 
 resource "aws_instance" "e2e" {
@@ -138,8 +137,8 @@ resource "aws_instance" "e2e" {
     github_sha = var.github_sha
   }))
 
-  tags        = { Name = local.prefix }
-  volume_tags = { Name = local.prefix, RunId = var.run_id }
+  tags        = merge(local.common_tags, { Name = local.prefix })
+  volume_tags = merge(local.common_tags, { Name = local.prefix })
 
   depends_on = [
     aws_route.internet,
