@@ -61,6 +61,8 @@ cloud-e2e/
 │   ├── verify-storage.py       # Docling chunk, Milvus vector, and citation checks
 │   ├── generate-evidence.sh    # Per-provider evidence generator
 │   ├── generate-evidence-locker.js  # HTML evidence locker generator
+│   ├── capture-lifecycle.sh    # Before/after inventory for evidence locker diagram
+│   ├── lifecycle-diagram.js    # Inventory parsing + inline SVG lifecycle diagram
 │   └── delete-tfstate.sh       # Delete per-run state after verified-clean teardown
 └── README.md
 ```
@@ -105,6 +107,7 @@ The acceptance tests use publisher-original annual reports (never committed to g
 The pipeline generates a self-contained HTML evidence locker (`evidence-locker.html`) containing:
 - Workflow run and commit references, step timings, and logs for each cloud
 - Provisioning status and estimated cost for both clouds
+- Before/after cloud resource lifecycle diagram (inline SVG) from Terraform inventory + teardown verification
 - Docling chunk and Milvus vector counts per report
 - Document verification results
 - Collection creation status
