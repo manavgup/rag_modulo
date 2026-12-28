@@ -5,7 +5,7 @@ import './SearchInterface.scss';
 /**
  * Security Note: Content from LLM responses is rendered as text content (not HTML).
  * React automatically escapes text content, providing XSS protection.
- * If HTML rendering is needed in the future, use sanitizeHtml() from utils/sanitize.ts
+ * If HTML rendering is needed in the future, sanitize untrusted markup before using dangerouslySetInnerHTML.
  */
 
 interface ReasoningStep {
