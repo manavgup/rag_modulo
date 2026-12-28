@@ -7,6 +7,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { renderLifecycleSection } = require('./lifecycle-diagram');
 
 const RUN_ID = process.env.RUN_ID || 'unknown';
 const GITHUB_SHA = process.env.GITHUB_SHA || 'unknown';
@@ -289,6 +290,7 @@ function generateProviderSection(p) {
     if (!screenshots.length) html += `<div class="alert alert-warning">No screenshots embedded.</div>`;
     for (const s of gallery) html += renderScreenshot(s, captions.get(s.name));
 
+    html += renderLifecycleSection(provider, p.lifecycleBefore, p.lifecycleAfter);
     html += `<h3>Teardown Verification</h3>${renderTeardown(evidence?.teardown)}`;
     html += `<h3>Logs</h3>`;
     if (log) html += `<details open><summary>Acceptance log</summary><pre class="log">${escapeHtml(log)}</pre></details>`;
@@ -298,31 +300,39 @@ function generateProviderSection(p) {
     return html + `</div>`;
 }
 
-function loadProvider(provider, jobStatus) {
-    const dir = `evidence/${provider}`;
-    const evidence = loadJson(`${dir}/evidence.json`);
-    const acceptance = loadJson(`${dir}/acceptance-results.json`) || evidence?.acceptance_details || null;
+function loadProvider(provider, jobStatus, evidenceRoot = 'evidence') {
+    const dir = path.join(evidenceRoot, provider);
+    const evidence = loadJson(path.join(dir, 'evidence.json'));
+    const acceptance = loadJson(path.join(dir, 'acceptance-results.json')) || evidence?.acceptance_details || null;
+    const lifecycleBefore = loadJson(path.join(dir, 'lifecycle-before.json'));
+    const lifecycleAfter = loadJson(path.join(dir, 'lifecycle-after.json'));
     const passed = jobStatus === 'success' && acceptance?.overall_status === 'PASSED' && evidence?.acceptance?.overall_status === 'PASSED' && evidence?.teardown?.status === 'verified_clean';
     return {
         provider,
         evidence,
         acceptance,
-        screenshots: findScreenshots(`${dir}/screenshots`),
-        searches: loadSearchResults(`${dir}/searches`),
-        log: loadLog(`${dir}/acceptance.log`, 1500),
-        stackLog: loadLog(`${dir}/logs/stack.log`, 2000),
-        cloudInitLog: loadLog(`${dir}/logs/cloud-init.log`, 200),
+        lifecycleBefore,
+        lifecycleAfter,
+        screenshots: findScreenshots(path.join(dir, 'screenshots')),
+        searches: loadSearchResults(path.join(dir, 'searches')),
+        log: loadLog(path.join(dir, 'acceptance.log'), 1500),
+        stackLog: loadLog(path.join(dir, 'logs/stack.log'), 2000),
+        cloudInitLog: loadLog(path.join(dir, 'logs/cloud-init.log'), 200),
         status: passed ? 'PASSED' : (jobStatus === 'skipped' && !evidence ? 'SKIPPED' : 'FAILED'),
     };
 }
 
-const providers = [loadProvider('aws', AWS_STATUS), loadProvider('azure', AZURE_STATUS)];
-const manifest = loadJson('cloud-e2e/annual-reports.json')?.documents || [];
+function buildEvidenceLockerHtml(providers, options = {}) {
+    const runId = options.runId || RUN_ID;
+    const githubSha = options.githubSha || GITHUB_SHA;
+    const githubRef = options.githubRef || GITHUB_REF;
+    const generatedAt = options.generatedAt || GENERATED_AT;
+    const manifest = options.manifest || loadJson('cloud-e2e/annual-reports.json')?.documents || [];
 
-const summaryRows = providers.map((p) => {
-    const searches = p.acceptance?.searches || [];
-    const files = (Array.isArray(p.acceptance?.collections) ? p.acceptance.collections : []).flatMap((c) => c.files || []);
-    return `<tr>
+    const summaryRows = providers.map((p) => {
+        const searches = p.acceptance?.searches || [];
+        const files = (Array.isArray(p.acceptance?.collections) ? p.acceptance.collections : []).flatMap((c) => c.files || []);
+        return `<tr>
         <td><a href="#${p.provider}"><strong>${p.provider.toUpperCase()}</strong></a></td>
         <td>${statusBadge(p.status)}</td>
         <td>${files.filter((f) => f.chunk_count > 0).length} / 4</td>
@@ -330,14 +340,14 @@ const summaryRows = providers.map((p) => {
         <td>${p.screenshots.length}</td>
         <td>${statusBadge(p.evidence?.teardown?.status || 'not_run')}</td>
     </tr>`;
-}).join('');
+    }).join('');
 
-const html = `<!DOCTYPE html>
+    return `<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RAG Modulo Cloud E2E Evidence Locker - Run ${escapeHtml(RUN_ID)}</title>
+    <title>RAG Modulo Cloud E2E Evidence Locker - Run ${escapeHtml(runId)}</title>
     <style>
         * { box-sizing: border-box; }
         body { font-family: "IBM Plex Sans", "Segoe UI", sans-serif; line-height: 1.6; margin: 0; padding: 20px; background: #f4f5f7; color: #161616; }
@@ -378,6 +388,9 @@ const html = `<!DOCTYPE html>
         details { margin: 12px 0; }
         summary { cursor: pointer; font-weight: 600; }
         .footer { text-align: center; padding: 20px; color: #6f6f6f; font-size: 0.9em; }
+        .lifecycle-diagram { margin: 18px 0 8px; }
+        .lifecycle-svg { overflow-x: auto; border: 1px solid #e0e0e0; border-radius: 8px; background: #ffffff; padding: 8px; }
+        .lifecycle-svg svg { display: block; max-width: 100%; height: auto; }
     </style>
 </head>
 <body>
@@ -385,10 +398,10 @@ const html = `<!DOCTYPE html>
     <div class="header">
         <h1>RAG Modulo Cloud E2E Evidence Locker</h1>
         <div class="meta-grid">
-            <div class="meta-item"><label>Run ID</label><value>${escapeHtml(RUN_ID)}</value></div>
-            <div class="meta-item"><label>Commit SHA</label><value>${escapeHtml(GITHUB_SHA.substring(0, 12))}</value></div>
-            <div class="meta-item"><label>Branch</label><value>${escapeHtml(GITHUB_REF.replace('refs/heads/', ''))}</value></div>
-            <div class="meta-item"><label>Generated</label><value>${escapeHtml(GENERATED_AT)}</value></div>
+            <div class="meta-item"><label>Run ID</label><value>${escapeHtml(runId)}</value></div>
+            <div class="meta-item"><label>Commit SHA</label><value>${escapeHtml(githubSha.substring(0, 12))}</value></div>
+            <div class="meta-item"><label>Branch</label><value>${escapeHtml(githubRef.replace('refs/heads/', ''))}</value></div>
+            <div class="meta-item"><label>Generated</label><value>${escapeHtml(generatedAt)}</value></div>
         </div>
     </div>
 
@@ -417,17 +430,42 @@ const html = `<!DOCTYPE html>
 
     <div class="footer">
         <p>RAG Modulo Cloud E2E Evidence Locker</p>
-        <p>Generated at ${escapeHtml(GENERATED_AT)} | Run ID: ${escapeHtml(RUN_ID)} | Commit: ${escapeHtml(GITHUB_SHA.substring(0, 12))}</p>
+        <p>Generated at ${escapeHtml(generatedAt)} | Run ID: ${escapeHtml(runId)} | Commit: ${escapeHtml(githubSha.substring(0, 12))}</p>
     </div>
 </div>
 </body>
 </html>`;
-
-fs.mkdirSync('evidence', { recursive: true });
-const outputPath = 'evidence/evidence-locker.html';
-fs.writeFileSync(outputPath, html);
-console.log(`\nEvidence locker generated: ${outputPath}`);
-for (const p of providers) {
-    console.log(`  ${p.provider}: ${p.status}, ${p.screenshots.length} screenshots, teardown ${p.evidence?.teardown?.status || 'missing'}`);
 }
-console.log(`  File size: ${(fs.statSync(outputPath).size / 1024).toFixed(1)} KB`);
+
+function generateEvidenceLocker(options = {}) {
+    const evidenceRoot = options.evidenceRoot || 'evidence';
+    const outputPath = options.outputPath || path.join(evidenceRoot, 'evidence-locker.html');
+    const providers = [
+        loadProvider('aws', options.awsStatus || AWS_STATUS, evidenceRoot),
+        loadProvider('azure', options.azureStatus || AZURE_STATUS, evidenceRoot),
+    ];
+    const html = buildEvidenceLockerHtml(providers, options);
+    fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+    fs.writeFileSync(outputPath, html);
+    return { outputPath, providers, html };
+}
+
+module.exports = {
+    loadJson,
+    loadProvider,
+    generateProviderSection,
+    buildEvidenceLockerHtml,
+    generateEvidenceLocker,
+    renderTeardown,
+    escapeHtml,
+};
+
+if (require.main === module) {
+    const { outputPath, providers } = generateEvidenceLocker();
+    console.log(`\nEvidence locker generated: ${outputPath}`);
+    for (const p of providers) {
+        const lifecycle = p.lifecycleBefore || p.lifecycleAfter ? 'yes' : 'no';
+        console.log(`  ${p.provider}: ${p.status}, ${p.screenshots.length} screenshots, teardown ${p.evidence?.teardown?.status || 'missing'}, lifecycle=${lifecycle}`);
+    }
+    console.log(`  File size: ${(fs.statSync(outputPath).size / 1024).toFixed(1)} KB`);
+}

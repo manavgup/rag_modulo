@@ -60,7 +60,10 @@ cloud-e2e/
 │   ├── capture-screenshots.mjs # Browser-driven acceptance and screenshots
 │   ├── verify-storage.py       # Docling chunk, Milvus vector, and citation checks
 │   ├── generate-evidence.sh    # Per-provider evidence generator
-│   └── generate-evidence-locker.js  # HTML evidence locker generator
+│   ├── generate-evidence-locker.js  # HTML evidence locker generator
+│   ├── capture-lifecycle.sh    # Before/after inventory for evidence locker diagram
+│   ├── lifecycle-diagram.js    # Inventory parsing + inline SVG lifecycle diagram
+│   └── delete-tfstate.sh       # Delete per-run state after verified-clean teardown
 └── README.md
 ```
 
@@ -70,6 +73,11 @@ cloud-e2e/
 - **Tagged resources:** All resources are tagged with `run_id` and `ttl` for identification
 - **Guaranteed cleanup:** `terraform destroy` runs in `if: always()` step
 - **Verification:** Post-teardown verification checks for residual resources
+- **State object cleanup:** After destroy and residual checks both pass, the per-run
+  `e2e/<run_id>/terraform.tfstate` object/blob is deleted. The shared S3 bucket and Azure
+  storage account/container stay in place. State is left intact when teardown or residual
+  checks fail so a later cleanup can still recover from it.
+- **Script:** `cloud-e2e/scripts/delete-tfstate.sh`
 
 ## Local Models
 
@@ -99,6 +107,7 @@ The acceptance tests use publisher-original annual reports (never committed to g
 The pipeline generates a self-contained HTML evidence locker (`evidence-locker.html`) containing:
 - Workflow run and commit references, step timings, and logs for each cloud
 - Provisioning status and estimated cost for both clouds
+- Before/after cloud resource lifecycle diagram (inline SVG) from Terraform inventory + teardown verification
 - Docling chunk and Milvus vector counts per report
 - Document verification results
 - Collection creation status

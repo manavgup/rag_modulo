@@ -228,13 +228,11 @@ class DocumentStore:
         # Phase 1: Process all documents (structure only, no embeddings)
         processed_documents = await self._process_files(file_paths, document_ids)
 
-        # Phase 2: Generate embeddings for all documents at once
+        # Phase 2/3: Embed + store off the event loop so status polling stays responsive (#868)
         if processed_documents:
             logger.info("Generating embeddings for %d documents", len(processed_documents))
-            processed_documents = self._embed_documents_batch(processed_documents)
-
-            # Phase 3: Store all documents with embeddings
-            self.store_documents_in_vector_store(processed_documents)
+            processed_documents = await asyncio.to_thread(self._embed_documents_batch, processed_documents)
+            await asyncio.to_thread(self.store_documents_in_vector_store, processed_documents)
 
         return processed_documents
 

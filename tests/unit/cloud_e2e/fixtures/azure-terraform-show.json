@@ -1,0 +1,90 @@
+{
+  "format_version": "1.0",
+  "terraform_version": "1.9.0",
+  "values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "tls_private_key.e2e",
+          "mode": "managed",
+          "type": "tls_private_key",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/tls",
+          "values": { "id": "none", "algorithm": "RSA" }
+        },
+        {
+          "address": "azurerm_virtual_network.e2e",
+          "mode": "managed",
+          "type": "azurerm_virtual_network",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "values": { "id": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/rag-e2e-vnet", "name": "rag-e2e-123-vnet" }
+        },
+        {
+          "address": "azurerm_subnet.e2e",
+          "mode": "managed",
+          "type": "azurerm_subnet",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "values": { "id": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet/subnets/subnet", "name": "rag-e2e-123-subnet" }
+        },
+        {
+          "address": "azurerm_network_security_group.e2e",
+          "mode": "managed",
+          "type": "azurerm_network_security_group",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "values": { "id": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg", "name": "rag-e2e-123-nsg" }
+        },
+        {
+          "address": "azurerm_network_security_rule.ssh",
+          "mode": "managed",
+          "type": "azurerm_network_security_rule",
+          "name": "ssh",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "values": { "id": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg/securityRules/allow-ssh", "name": "allow-ssh" }
+        },
+        {
+          "address": "azurerm_subnet_network_security_group_association.e2e",
+          "mode": "managed",
+          "type": "azurerm_subnet_network_security_group_association",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "values": { "id": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet/subnets/subnet" }
+        },
+        {
+          "address": "azurerm_public_ip.e2e",
+          "mode": "managed",
+          "type": "azurerm_public_ip",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "values": { "id": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/pip", "name": "rag-e2e-123-pip", "ip_address": "5.6.7.8" }
+        },
+        {
+          "address": "azurerm_network_interface.e2e",
+          "mode": "managed",
+          "type": "azurerm_network_interface",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "values": { "id": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/nic", "name": "rag-e2e-123-nic" }
+        },
+        {
+          "address": "azurerm_linux_virtual_machine.e2e",
+          "mode": "managed",
+          "type": "azurerm_linux_virtual_machine",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "values": { "id": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm", "name": "rag-e2e-123-vm" }
+        },
+        {
+          "address": "data.azurerm_resource_group.e2e",
+          "mode": "data",
+          "type": "azurerm_resource_group",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "values": { "id": "/subscriptions/x/resourceGroups/rg", "name": "rag-modulo-e2e-rg" }
+        }
+      ]
+    }
+  }
+}

@@ -149,6 +149,19 @@ jobs:
           role-session-name: rag-e2e-teardown-${{ github.run_id }}
           role-duration-seconds: 3600
 
+      - name: Capture provisioned inventory (before teardown)
+        if: always()
+        id: lifecycle_before
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          AWS_REGION: ${{ env.AWS_REGION }}
+          AWS_TFSTATE_BUCKET: ${{ env.AWS_TFSTATE_BUCKET }}
+          EVIDENCE_DIR: ${{ github.workspace }}/evidence/aws
+          TF_DIR: ${{ github.workspace }}/cloud-e2e/terraform/aws
+          TFSTATE_KEY: e2e/${{ steps.runid.outputs.run_id }}/terraform.tfstate
+        run: bash cloud-e2e/scripts/capture-lifecycle.sh before aws
+        continue-on-error: true
+
       - name: Terraform Destroy
         id: destroy
         if: always()
@@ -193,6 +206,30 @@ jobs:
           echo "Teardown verified: no residual resources found"
           echo "teardown_verified=true" >> $GITHUB_OUTPUT
 
+      # Only after destroy + residual checks pass. Keep shared bucket; drop empty per-run state.
+      - name: Delete per-run Terraform state
+        id: delete_state
+        if: always() && steps.destroy.outcome == 'success' && steps.verify.outputs.teardown_verified == 'true'
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          AWS_TFSTATE_BUCKET: ${{ env.AWS_TFSTATE_BUCKET }}
+        run: bash cloud-e2e/scripts/delete-tfstate.sh aws
+
+      - name: Capture post-teardown lifecycle
+        if: always()
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          AWS_REGION: ${{ env.AWS_REGION }}
+          AWS_TFSTATE_BUCKET: ${{ env.AWS_TFSTATE_BUCKET }}
+          EVIDENCE_DIR: ${{ github.workspace }}/evidence/aws
+          TFSTATE_KEY: e2e/${{ steps.runid.outputs.run_id }}/terraform.tfstate
+          DESTROY_OUTCOME: ${{ steps.destroy.outcome }}
+          TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
+          TFSTATE_DELETED: ${{ steps.delete_state.outcome == 'success' }}
+          TFSTATE_SHARED_BACKEND: s3://${{ env.AWS_TFSTATE_BUCKET }}
+        run: bash cloud-e2e/scripts/capture-lifecycle.sh after aws
+        continue-on-error: true
+
       - name: Generate evidence JSON
         if: always()
         env:
@@ -226,7 +263,7 @@ jobs:
           rm -f /tmp/aws-e2e-ssh.pem
           RESULT=$(jq -r '.overall_status // "missing"' evidence/aws/acceptance-results.json 2>/dev/null || echo missing)
           BUDGET=$(jq -r '.cost.within_budget // false' evidence/aws/evidence.json 2>/dev/null || echo false)
-          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "$BUDGET" == "true" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
+          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "$BUDGET" == "true" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ] && [ "${{ steps.delete_state.outcome }}" == "success" ]; then
             echo "status=success" >> $GITHUB_OUTPUT
           else
             echo "status=failure" >> $GITHUB_OUTPUT
@@ -402,6 +439,24 @@ jobs:
           tenant-id: ${{ env.AZURE_TENANT_ID }}
           subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
 
+      - name: Capture provisioned inventory (before teardown)
+        if: always()
+        id: lifecycle_before
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          AZURE_LOCATION: ${{ env.AZURE_LOCATION }}
+          AZURE_RESOURCE_GROUP: ${{ env.AZURE_RESOURCE_GROUP }}
+          AZURE_TFSTATE_STORAGE_ACCOUNT: ${{ steps.storage.outputs.storage_account }}
+          EVIDENCE_DIR: ${{ github.workspace }}/evidence/azure
+          TF_DIR: ${{ github.workspace }}/cloud-e2e/terraform/azure
+          TFSTATE_KEY: e2e/${{ steps.runid.outputs.run_id }}/terraform.tfstate
+          ARM_CLIENT_ID: ${{ env.AZURE_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ env.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ env.AZURE_SUBSCRIPTION_ID }}
+          ARM_USE_OIDC: "true"
+        run: bash cloud-e2e/scripts/capture-lifecycle.sh before azure
+        continue-on-error: true
+
       - name: Terraform Destroy
         id: destroy
         if: always()
@@ -456,6 +511,31 @@ jobs:
           echo "Teardown verified: no residual resources found"
           echo "teardown_verified=true" >> $GITHUB_OUTPUT
 
+      # Only after destroy + residual checks pass. Keep shared account/container; drop empty per-run state.
+      - name: Delete per-run Terraform state
+        id: delete_state
+        if: always() && steps.destroy.outcome == 'success' && steps.verify.outputs.teardown_verified == 'true'
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          AZURE_STORAGE_ACCOUNT: ${{ steps.storage.outputs.storage_account }}
+          AZURE_STORAGE_KEY: ${{ steps.storage_key.outputs.key }}
+        run: bash cloud-e2e/scripts/delete-tfstate.sh azure
+
+      - name: Capture post-teardown lifecycle
+        if: always()
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          AZURE_LOCATION: ${{ env.AZURE_LOCATION }}
+          AZURE_TFSTATE_STORAGE_ACCOUNT: ${{ steps.storage.outputs.storage_account }}
+          EVIDENCE_DIR: ${{ github.workspace }}/evidence/azure
+          TFSTATE_KEY: e2e/${{ steps.runid.outputs.run_id }}/terraform.tfstate
+          DESTROY_OUTCOME: ${{ steps.destroy.outcome }}
+          TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
+          TFSTATE_DELETED: ${{ steps.delete_state.outcome == 'success' }}
+          TFSTATE_SHARED_BACKEND: azurerm://${{ steps.storage.outputs.storage_account }}/tfstate
+        run: bash cloud-e2e/scripts/capture-lifecycle.sh after azure
+        continue-on-error: true
+
       - name: Generate evidence JSON
         if: always()
         env:
@@ -489,7 +569,7 @@ jobs:
           rm -f /tmp/azure-e2e-ssh.pem
           RESULT=$(jq -r '.overall_status // "missing"' evidence/azure/acceptance-results.json 2>/dev/null || echo missing)
           BUDGET=$(jq -r '.cost.within_budget // false' evidence/azure/evidence.json 2>/dev/null || echo false)
-          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "$BUDGET" == "true" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
+          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "$BUDGET" == "true" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ] && [ "${{ steps.delete_state.outcome }}" == "success" ]; then
             echo "status=success" >> $GITHUB_OUTPUT
           else
             echo "status=failure" >> $GITHUB_OUTPUT

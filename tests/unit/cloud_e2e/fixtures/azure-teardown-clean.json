@@ -1,0 +1,11 @@
+{
+  "checked_at": "2026-12-28T12:00:00Z",
+  "checks": [
+    { "resource": "VMs", "residual": "" },
+    { "resource": "NICs", "residual": "" },
+    { "resource": "VNets", "residual": "" },
+    { "resource": "Public IPs", "residual": "" },
+    { "resource": "Network security groups", "residual": "" },
+    { "resource": "Managed disks", "residual": "" }
+  ]
+}

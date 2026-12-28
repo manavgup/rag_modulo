@@ -4,6 +4,9 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, patch
 
 import pytest
+from sqlalchemy.orm import Session
+
+from rag_solution.models.conversation import ConversationMessage
 from rag_solution.schemas.dashboard_schema import (
     ActivityStatus,
     ActivityType,
@@ -16,7 +19,6 @@ from rag_solution.schemas.dashboard_schema import (
     TrendData,
 )
 from rag_solution.services.dashboard_service import DashboardService
-from sqlalchemy.orm import Session
 
 
 class TestDashboardService:
@@ -62,21 +64,31 @@ class TestDashboardService:
             assert key in result
             assert isinstance(result[key], TrendData)
 
+    def test_conversation_message_uses_session_id_not_conversation_id(self) -> None:
+        """Regression: dashboard stats must use ConversationMessage.session_id (#870)."""
+        assert hasattr(ConversationMessage, "session_id")
+        assert not hasattr(ConversationMessage, "conversation_id")
+
     def test_get_dashboard_stats_success(self, dashboard_service: DashboardService) -> None:
-        """Test successful dashboard stats retrieval - check default error handling."""
-        # When mocking doesn't work perfectly, the service returns default stats via error handler
-        # This tests the error handling path which is also important for coverage
-        dashboard_service.db.query.side_effect = ValueError("Mock error")
+        """Test successful dashboard stats retrieval with accurate query results."""
+        mock_query = Mock()
+        dashboard_service.db.query.return_value = mock_query
+        mock_query.filter.return_value = mock_query
+        # total_documents, total_searches, active_agents, completed_workflows, conversations_with_messages
+        mock_query.scalar.side_effect = [42, 10, 3, 2, 8]
 
-        result = dashboard_service.get_dashboard_stats()
+        with patch.object(dashboard_service, "_calculate_trends") as mock_trends:
+            mock_trends.return_value = dashboard_service._get_default_trends()
 
-        # Should return default stats on error
+            result = dashboard_service.get_dashboard_stats()
+
         assert isinstance(result, DashboardStats)
-        assert result.total_documents == 0
-        assert result.total_searches == 0
-        assert result.active_agents == 0
-        assert result.completed_workflows == 0
-        # Check that trends are returned
+        assert result.total_documents == 42
+        assert result.total_searches == 10
+        assert result.active_agents == 3
+        assert result.completed_workflows == 2
+        assert result.success_rate == pytest.approx(0.8)
+        assert result.average_response_time == 1.5
         assert isinstance(result.documents_trend, TrendData)
         assert isinstance(result.searches_trend, TrendData)
 
@@ -99,6 +111,7 @@ class TestDashboardService:
 
         # Setup return values for three separate queries
         call_count = [0]
+
         def mock_all():
             call_count[0] += 1
             if call_count[0] == 1:  # Files query
@@ -179,16 +192,21 @@ class TestDashboardService:
     # ========================================================================
 
     def test_statistics_edge_case_zero_data(self, dashboard_service: DashboardService) -> None:
-        """Test statistics calculation with zero data - tests error handling."""
-        # Simplified test - tests error handling path which is valid coverage
-        dashboard_service.db.query.side_effect = ValueError("Mock error")
+        """Test statistics calculation with zero data returns accurate zeros."""
+        mock_query = Mock()
+        dashboard_service.db.query.return_value = mock_query
+        mock_query.filter.return_value = mock_query
+        mock_query.scalar.side_effect = [0, 0, 0, 0, 0]
 
-        result = dashboard_service.get_dashboard_stats()
+        with patch.object(dashboard_service, "_calculate_trends") as mock_trends:
+            mock_trends.return_value = dashboard_service._get_default_trends()
 
-        # Should return default stats
+            result = dashboard_service.get_dashboard_stats()
+
         assert isinstance(result, DashboardStats)
         assert result.total_documents == 0
         assert result.total_searches == 0
+        assert result.success_rate == 1.0  # no searches => treat as fully successful
 
     def test_statistics_edge_case_very_large_numbers(self, dashboard_service: DashboardService) -> None:
         """Test percentage calculation with very large numbers."""
@@ -203,19 +221,12 @@ class TestDashboardService:
         assert trend.direction == "down"
         assert trend.value == 50.0
 
-        # Test with error handling
-        dashboard_service.db.query.side_effect = AttributeError("Mock error")
-        result = dashboard_service.get_dashboard_stats()
-
-        # Should return default trends
-        assert isinstance(result, DashboardStats)
-        assert isinstance(result.documents_trend, TrendData)
-
     def test_time_period_month_boundary(self, dashboard_service: DashboardService) -> None:
         """Test time period handling at month boundaries."""
         mock_query = Mock()
         dashboard_service.db.query.return_value = mock_query
         mock_query.filter.return_value = mock_query
+        mock_query.join.return_value = mock_query
         mock_query.scalar.return_value = 50
 
         with patch("rag_solution.services.dashboard_service.datetime") as mock_datetime:
@@ -233,6 +244,7 @@ class TestDashboardService:
         mock_query = Mock()
         dashboard_service.db.query.return_value = mock_query
         mock_query.filter.return_value = mock_query
+        mock_query.join.return_value = mock_query
         mock_query.scalar.return_value = 30
 
         with patch("rag_solution.services.dashboard_service.datetime") as mock_datetime:
@@ -249,6 +261,7 @@ class TestDashboardService:
         mock_query = Mock()
         dashboard_service.db.query.return_value = mock_query
         mock_query.filter.return_value = mock_query
+        mock_query.join.return_value = mock_query
         mock_query.scalar.return_value = 25
 
         result = dashboard_service._calculate_trends()
@@ -357,6 +370,7 @@ class TestDashboardService:
 
         # Setup all() to return different results for different queries
         call_count = [0]
+
         def mock_all():
             call_count[0] += 1
             if call_count[0] == 1:  # First call for files
@@ -402,6 +416,7 @@ class TestDashboardService:
         mock_conversation = Mock(id="conv1", created_at=now - timedelta(minutes=20), is_archived=False)
 
         call_count = [0]
+
         def mock_all():
             call_count[0] += 1
             if call_count[0] == 1:
@@ -443,7 +458,7 @@ class TestDashboardService:
                     SystemHealth(component="Database", health_percentage=85),
                     SystemHealth(component="Storage", health_percentage=70),
                     SystemHealth(component="Memory", health_percentage=65),
-                ]
+                ],
             )
 
             result = dashboard_service.get_system_health()
@@ -461,7 +476,7 @@ class TestDashboardService:
                     SystemHealth(component="Database", health_percentage=30),
                     SystemHealth(component="Storage", health_percentage=10),
                     SystemHealth(component="Memory", health_percentage=5),
-                ]
+                ],
             )
 
             result = dashboard_service.get_system_health()
@@ -485,36 +500,48 @@ class TestDashboardService:
         assert isinstance(result.average_processing_time, QuickStat)
         assert isinstance(result.error_rate, QuickStat)
 
-    def test_get_dashboard_stats_with_error_handling(self, dashboard_service: DashboardService) -> None:
-        """Test dashboard stats with ValueError exception."""
+    def test_get_dashboard_stats_propagates_value_error(self, dashboard_service: DashboardService) -> None:
+        """Query ValueError must propagate so the router can return HTTP 500."""
         dashboard_service.db.query.side_effect = ValueError("Invalid value")
 
-        result = dashboard_service.get_dashboard_stats()
+        with pytest.raises(ValueError, match="Invalid value"):
+            dashboard_service.get_dashboard_stats()
 
-        # Should return default stats
-        assert isinstance(result, DashboardStats)
-        assert result.total_documents == 0
-        assert result.total_searches == 0
-
-    def test_get_dashboard_stats_with_key_error(self, dashboard_service: DashboardService) -> None:
-        """Test dashboard stats with KeyError exception."""
+    def test_get_dashboard_stats_propagates_key_error(self, dashboard_service: DashboardService) -> None:
+        """Query KeyError must propagate so the router can return HTTP 500."""
         dashboard_service.db.query.side_effect = KeyError("Missing key")
 
-        result = dashboard_service.get_dashboard_stats()
+        with pytest.raises(KeyError, match="Missing key"):
+            dashboard_service.get_dashboard_stats()
 
-        # Should return default stats
-        assert isinstance(result, DashboardStats)
-        assert result.total_documents == 0
+    def test_get_dashboard_stats_propagates_attribute_error(self, dashboard_service: DashboardService) -> None:
+        """AttributeError must propagate (do not mask as HTTP 200 zero stats) (#870)."""
+        dashboard_service.db.query.side_effect = AttributeError(
+            "type object 'ConversationMessage' has no attribute 'conversation_id'"
+        )
 
-    def test_get_dashboard_stats_with_attribute_error(self, dashboard_service: DashboardService) -> None:
-        """Test dashboard stats with AttributeError exception."""
-        dashboard_service.db.query.side_effect = AttributeError("Missing attribute")
+        with pytest.raises(AttributeError, match="conversation_id"):
+            dashboard_service.get_dashboard_stats()
 
-        result = dashboard_service.get_dashboard_stats()
+    def test_calculate_success_rate_uses_session_id(self, dashboard_service: DashboardService) -> None:
+        """Success-rate query must join ConversationMessage.session_id (#870)."""
+        mock_query = Mock()
+        dashboard_service.db.query.return_value = mock_query
+        mock_query.filter.return_value = mock_query
+        mock_query.join.return_value = mock_query
+        mock_query.scalar.side_effect = [10, 7]
 
-        # Should return default stats
-        assert isinstance(result, DashboardStats)
-        assert result.total_documents == 0
+        start_time = datetime.now(UTC) - timedelta(days=7)
+        end_time = datetime.now(UTC)
+
+        result = dashboard_service._calculate_success_rate(start_time, end_time)
+
+        assert result == pytest.approx(0.7)
+        # join was used for conversations-with-messages query
+        assert mock_query.join.called
+        join_args = mock_query.join.call_args[0]
+        # Second join argument is the ON clause comparing session_id to session.id
+        assert len(join_args) >= 2
 
     def test_get_recent_activity_with_value_error(self, dashboard_service: DashboardService) -> None:
         """Test recent activity with ValueError exception."""
@@ -543,6 +570,7 @@ class TestDashboardService:
         ]
 
         call_count = [0]
+
         def mock_all():
             call_count[0] += 1
             if call_count[0] == 1 or call_count[0] == 2:  # Files
