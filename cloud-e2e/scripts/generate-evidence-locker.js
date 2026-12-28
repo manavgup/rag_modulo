@@ -21,7 +21,8 @@ const GENERATED_AT = new Date().toISOString();
 function loadJson(filePath) {
     try {
         if (fs.existsSync(filePath)) {
-            return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+            const content = fs.readFileSync(filePath, 'utf8');
+            return JSON.parse(content);
         }
     } catch (e) {
         console.error(`Failed to load ${filePath}: ${e.message}`);
@@ -71,33 +72,232 @@ function findScreenshots(dir) {
 }
 
 /**
+ * Load log file content
+ */
+function loadLog(filePath, maxLines = 100) {
+    try {
+        if (fs.existsSync(filePath)) {
+            const content = fs.readFileSync(filePath, 'utf8');
+            const lines = content.split('\n');
+            if (lines.length > maxLines) {
+                return `... (${lines.length - maxLines} lines truncated)\n` + lines.slice(-maxLines).join('\n');
+            }
+            return content;
+        }
+    } catch (e) {
+        console.error(`Failed to load log ${filePath}: ${e.message}`);
+    }
+    return null;
+}
+
+/**
  * Get status badge color
  */
 function getStatusColor(status) {
-    switch (status?.toLowerCase()) {
-        case 'success': return '#28a745';
-        case 'failure': return '#dc3545';
-        case 'skipped': return '#6c757d';
-        default: return '#ffc107';
-    }
+    if (!status) return '#6c757d';
+    const s = String(status).toLowerCase();
+    if (s === 'success' || s === 'pass' || s === 'passed') return '#28a745';
+    if (s === 'failure' || s === 'fail' || s === 'failed') return '#dc3545';
+    if (s === 'skipped' || s === 'not_run') return '#6c757d';
+    if (s.includes('partial') || s.includes('only')) return '#ffc107';
+    return '#17a2b8';
 }
 
 /**
  * Format status badge HTML
  */
 function statusBadge(status) {
+    const displayStatus = status || 'UNKNOWN';
     const color = getStatusColor(status);
-    return `<span style="background-color: ${color}; color: white; padding: 4px 12px; border-radius: 4px; font-weight: bold;">${status?.toUpperCase() || 'UNKNOWN'}</span>`;
+    return `<span style="background-color: ${color}; color: white; padding: 4px 12px; border-radius: 4px; font-weight: bold; font-size: 0.9em;">${String(displayStatus).toUpperCase()}</span>`;
+}
+
+/**
+ * Escape HTML
+ */
+function escapeHtml(text) {
+    if (!text) return '';
+    return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
+/**
+ * Generate provider section HTML
+ */
+function generateProviderSection(provider, evidence, acceptance, screenshots, log) {
+    const providerUpper = provider.toUpperCase();
+    
+    let html = `<div class="card">
+        <h2>${providerUpper} E2E Results</h2>`;
+    
+    // Check if we have any evidence at all
+    if (!evidence && !acceptance) {
+        html += `<div class="alert alert-warning">
+            <strong>No evidence available.</strong> The ${providerUpper} E2E job may have been skipped or failed before generating evidence.
+        </div>`;
+        html += `</div>`;
+        return html;
+    }
+    
+    // Metadata section
+    if (evidence?.metadata || acceptance?.metadata) {
+        const meta = evidence?.metadata || acceptance?.metadata || {};
+        html += `<h3>Run Metadata</h3>
+        <table>
+            <tr><th>Run ID</th><td><code>${escapeHtml(meta.run_id || 'N/A')}</code></td></tr>
+            <tr><th>Commit SHA</th><td><code>${escapeHtml(meta.github_sha || 'N/A')}</code></td></tr>
+            <tr><th>Started</th><td>${escapeHtml(meta.started_at || 'N/A')}</td></tr>
+            <tr><th>Completed</th><td>${escapeHtml(meta.completed_at || 'N/A')}</td></tr>
+        </table>`;
+    }
+    
+    // Provisioning section
+    if (evidence?.provisioning) {
+        const prov = evidence.provisioning;
+        html += `<h3>Provisioning</h3>
+        <table>
+            <tr><th>Status</th><td>${statusBadge(prov.status)}</td></tr>`;
+        if (prov.resources) {
+            for (const [key, value] of Object.entries(prov.resources)) {
+                if (value && value !== 'unknown') {
+                    html += `<tr><th>${escapeHtml(key)}</th><td><code>${escapeHtml(value)}</code></td></tr>`;
+                }
+            }
+        }
+        html += `</table>`;
+    }
+    
+    // Document verification section
+    if (acceptance?.document_verification) {
+        const docVerify = acceptance.document_verification;
+        html += `<h3>Document Verification</h3>
+        <table>
+            <tr><th>Status</th><td>${statusBadge(docVerify.status)}</td></tr>
+            <tr><th>Documents Verified</th><td>${docVerify.verified_documents || 0} / ${docVerify.total_documents || 0}</td></tr>
+        </table>`;
+        
+        if (docVerify.documents && docVerify.documents.length > 0) {
+            html += `<table class="documents-table">
+                <thead><tr><th>Company</th><th>Year</th><th>Filename</th><th>Size</th><th>Verified</th></tr></thead>
+                <tbody>`;
+            for (const doc of docVerify.documents) {
+                const verified = doc.verified ? '<span class="success">✓</span>' : '<span class="failure">✗</span>';
+                const size = doc.bytes ? `${(doc.bytes / 1024 / 1024).toFixed(1)} MB` : 'N/A';
+                html += `<tr>
+                    <td><strong>${escapeHtml(doc.company)}</strong></td>
+                    <td>${doc.year}</td>
+                    <td><code>${escapeHtml(doc.filename)}</code></td>
+                    <td>${size}</td>
+                    <td>${verified}</td>
+                </tr>`;
+            }
+            html += `</tbody></table>`;
+        }
+    }
+    
+    // Collections section
+    if (acceptance?.collections) {
+        const cols = acceptance.collections;
+        html += `<h3>Collections</h3>
+        <table>
+            <tr><th>Status</th><td>${statusBadge(cols.status)}</td></tr>
+        </table>`;
+        if (cols.note) {
+            html += `<p class="note">${escapeHtml(cols.note)}</p>`;
+        }
+        if (cols.planned && cols.planned.length > 0) {
+            html += `<p><strong>Planned collections:</strong></p><ul>`;
+            for (const col of cols.planned) {
+                html += `<li><strong>${escapeHtml(col.name)}</strong>: ${col.documents?.join(', ') || 'N/A'}</li>`;
+            }
+            html += `</ul>`;
+        }
+    }
+    
+    // Search tests section
+    if (acceptance?.search_tests) {
+        const search = acceptance.search_tests;
+        html += `<h3>Search/RAG Tests</h3>
+        <table>
+            <tr><th>Status</th><td>${statusBadge(search.status)}</td></tr>
+        </table>`;
+        if (search.note) {
+            html += `<p class="note">${escapeHtml(search.note)}</p>`;
+        }
+    }
+    
+    // Screenshots section
+    if (screenshots && screenshots.length > 0) {
+        html += `<h3>Screenshots (${screenshots.length})</h3>`;
+        for (const ss of screenshots) {
+            html += `<div class="screenshot">
+                <img src="${ss.data}" alt="${escapeHtml(ss.name)}">
+                <div class="screenshot-caption">${escapeHtml(ss.name)}</div>
+            </div>`;
+        }
+    } else if (acceptance?.screenshots) {
+        html += `<h3>Screenshots</h3>
+        <table>
+            <tr><th>Status</th><td>${statusBadge(acceptance.screenshots.status)}</td></tr>
+        </table>`;
+        if (acceptance.screenshots.note) {
+            html += `<p class="note">${escapeHtml(acceptance.screenshots.note)}</p>`;
+        }
+    }
+    
+    // Overall status
+    if (acceptance?.overall_status) {
+        html += `<h3>Overall Status</h3>
+        <div class="status-box">${statusBadge(acceptance.overall_status)}</div>`;
+    }
+    
+    // Notes
+    if (acceptance?.notes && acceptance.notes.length > 0) {
+        html += `<h3>Notes</h3><ul>`;
+        for (const note of acceptance.notes) {
+            html += `<li>${escapeHtml(note)}</li>`;
+        }
+        html += `</ul>`;
+    }
+    
+    // Log excerpt
+    if (log) {
+        html += `<h3>Acceptance Log (last 100 lines)</h3>
+        <pre class="log">${escapeHtml(log)}</pre>`;
+    }
+    
+    html += `</div>`;
+    return html;
 }
 
 // Load evidence from both providers
+console.log('Loading AWS evidence...');
 const awsEvidence = loadJson('evidence/aws/evidence.json');
 const awsAcceptance = loadJson('evidence/aws/acceptance-results.json');
 const awsScreenshots = findScreenshots('evidence/aws/screenshots');
+const awsLog = loadLog('evidence/aws/acceptance.log');
+console.log(`  Evidence: ${awsEvidence ? 'found' : 'not found'}`);
+console.log(`  Acceptance: ${awsAcceptance ? 'found' : 'not found'}`);
+console.log(`  Screenshots: ${awsScreenshots.length}`);
+console.log(`  Log: ${awsLog ? 'found' : 'not found'}`);
 
+console.log('Loading Azure evidence...');
 const azureEvidence = loadJson('evidence/azure/evidence.json');
 const azureAcceptance = loadJson('evidence/azure/acceptance-results.json');
 const azureScreenshots = findScreenshots('evidence/azure/screenshots');
+const azureLog = loadLog('evidence/azure/acceptance.log');
+console.log(`  Evidence: ${azureEvidence ? 'found' : 'not found'}`);
+console.log(`  Acceptance: ${azureAcceptance ? 'found' : 'not found'}`);
+console.log(`  Screenshots: ${azureScreenshots.length}`);
+console.log(`  Log: ${azureLog ? 'found' : 'not found'}`);
+
+// Determine actual statuses from evidence
+const awsActualStatus = awsAcceptance?.overall_status || awsAcceptance?.document_verification?.status || AWS_STATUS;
+const azureActualStatus = azureAcceptance?.overall_status || azureAcceptance?.document_verification?.status || AZURE_STATUS;
 
 // Generate HTML
 const html = `<!DOCTYPE html>
@@ -120,7 +320,7 @@ const html = `<!DOCTYPE html>
         h1 { color: #1a1a1a; border-bottom: 3px solid #0066cc; padding-bottom: 10px; }
         h2 { color: #333; border-bottom: 1px solid #ddd; padding-bottom: 8px; margin-top: 30px; }
         h3 { color: #555; margin-top: 20px; }
-        .header { 
+        .header {
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
             color: white;
             padding: 30px;
@@ -158,6 +358,11 @@ const html = `<!DOCTYPE html>
             margin: 10px 0;
         }
         .status-row .provider { font-weight: bold; font-size: 1.1em; }
+        .status-box { margin: 15px 0; }
+        .alert { padding: 15px; border-radius: 4px; margin: 15px 0; }
+        .alert-warning { background: #fff3cd; border: 1px solid #ffc107; color: #856404; }
+        .alert-info { background: #d1ecf1; border: 1px solid #17a2b8; color: #0c5460; }
+        .note { color: #666; font-style: italic; margin: 10px 0; }
         table {
             width: 100%;
             border-collapse: collapse;
@@ -183,7 +388,11 @@ const html = `<!DOCTYPE html>
             padding: 15px;
             border-radius: 4px;
             overflow-x: auto;
+            font-size: 0.85em;
+            max-height: 400px;
+            overflow-y: auto;
         }
+        pre.log { white-space: pre-wrap; word-wrap: break-word; }
         .screenshot {
             margin: 15px 0;
             border: 1px solid #ddd;
@@ -225,19 +434,19 @@ const html = `<!DOCTYPE html>
             <div class="meta-grid">
                 <div class="meta-item">
                     <label>Run ID</label>
-                    <value>${RUN_ID}</value>
+                    <value>${escapeHtml(RUN_ID)}</value>
                 </div>
                 <div class="meta-item">
                     <label>Commit SHA</label>
-                    <value>${GITHUB_SHA.substring(0, 12)}</value>
+                    <value>${escapeHtml(GITHUB_SHA.substring(0, 12))}</value>
                 </div>
                 <div class="meta-item">
                     <label>Branch</label>
-                    <value>${GITHUB_REF.replace('refs/heads/', '')}</value>
+                    <value>${escapeHtml(GITHUB_REF.replace('refs/heads/', ''))}</value>
                 </div>
                 <div class="meta-item">
                     <label>Generated</label>
-                    <value>${GENERATED_AT}</value>
+                    <value>${escapeHtml(GENERATED_AT)}</value>
                 </div>
             </div>
         </div>
@@ -246,125 +455,21 @@ const html = `<!DOCTYPE html>
             <h2>Summary</h2>
             <div class="status-row">
                 <span class="provider">AWS E2E</span>
-                ${statusBadge(AWS_STATUS)}
+                ${statusBadge(awsActualStatus)}
             </div>
             <div class="status-row">
                 <span class="provider">Azure E2E</span>
-                ${statusBadge(AZURE_STATUS)}
+                ${statusBadge(azureActualStatus)}
+            </div>
+            <div class="alert alert-info">
+                <strong>Note:</strong> This evidence locker shows the results of document verification and cloud provisioning.
+                Full E2E acceptance (collection creation, document upload, search/RAG tests, and screenshots) requires
+                deploying the RAG Modulo application stack to the provisioned cloud VMs.
             </div>
         </div>
 
-        <div class="card">
-            <h2>AWS E2E Results</h2>
-            ${awsEvidence ? `
-            <h3>Provisioning</h3>
-            <table>
-                <tr><th>Instance ID</th><td><code>${awsEvidence.provisioning?.resources?.instance_id || 'N/A'}</code></td></tr>
-                <tr><th>Public IP</th><td><code>${awsEvidence.provisioning?.resources?.public_ip || 'N/A'}</code></td></tr>
-                <tr><th>Region</th><td>${awsEvidence.provisioning?.resources?.region || 'ca-central-1'}</td></tr>
-                <tr><th>Provisioning Status</th><td>${statusBadge(awsEvidence.provisioning?.status)}</td></tr>
-            </table>
-            ` : '<p>No AWS provisioning evidence available.</p>'}
-            
-            ${awsAcceptance ? `
-            <h3>Document Verification</h3>
-            <table class="documents-table">
-                <thead>
-                    <tr><th>Company</th><th>Year</th><th>Verified</th><th>SHA256</th></tr>
-                </thead>
-                <tbody>
-                    ${(awsAcceptance.documents || []).map(doc => `
-                    <tr>
-                        <td><strong>${doc.company}</strong></td>
-                        <td>${doc.year}</td>
-                        <td>${doc.verified ? '<span class="success">✓</span>' : '<span class="failure">✗</span>'}</td>
-                        <td><code>${doc.sha256?.substring(0, 16)}...</code></td>
-                    </tr>
-                    `).join('')}
-                </tbody>
-            </table>
-            
-            <h3>Collections</h3>
-            <table>
-                <thead><tr><th>Collection</th><th>Documents</th><th>Status</th></tr></thead>
-                <tbody>
-                    ${Object.entries(awsAcceptance.collections || {}).map(([key, col]) => `
-                    <tr>
-                        <td><strong>${col.name}</strong></td>
-                        <td>${col.documents_uploaded}</td>
-                        <td>${col.status}</td>
-                    </tr>
-                    `).join('')}
-                </tbody>
-            </table>
-            ` : '<p>No AWS acceptance results available.</p>'}
-            
-            ${awsScreenshots.length > 0 ? `
-            <h3>Screenshots</h3>
-            ${awsScreenshots.map(ss => `
-            <div class="screenshot">
-                <img src="${ss.data}" alt="${ss.name}">
-                <div class="screenshot-caption">${ss.name}</div>
-            </div>
-            `).join('')}
-            ` : ''}
-        </div>
-
-        <div class="card">
-            <h2>Azure E2E Results</h2>
-            ${azureEvidence ? `
-            <h3>Provisioning</h3>
-            <table>
-                <tr><th>VM ID</th><td><code>${azureEvidence.provisioning?.resources?.vm_id || 'N/A'}</code></td></tr>
-                <tr><th>Public IP</th><td><code>${azureEvidence.provisioning?.resources?.public_ip || 'N/A'}</code></td></tr>
-                <tr><th>Location</th><td>${azureEvidence.provisioning?.resources?.location || 'canadacentral'}</td></tr>
-                <tr><th>Provisioning Status</th><td>${statusBadge(azureEvidence.provisioning?.status)}</td></tr>
-            </table>
-            ` : '<p>No Azure provisioning evidence available.</p>'}
-            
-            ${azureAcceptance ? `
-            <h3>Document Verification</h3>
-            <table class="documents-table">
-                <thead>
-                    <tr><th>Company</th><th>Year</th><th>Verified</th><th>SHA256</th></tr>
-                </thead>
-                <tbody>
-                    ${(azureAcceptance.documents || []).map(doc => `
-                    <tr>
-                        <td><strong>${doc.company}</strong></td>
-                        <td>${doc.year}</td>
-                        <td>${doc.verified ? '<span class="success">✓</span>' : '<span class="failure">✗</span>'}</td>
-                        <td><code>${doc.sha256?.substring(0, 16)}...</code></td>
-                    </tr>
-                    `).join('')}
-                </tbody>
-            </table>
-            
-            <h3>Collections</h3>
-            <table>
-                <thead><tr><th>Collection</th><th>Documents</th><th>Status</th></tr></thead>
-                <tbody>
-                    ${Object.entries(azureAcceptance.collections || {}).map(([key, col]) => `
-                    <tr>
-                        <td><strong>${col.name}</strong></td>
-                        <td>${col.documents_uploaded}</td>
-                        <td>${col.status}</td>
-                    </tr>
-                    `).join('')}
-                </tbody>
-            </table>
-            ` : '<p>No Azure acceptance results available.</p>'}
-            
-            ${azureScreenshots.length > 0 ? `
-            <h3>Screenshots</h3>
-            ${azureScreenshots.map(ss => `
-            <div class="screenshot">
-                <img src="${ss.data}" alt="${ss.name}">
-                <div class="screenshot-caption">${ss.name}</div>
-            </div>
-            `).join('')}
-            ` : ''}
-        </div>
+        ${generateProviderSection('aws', awsEvidence, awsAcceptance, awsScreenshots, awsLog)}
+        ${generateProviderSection('azure', azureEvidence, azureAcceptance, azureScreenshots, azureLog)}
 
         <div class="card">
             <h2>Teardown Verification</h2>
@@ -375,12 +480,12 @@ const html = `<!DOCTYPE html>
                     <tr>
                         <td><strong>AWS</strong></td>
                         <td>EC2 instances, VPCs, Security Groups, Subnets</td>
-                        <td>${AWS_STATUS === 'success' ? '<span class="success">✓ Verified clean</span>' : '<span class="warning">Pending</span>'}</td>
+                        <td>${AWS_STATUS === 'success' ? '<span class="success">✓ Verified clean</span>' : '<span class="warning">Pending verification</span>'}</td>
                     </tr>
                     <tr>
                         <td><strong>Azure</strong></td>
                         <td>VMs, NICs, VNets, NSGs, Public IPs</td>
-                        <td>${AZURE_STATUS === 'success' ? '<span class="success">✓ Verified clean</span>' : '<span class="warning">Pending</span>'}</td>
+                        <td>${AZURE_STATUS === 'success' ? '<span class="success">✓ Verified clean</span>' : '<span class="warning">Pending verification</span>'}</td>
                     </tr>
                 </tbody>
             </table>
@@ -398,7 +503,7 @@ const html = `<!DOCTYPE html>
                 <tr><th>Azure Subscription ID</th><td><code>8b3465af-1607-466c-b085-1dc92c291e0c</code></td></tr>
                 <tr><th>Azure Resource Group</th><td><code>rag-modulo-e2e-rg</code></td></tr>
             </table>
-            
+
             <h3>Annual Reports Manifest</h3>
             <table>
                 <thead><tr><th>Company</th><th>Year</th><th>Pages</th><th>Size</th><th>Key Metric</th></tr></thead>
@@ -413,7 +518,7 @@ const html = `<!DOCTYPE html>
 
         <div class="footer">
             <p>RAG Modulo Cloud E2E Evidence Locker</p>
-            <p>Generated at ${GENERATED_AT} | Run ID: ${RUN_ID} | Commit: ${GITHUB_SHA.substring(0, 12)}</p>
+            <p>Generated at ${escapeHtml(GENERATED_AT)} | Run ID: ${escapeHtml(RUN_ID)} | Commit: ${escapeHtml(GITHUB_SHA.substring(0, 12))}</p>
         </div>
     </div>
 </body>
@@ -426,8 +531,9 @@ fs.mkdirSync('evidence', { recursive: true });
 const outputPath = 'evidence/evidence-locker.html';
 fs.writeFileSync(outputPath, html);
 
-console.log(`Evidence locker generated: ${outputPath}`);
-console.log(`  AWS Status: ${AWS_STATUS}`);
-console.log(`  Azure Status: ${AZURE_STATUS}`);
+console.log(`\nEvidence locker generated: ${outputPath}`);
+console.log(`  AWS Status: ${awsActualStatus}`);
+console.log(`  Azure Status: ${azureActualStatus}`);
 console.log(`  Run ID: ${RUN_ID}`);
 console.log(`  Generated at: ${GENERATED_AT}`);
+console.log(`  File size: ${(fs.statSync(outputPath).size / 1024).toFixed(1)} KB`);
