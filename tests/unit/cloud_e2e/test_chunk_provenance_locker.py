@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 from pathlib import Path
 
@@ -15,7 +14,6 @@ ROOT = Path(__file__).resolve().parents[3]
 PROVENANCE_JS = ROOT / "cloud-e2e" / "scripts" / "search-provenance.js"
 LOCKER_JS = ROOT / "cloud-e2e" / "scripts" / "generate-evidence-locker.js"
 FIXTURE_SEARCH = Path(__file__).resolve().parent / "fixtures" / "provenance-search-ibm-2024.json"
-ARTIFACT_DIR = Path("/opt/cursor/artifacts")
 
 
 def _node_eval(script: str) -> str:
