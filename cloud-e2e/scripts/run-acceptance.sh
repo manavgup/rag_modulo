@@ -214,9 +214,11 @@ mkdir -p "${WORK_DIR}/stack/backend"
 (cd "${REPO_ROOT}/backend" && tar --exclude='__pycache__' -cf - main.py healthcheck.py rag_solution auth core cli vectordbs) \
     | tar -C "${WORK_DIR}/stack/backend" -xf -
 # Long-running RAG answers need more than nginx's default 60s proxy timeout.
-sed 's#proxy_pass http://backend:8000;#proxy_pass http://backend:8000;\n        proxy_read_timeout 300s;\n        proxy_send_timeout 300s;#' \
-    "${REPO_ROOT}/frontend/default.conf" > "${WORK_DIR}/stack/nginx.conf"
-grep -q 'proxy_read_timeout 300s' "${WORK_DIR}/stack/nginx.conf" || fail "Could not prepare nginx config"
+# Inject 300s only into location /api/ — never touch location /ws (86400s).
+bash "${SCRIPT_DIR}/prepare-nginx-conf.sh" \
+    "${REPO_ROOT}/frontend/default.conf" \
+    "${WORK_DIR}/stack/nginx.conf" \
+    || fail "Could not prepare nginx config"
 
 (
     umask 077

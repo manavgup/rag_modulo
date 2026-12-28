@@ -79,4 +79,14 @@ describe('Nginx WebSocket proxy config', () => {
     expect(body).toMatch(/proxy_set_header\s+Connection\s+'upgrade';/);
     expect(body).toMatch(/proxy_http_version\s+1\.1;/);
   });
+
+  it('keeps a single 86400s WebSocket timeout in /ws (cloud-e2e must not duplicate it)', () => {
+    const wsBlock = nginxConf.match(/location\s+\/ws\s*\{([\s\S]*?)\n\s*\}/);
+    expect(wsBlock).not.toBeNull();
+    const body = wsBlock![1];
+    expect(body.match(/proxy_read_timeout\s+86400s;/g)).toHaveLength(1);
+    expect(body.match(/proxy_send_timeout\s+86400s;/g)).toHaveLength(1);
+    expect(body).not.toMatch(/proxy_read_timeout\s+300s;/);
+    expect(body).not.toMatch(/proxy_send_timeout\s+300s;/);
+  });
 });
