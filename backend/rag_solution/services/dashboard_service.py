@@ -46,67 +46,53 @@ class DashboardService:
 
         Returns:
             DashboardStats: Current system statistics
+
+        Raises:
+            Exception: Propagates database/query failures so the router can return an error status
+                instead of masking them behind HTTP 200 with zeroed stats.
         """
-        try:
-            # Get total documents count
-            total_documents = self.db.query(func.count(File.id)).scalar() or 0
+        # Get total documents count
+        total_documents = self.db.query(func.count(File.id)).scalar() or 0
 
-            # Get total searches/conversations count
-            total_searches = self.db.query(func.count(ConversationSession.id)).scalar() or 0
+        # Get total searches/conversations count
+        total_searches = self.db.query(func.count(ConversationSession.id)).scalar() or 0
 
-            # Count active pipelines as "active agents"
-            active_agents = self.db.query(func.count(PipelineConfig.id)).scalar() or 0
+        # Count active pipelines as "active agents"
+        active_agents = self.db.query(func.count(PipelineConfig.id)).scalar() or 0
 
-            # Count archived conversations as completed workflows
-            completed_workflows = (
-                self.db.query(func.count(ConversationSession.id)).filter(ConversationSession.is_archived).scalar() or 0
-            )
+        # Count archived conversations as completed workflows
+        completed_workflows = (
+            self.db.query(func.count(ConversationSession.id)).filter(ConversationSession.is_archived).scalar() or 0
+        )
 
-            # Calculate success rate (conversations with messages vs total)
-            conversations_with_messages = (
-                self.db.query(func.count(func.distinct(ConversationMessage.conversation_id))).scalar() or 0
-            )
+        # Calculate success rate (conversations with messages vs total)
+        # ConversationMessage links to ConversationSession via session_id (not conversation_id)
+        conversations_with_messages = (
+            self.db.query(func.count(func.distinct(ConversationMessage.session_id))).scalar() or 0
+        )
 
-            success_rate = conversations_with_messages / total_searches if total_searches > 0 else 1.0
+        success_rate = conversations_with_messages / total_searches if total_searches > 0 else 1.0
 
-            # Calculate average response time (mock calculation)
-            # In a real implementation, you'd track actual response times
-            average_response_time = 1.5  # Mock value in seconds
+        # Calculate average response time (mock calculation)
+        # In a real implementation, you'd track actual response times
+        average_response_time = 1.5  # Mock value in seconds
 
-            # Calculate trends (comparing current vs previous periods)
-            trends = self._calculate_trends()
+        # Calculate trends (comparing current vs previous periods)
+        trends = self._calculate_trends()
 
-            return DashboardStats(
-                total_documents=total_documents,
-                total_searches=total_searches,
-                active_agents=active_agents,
-                completed_workflows=completed_workflows,
-                success_rate=min(success_rate, 1.0),  # Cap at 1.0
-                average_response_time=average_response_time,
-                documents_trend=trends["documents"],
-                searches_trend=trends["searches"],
-                success_rate_trend=trends["success_rate"],
-                response_time_trend=trends["response_time"],
-                workflows_trend=trends["workflows"],
-            )
-
-        except (ValueError, KeyError, AttributeError) as e:
-            logger.error("Error getting dashboard stats: %s", str(e))
-            # Return default stats on error
-            default_trends = self._get_default_trends()
-            return DashboardStats(
-                total_documents=0,
-                total_searches=0,
-                active_agents=0,
-                completed_workflows=0,
-                success_rate=0.0,
-                average_response_time=0.0,
-                documents_trend=default_trends["documents"],
-                searches_trend=default_trends["searches"],
-                success_rate_trend=default_trends["success_rate"],
-                response_time_trend=default_trends["response_time"],
-                workflows_trend=default_trends["workflows"],
-            )
+        return DashboardStats(
+            total_documents=total_documents,
+            total_searches=total_searches,
+            active_agents=active_agents,
+            completed_workflows=completed_workflows,
+            success_rate=min(success_rate, 1.0),  # Cap at 1.0
+            average_response_time=average_response_time,
+            documents_trend=trends["documents"],
+            searches_trend=trends["searches"],
+            success_rate_trend=trends["success_rate"],
+            response_time_trend=trends["response_time"],
+            workflows_trend=trends["workflows"],
+        )
 
     def get_recent_activity(self, limit: int = 10) -> list[RecentActivity]:
         """Get recent system activity.
@@ -345,8 +331,8 @@ class DashboardService:
             )
 
             conversations_with_messages = (
-                self.db.query(func.count(func.distinct(ConversationMessage.conversation_id)))
-                .join(ConversationSession, ConversationMessage.conversation_id == ConversationSession.id)
+                self.db.query(func.count(func.distinct(ConversationMessage.session_id)))
+                .join(ConversationSession, ConversationMessage.session_id == ConversationSession.id)
                 .filter(ConversationSession.created_at >= start_time, ConversationSession.created_at < end_time)
                 .scalar()
                 or 0
