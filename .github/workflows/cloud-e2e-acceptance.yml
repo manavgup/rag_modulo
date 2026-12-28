@@ -532,7 +532,18 @@ jobs:
           AWS_STATUS="${{ needs.aws-e2e.outputs.status || 'skipped' }}"
           AZURE_STATUS="${{ needs.azure-e2e.outputs.status || 'skipped' }}"
           echo "AWS=${AWS_STATUS} Azure=${AZURE_STATUS}"
-          if [ "$AWS_STATUS" != "success" ] || [ "$AZURE_STATUS" != "success" ]; then
+          FAILED=0
+          for CLOUD in aws azure; do
+            FILE="evidence/${CLOUD}/evidence.json"
+            RESULT=$(jq -r '.acceptance.overall_status // "missing"' "$FILE" 2>/dev/null || echo missing)
+            DETAILS=$(jq -r '.acceptance_details.overall_status // "missing"' "$FILE" 2>/dev/null || echo missing)
+            TEARDOWN=$(jq -r '.teardown.status // "missing"' "$FILE" 2>/dev/null || echo missing)
+            echo "${CLOUD}: acceptance=${RESULT} details=${DETAILS} teardown=${TEARDOWN}"
+            if [ "$RESULT" != "PASSED" ] || [ "$DETAILS" != "PASSED" ] || [ "$TEARDOWN" != "verified_clean" ]; then
+              FAILED=1
+            fi
+          done
+          if [ "$AWS_STATUS" != "success" ] || [ "$AZURE_STATUS" != "success" ] || [ "$FAILED" != "0" ]; then
             echo "Cloud E2E acceptance did not fully pass on both providers"
             exit 1
           fi
