@@ -86,7 +86,7 @@ jobs:
             -var="run_id=${{ steps.runid.outputs.run_id }}" \
             -var="github_sha=${{ github.sha }}" \
             -var="ttl_hours=3"
-          
+
           echo "instance_id=$(terraform output -raw instance_id)" >> $GITHUB_OUTPUT
           echo "public_ip=$(terraform output -raw public_ip)" >> $GITHUB_OUTPUT
 
@@ -151,31 +151,31 @@ jobs:
         id: verify
         run: |
           echo "Verifying no residual resources for run_id=${{ steps.runid.outputs.run_id }}..."
-          
+
           # Check for VMs with this run_id tag
           INSTANCES=$(aws ec2 describe-instances \
             --filters "Name=tag:RunId,Values=${{ steps.runid.outputs.run_id }}" \
             --query "Reservations[].Instances[?State.Name!='terminated'].InstanceId" \
             --output text)
-          
+
           if [ -n "$INSTANCES" ]; then
             echo "ERROR: Found residual instances: $INSTANCES"
             echo "teardown_verified=false" >> $GITHUB_OUTPUT
             exit 1
           fi
-          
+
           # Check for VPCs with this run_id tag
           VPCS=$(aws ec2 describe-vpcs \
             --filters "Name=tag:RunId,Values=${{ steps.runid.outputs.run_id }}" \
             --query "Vpcs[].VpcId" \
             --output text)
-          
+
           if [ -n "$VPCS" ]; then
             echo "ERROR: Found residual VPCs: $VPCS"
             echo "teardown_verified=false" >> $GITHUB_OUTPUT
             exit 1
           fi
-          
+
           echo "Teardown verified: no residual resources found"
           echo "teardown_verified=true" >> $GITHUB_OUTPUT
 
@@ -239,7 +239,7 @@ jobs:
         run: |
           STORAGE_NAME="rage2etfstate${AZURE_SUBSCRIPTION_ID:0:8}"
           STORAGE_NAME=$(echo "$STORAGE_NAME" | tr -d '-' | cut -c1-24)
-          
+
           az storage account show --name $STORAGE_NAME --resource-group ${{ env.AZURE_RESOURCE_GROUP }} 2>/dev/null || \
             az storage account create \
               --name $STORAGE_NAME \
@@ -248,10 +248,10 @@ jobs:
               --sku Standard_LRS \
               --kind StorageV2 \
               --min-tls-version TLS1_2
-          
+
           az storage container show --name tfstate --account-name $STORAGE_NAME 2>/dev/null || \
             az storage container create --name tfstate --account-name $STORAGE_NAME
-          
+
           echo "storage_account=$STORAGE_NAME" >> $GITHUB_OUTPUT
 
       - name: Get storage account key
@@ -294,7 +294,7 @@ jobs:
             -var="run_id=${{ steps.runid.outputs.run_id }}" \
             -var="github_sha=${{ github.sha }}" \
             -var="ttl_hours=3"
-          
+
           echo "vm_id=$(terraform output -raw vm_id)" >> $GITHUB_OUTPUT
           echo "public_ip=$(terraform output -raw public_ip)" >> $GITHUB_OUTPUT
 
@@ -377,37 +377,37 @@ jobs:
         id: verify
         run: |
           echo "Verifying no residual resources for run_id=${{ steps.runid.outputs.run_id }}..."
-          
+
           # Check for VMs with this run_id tag
           VMS=$(az vm list --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
             --query "[?tags.RunId=='${{ steps.runid.outputs.run_id }}'].name" -o tsv)
-          
+
           if [ -n "$VMS" ]; then
             echo "ERROR: Found residual VMs: $VMS"
             echo "teardown_verified=false" >> $GITHUB_OUTPUT
             exit 1
           fi
-          
+
           # Check for NICs with this run_id tag
           NICS=$(az network nic list --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
             --query "[?tags.RunId=='${{ steps.runid.outputs.run_id }}'].name" -o tsv)
-          
+
           if [ -n "$NICS" ]; then
             echo "ERROR: Found residual NICs: $NICS"
             echo "teardown_verified=false" >> $GITHUB_OUTPUT
             exit 1
           fi
-          
+
           # Check for VNets with this run_id tag
           VNETS=$(az network vnet list --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
             --query "[?tags.RunId=='${{ steps.runid.outputs.run_id }}'].name" -o tsv)
-          
+
           if [ -n "$VNETS" ]; then
             echo "ERROR: Found residual VNets: $VNETS"
             echo "teardown_verified=false" >> $GITHUB_OUTPUT
             exit 1
           fi
-          
+
           echo "Teardown verified: no residual resources found"
           echo "teardown_verified=true" >> $GITHUB_OUTPUT
 
@@ -471,15 +471,15 @@ jobs:
         run: |
           cat >> $GITHUB_STEP_SUMMARY << 'EOF'
           ## Cloud E2E Acceptance Results
-          
+
           | Provider | Status | Evidence |
           |----------|--------|----------|
           | AWS | ${{ needs.aws-e2e.outputs.status || 'skipped' }} | [Download](../artifacts) |
           | Azure | ${{ needs.azure-e2e.outputs.status || 'skipped' }} | [Download](../artifacts) |
-          
+
           ### Evidence Locker
           Download the `cloud-e2e-evidence-locker` artifact for a comprehensive HTML report with embedded screenshots.
-          
+
           **Run ID:** `${{ github.run_id }}`
           **Commit:** `${{ github.sha }}`
           **Branch:** `${{ github.ref_name }}`
