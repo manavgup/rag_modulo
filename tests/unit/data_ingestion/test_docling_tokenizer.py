@@ -114,11 +114,10 @@ class TestDoclingProcessorTokenizerInit:
 class TestDoclingProcessorTokenCounting:
     """Test token counting accuracy in DoclingProcessor."""
 
-    @pytest.mark.asyncio
     @patch("backend.rag_solution.data_ingestion.docling_processor.DocumentConverter")
     @patch("backend.rag_solution.data_ingestion.docling_processor.AutoTokenizer")
     @patch("backend.rag_solution.data_ingestion.docling_processor.HybridChunker")
-    async def test_token_count_uses_encode_with_special_tokens(
+    def test_token_count_uses_encode_with_special_tokens(
         self, mock_chunker_cls, mock_tokenizer_cls, mock_converter_cls, mock_settings, mock_tokenizer
     ):
         """Test that token counting uses encode() with add_special_tokens=True."""
@@ -142,8 +141,9 @@ class TestDoclingProcessorTokenCounting:
         # Mock docling document
         mock_doc = Mock()
 
-        # Process document
-        chunks = await processor._convert_to_chunks(mock_doc, "test-doc-id")
+        # Process document (sync; runs off the event loop via process())
+        chunks = processor._convert_to_chunks(mock_doc, "test-doc-id")
+        assert len(chunks) == 1
 
         # Verify encode() was called with add_special_tokens=True
         mock_tokenizer.encode.assert_called_once_with("This is a test chunk", add_special_tokens=True)
@@ -151,11 +151,10 @@ class TestDoclingProcessorTokenCounting:
         # Verify tokenize() was NOT called (old method)
         mock_tokenizer.tokenize.assert_not_called()
 
-    @pytest.mark.asyncio
     @patch("backend.rag_solution.data_ingestion.docling_processor.DocumentConverter")
     @patch("backend.rag_solution.data_ingestion.docling_processor.AutoTokenizer")
     @patch("backend.rag_solution.data_ingestion.docling_processor.HybridChunker")
-    async def test_token_count_fallback_on_error(
+    def test_token_count_fallback_on_error(
         self, mock_chunker_cls, mock_tokenizer_cls, mock_converter_cls, mock_settings
     ):
         """Test that token counting falls back to estimation on error."""
@@ -182,7 +181,7 @@ class TestDoclingProcessorTokenCounting:
         mock_doc = Mock()
 
         # Process document (should not raise, should use fallback)
-        chunks = await processor._convert_to_chunks(mock_doc, "test-doc-id")
+        chunks = processor._convert_to_chunks(mock_doc, "test-doc-id")
 
         # Verify chunk was created (fallback estimation used)
         assert len(chunks) == 1
