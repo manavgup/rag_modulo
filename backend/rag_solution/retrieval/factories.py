@@ -2,7 +2,7 @@ from typing import Any
 
 from rag_solution.data_ingestion.ingestion import DocumentStore
 
-from .retriever import BaseRetriever, HybridRetriever, KeywordRetriever, VectorRetriever
+from .retriever import BaseRetriever, VectorRetriever
 
 
 class RetrieverFactory:
@@ -23,11 +23,7 @@ class RetrieverFactory:
         """
         retriever_type = config.get("type", "vector")
 
-        if retriever_type == "hybrid":
-            return HybridRetriever(document_store, config.get("vector_weight", 0.7))
-        elif retriever_type == "vector":
+        if retriever_type == "vector":
             return VectorRetriever(document_store)
-        elif retriever_type == "keyword":
-            return KeywordRetriever(document_store)
-        else:
-            raise ValueError(f"Invalid retriever type: {retriever_type}")
+
+        raise ValueError(f"Invalid retriever type: {retriever_type}. Only 'vector' is supported.")
