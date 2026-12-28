@@ -194,12 +194,35 @@ step_done "document-verification"
 
 # -----------------------------------------------------------------------------
 STAGE="cloud-init"
-log "Waiting for cloud-init and Docker on ${VM_IP}"
+log "Waiting for SSH, cloud-init, and Docker on ${SSH_USER}@${VM_IP}"
 deadline=$((SECONDS + CLOUD_INIT_TIMEOUT))
-until remote 'test -s ~/e2e/cloud-init-ready.json && sudo docker compose version > /dev/null' 2>/dev/null; do
-    if [ "${SECONDS}" -ge "${deadline}" ]; then
-        remote 'sudo tail -n 80 /var/log/cloud-init-output.log' > "${EVIDENCE_DIR}/logs/cloud-init.log" 2>&1 || true
-        fail "Cloud-init/Docker not ready within ${CLOUD_INIT_TIMEOUT}s"
+auth_failures=0
+while :; do
+    probe_code=0
+    probe="$(remote 'if test -s ~/e2e/cloud-init-ready.json && sudo docker compose version > /dev/null 2>&1; then echo READY; else cloud-init status 2>&1 || true; sudo tail -n 1 /var/log/cloud-init-output.log 2>/dev/null || true; fi' 2>&1)" || probe_code=$?
+    if [ "${probe_code}" -eq 0 ] && [ "${probe}" = "READY" ]; then
+        break
+    fi
+    probe_line="$(tr '\n' ' ' <<< "${probe}" | cut -c1-300)"
+    if [ "${probe_code}" -eq 255 ]; then
+        log "SSH not ready: ${probe_line}"
+        if [[ "${probe}" == *"Permission denied"* ]]; then
+            auth_failures=$((auth_failures + 1))
+        fi
+    else
+        log "Waiting for cloud-init: ${probe_line}"
+    fi
+    finished=0
+    if [ "${probe_code}" -eq 0 ] && grep -Eq '^status: (done|error|disabled)' <<< "${probe}"; then
+        finished=1
+    fi
+    if [ "${finished}" -eq 1 ] || [ "${auth_failures}" -ge 6 ] || [ "${SECONDS}" -ge "${deadline}" ]; then
+        {
+            ssh -n -v -o LogLevel=DEBUG1 "${SSH_OPTS[@]}" "${SSH_USER}@${VM_IP}" true 2>&1 | tail -n 40 || true
+            remote 'cloud-init status --long; sudo tail -n 100 /var/log/cloud-init-output.log' 2>&1 || true
+        } > "${EVIDENCE_DIR}/logs/cloud-init.log"
+        tail -n 60 "${EVIDENCE_DIR}/logs/cloud-init.log"
+        fail "Cloud-init/Docker not ready on ${VM_IP}: ${probe_line}"
     fi
     sleep 10
 done
