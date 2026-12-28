@@ -1,3 +1,5 @@
+import { resolveWebSocketUrl } from './websocketUrl';
+
 interface TokenWarning {
   warning_type: string;
   current_tokens: number;
@@ -352,11 +354,12 @@ class WebSocketClient {
   }
 }
 
-// Create singleton instance
-const WS_URL = process.env.REACT_APP_WS_URL || 'ws://localhost:8000/ws';
+// Create singleton instance — URL follows page origin unless REACT_APP_WS_URL is set
+const WS_URL = resolveWebSocketUrl();
 const websocketClient = new WebSocketClient(WS_URL);
 
 export default websocketClient;
+export { resolveWebSocketUrl };
 export type {
   ChatMessage,
   ConnectionStatus,
