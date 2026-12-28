@@ -444,11 +444,15 @@ def test_workflow_wires_lifecycle_capture_and_tfstate_cleanup() -> None:
     assert "capture-lifecycle.sh after aws" in text
     assert "capture-lifecycle.sh before azure" in text
     assert "capture-lifecycle.sh after azure" in text
-    assert "Delete per-run Terraform state object" in text
-    assert "Delete per-run Terraform state blob" in text
+    # #877 fail-closed delete-tfstate.sh remains the single per-run cleanup step.
+    assert "delete-tfstate.sh aws" in text
+    assert "delete-tfstate.sh azure" in text
+    assert text.count("Delete per-run Terraform state") == 2
+    assert "aws s3 rm" not in text
+    assert "az storage blob delete" not in text  # deletion lives in delete-tfstate.sh only
+    assert "TFSTATE_DELETED: ${{ steps.delete_state.outcome == 'success' }}" in text
     assert "lifecycle-before.json" not in text  # produced by script, not hardcoded path-only
     assert "AWS_TFSTATE_BUCKET" in text
-    assert "shared bucket preserved" in text or "shared storage account preserved" in text
 
 
 def test_categorize_type_mapping() -> None:

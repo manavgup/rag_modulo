@@ -206,26 +206,14 @@ jobs:
           echo "Teardown verified: no residual resources found"
           echo "teardown_verified=true" >> $GITHUB_OUTPUT
 
-      - name: Delete per-run Terraform state object
-        if: always()
-        id: tfstate_cleanup
+      # Only after destroy + residual checks pass. Keep shared bucket; drop empty per-run state.
+      - name: Delete per-run Terraform state
+        id: delete_state
+        if: always() && steps.destroy.outcome == 'success' && steps.verify.outputs.teardown_verified == 'true'
         env:
           RUN_ID: ${{ steps.runid.outputs.run_id }}
           AWS_TFSTATE_BUCKET: ${{ env.AWS_TFSTATE_BUCKET }}
-        run: |
-          KEY="e2e/${RUN_ID}/terraform.tfstate"
-          echo "Deleting s3://${AWS_TFSTATE_BUCKET}/${KEY} (shared bucket preserved)..."
-          if aws s3 rm "s3://${AWS_TFSTATE_BUCKET}/${KEY}"; then
-            echo "deleted=true" >> "$GITHUB_OUTPUT"
-          else
-            # Empty state after destroy may already be absent; treat missing object as cleaned.
-            if aws s3api head-object --bucket "${AWS_TFSTATE_BUCKET}" --key "${KEY}" 2>/dev/null; then
-              echo "deleted=false" >> "$GITHUB_OUTPUT"
-              exit 1
-            fi
-            echo "State object already absent"
-            echo "deleted=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: bash cloud-e2e/scripts/delete-tfstate.sh aws
 
       - name: Capture post-teardown lifecycle
         if: always()
@@ -237,7 +225,7 @@ jobs:
           TFSTATE_KEY: e2e/${{ steps.runid.outputs.run_id }}/terraform.tfstate
           DESTROY_OUTCOME: ${{ steps.destroy.outcome }}
           TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
-          TFSTATE_DELETED: ${{ steps.tfstate_cleanup.outputs.deleted }}
+          TFSTATE_DELETED: ${{ steps.delete_state.outcome == 'success' }}
           TFSTATE_SHARED_BACKEND: s3://${{ env.AWS_TFSTATE_BUCKET }}
         run: bash cloud-e2e/scripts/capture-lifecycle.sh after aws
         continue-on-error: true
@@ -275,7 +263,7 @@ jobs:
           rm -f /tmp/aws-e2e-ssh.pem
           RESULT=$(jq -r '.overall_status // "missing"' evidence/aws/acceptance-results.json 2>/dev/null || echo missing)
           BUDGET=$(jq -r '.cost.within_budget // false' evidence/aws/evidence.json 2>/dev/null || echo false)
-          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "$BUDGET" == "true" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
+          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "$BUDGET" == "true" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ] && [ "${{ steps.delete_state.outcome }}" == "success" ]; then
             echo "status=success" >> $GITHUB_OUTPUT
           else
             echo "status=failure" >> $GITHUB_OUTPUT
@@ -523,38 +511,15 @@ jobs:
           echo "Teardown verified: no residual resources found"
           echo "teardown_verified=true" >> $GITHUB_OUTPUT
 
-      - name: Delete per-run Terraform state blob
-        if: always()
-        id: tfstate_cleanup
+      # Only after destroy + residual checks pass. Keep shared account/container; drop empty per-run state.
+      - name: Delete per-run Terraform state
+        id: delete_state
+        if: always() && steps.destroy.outcome == 'success' && steps.verify.outputs.teardown_verified == 'true'
         env:
           RUN_ID: ${{ steps.runid.outputs.run_id }}
-          STORAGE_ACCOUNT: ${{ steps.storage.outputs.storage_account }}
-          STORAGE_KEY: ${{ steps.storage_key.outputs.key }}
-        run: |
-          KEY="e2e/${RUN_ID}/terraform.tfstate"
-          echo "Deleting blob ${KEY} from ${STORAGE_ACCOUNT}/tfstate (shared storage account preserved)..."
-          if az storage blob delete \
-            --account-name "${STORAGE_ACCOUNT}" \
-            --account-key "${STORAGE_KEY}" \
-            --container-name tfstate \
-            --name "${KEY}" \
-            --auth-mode key; then
-            echo "deleted=true" >> "$GITHUB_OUTPUT"
-          else
-            EXISTS=$(az storage blob exists \
-              --account-name "${STORAGE_ACCOUNT}" \
-              --account-key "${STORAGE_KEY}" \
-              --container-name tfstate \
-              --name "${KEY}" \
-              --auth-mode key \
-              --query exists -o tsv 2>/dev/null || echo "false")
-            if [ "${EXISTS}" = "true" ]; then
-              echo "deleted=false" >> "$GITHUB_OUTPUT"
-              exit 1
-            fi
-            echo "State blob already absent"
-            echo "deleted=true" >> "$GITHUB_OUTPUT"
-          fi
+          AZURE_STORAGE_ACCOUNT: ${{ steps.storage.outputs.storage_account }}
+          AZURE_STORAGE_KEY: ${{ steps.storage_key.outputs.key }}
+        run: bash cloud-e2e/scripts/delete-tfstate.sh azure
 
       - name: Capture post-teardown lifecycle
         if: always()
@@ -566,7 +531,7 @@ jobs:
           TFSTATE_KEY: e2e/${{ steps.runid.outputs.run_id }}/terraform.tfstate
           DESTROY_OUTCOME: ${{ steps.destroy.outcome }}
           TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
-          TFSTATE_DELETED: ${{ steps.tfstate_cleanup.outputs.deleted }}
+          TFSTATE_DELETED: ${{ steps.delete_state.outcome == 'success' }}
           TFSTATE_SHARED_BACKEND: azurerm://${{ steps.storage.outputs.storage_account }}/tfstate
         run: bash cloud-e2e/scripts/capture-lifecycle.sh after azure
         continue-on-error: true
@@ -604,7 +569,7 @@ jobs:
           rm -f /tmp/azure-e2e-ssh.pem
           RESULT=$(jq -r '.overall_status // "missing"' evidence/azure/acceptance-results.json 2>/dev/null || echo missing)
           BUDGET=$(jq -r '.cost.within_budget // false' evidence/azure/evidence.json 2>/dev/null || echo false)
-          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "$BUDGET" == "true" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
+          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "$BUDGET" == "true" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ] && [ "${{ steps.delete_state.outcome }}" == "success" ]; then
             echo "status=success" >> $GITHUB_OUTPUT
           else
             echo "status=failure" >> $GITHUB_OUTPUT

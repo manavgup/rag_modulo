@@ -6,6 +6,7 @@ layout analysis, and reading order detection.
 """
 
 # Standard library imports
+import asyncio
 import logging
 import os
 import re
@@ -131,8 +132,46 @@ class DoclingProcessor(BaseProcessor):
             options.accelerator_options = AcceleratorOptions(num_threads=threads)
         return DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
 
+    def _process_document_sync(self, file_path: str, document_id: str) -> Document:
+        """Run Docling convert + chunking synchronously (safe for a worker thread).
+
+        Args:
+            file_path: Path to the document file
+            document_id: Unique document identifier
+
+        Returns:
+            Document with processed chunks
+
+        Raises:
+            ImportError: If Docling DocumentConverter is unavailable
+            Exception: If processing fails
+        """
+        if self.converter is None:
+            raise ImportError("Docling DocumentConverter not available")
+
+        # Convert document using Docling (CPU-heavy; must not run on the event loop)
+        result = self.converter.convert(file_path)
+
+        self._drop_unmapped_glyphs(result.document)
+
+        metadata = self._extract_docling_metadata(result.document, file_path)
+        chunks = self._convert_to_chunks(result.document, document_id)
+
+        metadata.total_chunks = len(chunks)
+        logger.info(
+            "Docling produced %d chunks for document %s (%s)", len(chunks), document_id, os.path.basename(file_path)
+        )
+
+        return Document(
+            name=os.path.basename(file_path),
+            document_id=document_id,
+            chunks=chunks,
+            path=file_path,
+            metadata=metadata,
+        )
+
     async def process(self, file_path: str, document_id: str) -> AsyncIterator[Document]:
-        """Process document using Docling.
+        """Process document using Docling off the FastAPI event loop.
 
         Args:
             file_path: Path to the document file
@@ -147,34 +186,9 @@ class DoclingProcessor(BaseProcessor):
         logger.info("Processing document with Docling: %s", file_path)
 
         try:
-            if self.converter is None:
-                raise ImportError("Docling DocumentConverter not available")
-
-            # Convert document using Docling
-            result = self.converter.convert(file_path)
-
-            self._drop_unmapped_glyphs(result.document)
-
-            # Extract metadata
-            metadata = self._extract_docling_metadata(result.document, file_path)
-
-            # Convert to RAG Modulo Document format
-            chunks = await self._convert_to_chunks(result.document, document_id)
-
-            # Update total chunks in metadata
-            metadata.total_chunks = len(chunks)
-            logger.info(
-                "Docling produced %d chunks for document %s (%s)", len(chunks), document_id, os.path.basename(file_path)
-            )
-
-            # Yield single Document with all chunks
-            yield Document(
-                name=os.path.basename(file_path),
-                document_id=document_id,
-                chunks=chunks,
-                path=file_path,
-                metadata=metadata,
-            )
+            # Offload sync Docling + HybridChunker work so status polling stays responsive (#868)
+            document = await asyncio.to_thread(self._process_document_sync, file_path, document_id)
+            yield document
 
         except Exception as e:
             logger.error("Docling processing failed for %s: %s", file_path, e, exc_info=True)
@@ -252,8 +266,10 @@ class DoclingProcessor(BaseProcessor):
             total_chunks=None,  # Set during processing
         )
 
-    async def _convert_to_chunks(self, docling_doc: Any, document_id: str) -> list[DocumentChunk]:
+    def _convert_to_chunks(self, docling_doc: Any, document_id: str) -> list[DocumentChunk]:
         """Convert DoclingDocument to RAG Modulo chunks using Docling's HybridChunker.
+
+        Synchronous: called from a worker thread via ``_process_document_sync``.
 
         Args:
             docling_doc: Docling document object
@@ -264,7 +280,7 @@ class DoclingProcessor(BaseProcessor):
         """
         if self.chunker is None:
             logger.error("HybridChunker not initialized - falling back to old method")
-            return await self._convert_to_chunks_legacy(docling_doc, document_id)
+            return self._convert_to_chunks_legacy(docling_doc, document_id)
 
         chunks: list[DocumentChunk] = []
         token_counts: list[int] = []  # Track token counts for statistics
@@ -339,8 +355,10 @@ class DoclingProcessor(BaseProcessor):
 
         return chunks
 
-    async def _convert_to_chunks_legacy(self, docling_doc: Any, document_id: str) -> list[DocumentChunk]:
+    def _convert_to_chunks_legacy(self, docling_doc: Any, document_id: str) -> list[DocumentChunk]:
         """Legacy chunking method (fallback if HybridChunker not available).
+
+        Synchronous: called from a worker thread via ``_process_document_sync``.
 
         Args:
             docling_doc: Docling document object
