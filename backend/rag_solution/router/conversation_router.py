@@ -630,49 +630,6 @@ async def bulk_rename_conversations(
 # Message Management Endpoints
 
 
-@router.post("/{session_id}/messages", response_model=ConversationMessageOutput)
-async def add_message(
-    session_id: UUID,
-    message_data: ConversationMessageInput,
-    current_user: dict = Depends(get_current_user),
-    conversation_service: ConversationService = Depends(get_conversation_service),
-) -> ConversationMessageOutput:
-    """Add a message to a conversation session.
-
-    SECURITY: Requires authentication. User must own the session.
-
-    Args:
-        session_id: Conversation session ID
-        message_data: Message data to add
-        current_user: Current authenticated user
-        conversation_service: Conversation service dependency
-
-    Returns:
-        Created message
-
-    Raises:
-        HTTPException: For access denied or validation errors
-    """
-    try:
-        # SECURITY FIX: Verify user owns the session
-        user_id = UUID(current_user["uuid"])
-        session = await conversation_service.get_session(session_id, user_id)
-        if not session:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
-
-        # Ensure session_id matches
-        message_data.session_id = session_id
-        message = await conversation_service.add_message(message_data)
-        logger.info("Added message to session %s for user %s", str(session_id), str(user_id))
-        return message
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("Error adding message: %s", str(e))
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
-
-
 @router.post("/{session_id}/process", response_model=ConversationMessageOutput)
 async def process_user_message(
     session_id: UUID,
