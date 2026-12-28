@@ -1061,7 +1061,7 @@ class PipelineService:
             results: List of retrieved QueryResult objects
             stage: Pipeline stage (e.g., 'retrieval', 'reranking')
         """
-        if not self.settings.rag_debug_write_files:
+        if not getattr(self.settings, "rag_debug_write_files", False):
             return
 
         try:
