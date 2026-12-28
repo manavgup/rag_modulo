@@ -110,6 +110,25 @@ class TestDoclingProcessorTokenizerInit:
         call_kwargs = mock_chunker_cls.call_args.kwargs
         assert call_kwargs["max_tokens"] == 400
 
+    @patch("backend.rag_solution.data_ingestion.docling_processor.DocumentConverter")
+    @patch("backend.rag_solution.data_ingestion.docling_processor.AutoTokenizer")
+    @patch("backend.rag_solution.data_ingestion.docling_processor.HybridChunker")
+    def test_max_tokens_supports_512_cloud_e2e_budget(
+        self, mock_chunker_cls, mock_tokenizer_cls, mock_converter_cls, mock_settings, mock_tokenizer
+    ):
+        """Cloud-e2e raises both knobs to 512; HybridChunker must see 512."""
+        mock_tokenizer_cls.from_pretrained.return_value = mock_tokenizer
+        mock_converter_cls.return_value = Mock()
+        mock_chunker_cls.return_value = Mock()
+
+        mock_settings.max_chunk_size = 512
+        mock_settings.chunking_max_tokens = 512
+
+        DoclingProcessor(mock_settings)
+
+        call_kwargs = mock_chunker_cls.call_args.kwargs
+        assert call_kwargs["max_tokens"] == 512
+
 
 class TestDoclingProcessorTokenCounting:
     """Test token counting accuracy in DoclingProcessor."""

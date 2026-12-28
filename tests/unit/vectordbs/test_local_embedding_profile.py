@@ -380,6 +380,25 @@ def test_local_default_batches_reassemble_relative_indexes_in_global_order() -> 
     client.assert_called_once()
 
 
+def test_local_cloud_e2e_batch_size_sixteen_packs_under_byte_budget() -> None:
+    """cloud-e2e uses EMBEDDING_BATCH_SIZE=16; packing must stay under the 64KiB budget."""
+    texts = [f"annual-report-chunk-{i:04d}" for i in range(40)]
+    expected = [[(i + 1) / 100] * DIMS for i in range(40)]
+    with patch("vectordbs.utils.embeddings.OpenAI") as client:
+        create = client.return_value.__enter__.return_value.embeddings.create
+        create.side_effect = [
+            _response(expected[0:16]),
+            _response(expected[16:32]),
+            _response(expected[32:40]),
+        ]
+        assert get_embeddings_for_vector_store(texts, _settings(EMBEDDING_BATCH_SIZE=16)) == expected
+    assert [call.kwargs["input"] for call in create.call_args_list] == [
+        texts[:16],
+        texts[16:32],
+        texts[32:40],
+    ]
+
+
 def test_local_byte_limit_splits_before_configured_count_without_truncation() -> None:
     # Unicode causes conservative JSON escaping to consume multiple bytes per character.
     texts = ["é" * 16, "ç" * 16, "漢" * 16]

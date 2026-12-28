@@ -4,8 +4,10 @@ This module provides functionality for ingesting documents from various sources
 and storing them in vector databases for retrieval.
 """
 
+import asyncio
 import logging
 import multiprocessing
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from core.config import Settings, get_settings
@@ -22,6 +24,43 @@ logger = logging.getLogger(__name__)
 
 # Remove module-level constants - use dependency injection instead
 MAX_RETRIES = 3  # Maximum number of retries for storing a document
+
+
+def resolve_ingestion_file_concurrency(settings: Settings, file_count: int) -> int:
+    """Return the effective parse concurrency for a file batch.
+
+    Defaults to 1 (sequential). Caps at the number of files so idle workers are
+    not created. Invalid values fall back to 1 for fail-closed behavior when
+    settings are mocked without the validator.
+    """
+    configured = getattr(settings, "ingestion_file_concurrency", 1)
+    try:
+        concurrency = int(configured)
+    except (TypeError, ValueError):
+        return 1
+    if concurrency < 1:
+        return 1
+    if file_count < 1:
+        return 1
+    return min(concurrency, file_count)
+
+
+def _collect_documents_sync(settings: Settings, file_path: str, document_id: str) -> list[Document]:
+    """Parse one file in a worker thread with an isolated DocumentProcessor.
+
+    Docling's DocumentConverter is not assumed thread-safe, so each concurrent
+    file gets its own processor/converter rather than sharing one instance.
+    """
+
+    async def _collect() -> list[Document]:
+        documents: list[Document] = []
+        with multiprocessing.Manager() as manager:
+            processor = DocumentProcessor(manager, settings)
+            async for document in processor.process_document(file_path, document_id):
+                documents.append(document)
+        return documents
+
+    return asyncio.run(_collect())
 
 
 class DocumentStore:
@@ -117,6 +156,62 @@ class DocumentStore:
             logger.error("Error ingesting documents: %s", e, exc_info=True)
             raise
 
+    async def _process_files(self, file_paths: list[str], document_ids: list[str] | None) -> list[Document]:
+        """Parse files sequentially or with a bounded thread pool.
+
+        When concurrency is 1, retain the legacy single-processor sequential path.
+        When concurrency is greater than 1, each file runs in its own worker with an
+        isolated DocumentProcessor so Docling converters are never shared across threads.
+        Output order matches ``file_paths`` so document_id alignment stays stable.
+        """
+        concurrency = resolve_ingestion_file_concurrency(self.settings, len(file_paths))
+        resolved_ids = [
+            document_ids[i] if document_ids else IdentityService.generate_document_id() for i in range(len(file_paths))
+        ]
+
+        if concurrency == 1:
+            processed_documents: list[Document] = []
+            with multiprocessing.Manager() as manager:
+                processor = DocumentProcessor(manager, self.settings)
+                for file_path, document_id in zip(file_paths, resolved_ids, strict=True):
+                    logger.info("Processing file: %s", file_path)
+                    logger.info("Using document_id: %s for file: %s", document_id, file_path)
+                    try:
+                        async for document in processor.process_document(file_path, document_id):
+                            processed_documents.append(document)
+                    except Exception as e:
+                        logger.error("Error processing file %s: %s", file_path, e, exc_info=True)
+                        raise
+            return processed_documents
+
+        logger.info(
+            "Processing %d files with ingestion_file_concurrency=%d",
+            len(file_paths),
+            concurrency,
+        )
+        loop = asyncio.get_running_loop()
+        with ThreadPoolExecutor(max_workers=concurrency) as executor:
+            tasks = [
+                loop.run_in_executor(
+                    executor,
+                    _collect_documents_sync,
+                    self.settings,
+                    file_path,
+                    document_id,
+                )
+                for file_path, document_id in zip(file_paths, resolved_ids, strict=True)
+            ]
+            try:
+                per_file_results = await asyncio.gather(*tasks)
+            except Exception as e:
+                logger.error("Error during concurrent document processing: %s", e, exc_info=True)
+                raise
+
+        processed_documents = []
+        for documents in per_file_results:
+            processed_documents.extend(documents)
+        return processed_documents
+
     async def ingest_documents(self, file_paths: list[str], document_ids: list[str] | None = None) -> list[Document]:
         """Ingest documents and store them in the vector store.
 
@@ -124,8 +219,6 @@ class DocumentStore:
             file_paths: List of file paths to process
             document_ids: Optional list of document IDs to use (must match file_paths length)
         """
-        processed_documents: list[Document] = []
-
         # Validate document_ids if provided
         if document_ids is not None and len(document_ids) != len(file_paths):
             raise ValueError(
@@ -133,23 +226,7 @@ class DocumentStore:
             )
 
         # Phase 1: Process all documents (structure only, no embeddings)
-        with multiprocessing.Manager() as manager:
-            processor = DocumentProcessor(manager, self.settings)
-
-            for i, file_path in enumerate(file_paths):
-                logger.info("Processing file: %s", file_path)
-                try:
-                    # Use provided document_id or generate new one
-                    document_id = document_ids[i] if document_ids else IdentityService.generate_document_id()
-                    logger.info("Using document_id: %s for file: %s", document_id, file_path)
-
-                    # Process the document (without embeddings)
-                    documents_iterator = processor.process_document(file_path, document_id)
-                    async for document in documents_iterator:
-                        processed_documents.append(document)
-                except Exception as e:
-                    logger.error("Error processing file %s: %s", file_path, e, exc_info=True)
-                    raise e
+        processed_documents = await self._process_files(file_paths, document_ids)
 
         # Phase 2: Generate embeddings for all documents at once
         if processed_documents:
