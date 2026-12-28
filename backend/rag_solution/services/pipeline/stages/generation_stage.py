@@ -274,6 +274,9 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
             query_results: The query results used to build context
             user_id: User ID for the request
         """
+        if not self.pipeline_service.settings.rag_debug_write_files:
+            return
+
         try:
             import os
             import tempfile
