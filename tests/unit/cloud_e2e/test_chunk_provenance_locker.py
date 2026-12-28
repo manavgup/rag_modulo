@@ -103,38 +103,4 @@ generateEvidenceLocker({{
     assert "Chunks sent to the model" in html
     assert "Grounding controls" in html
     assert "top-chunk" in html
-
-    ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
-    sample_html = ARTIFACT_DIR / "provenance-locker-sample.html"
-    sample_html.write_text(html, encoding="utf-8")
-
-    screenshot_script = tmp_path / "screenshot.cjs"
-    screenshot_script.write_text(
-        f"""
-const {{ chromium }} = require('playwright');
-(async () => {{
-  const browser = await chromium.launch();
-  const page = await browser.newPage({{ viewport: {{ width: 1200, height: 900 }} }});
-  await page.goto('file://{out_html}');
-  await page.locator('.search-card').first().screenshot({{ path: '{ARTIFACT_DIR / "provenance-locker-sample.png"}' }});
-  await browser.close();
-}})();
-""",
-        encoding="utf-8",
-    )
-    env = {**os.environ}
-    pw_root = Path("/tmp/cloud-e2e-playwright/node_modules")
-    if pw_root.is_dir():
-        env["NODE_PATH"] = str(pw_root)
-    try:
-        subprocess.run(
-            ["node", str(screenshot_script)],
-            cwd=ROOT,
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=120,
-            env=env,
-        )
-    except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired):
-        pytest.skip("Playwright not available for locker sample screenshot")
+    assert "vs prompt" in html
