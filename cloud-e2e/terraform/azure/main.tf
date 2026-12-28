@@ -70,7 +70,7 @@ resource "azurerm_network_security_group" "e2e" {
   tags                = local.tags
 }
 
-# Allow SSH for deployment
+# Only the GitHub Actions runner may reach SSH; the app is reached over an SSH tunnel.
 resource "azurerm_network_security_rule" "ssh" {
   name                        = "allow-ssh"
   priority                    = 100
@@ -79,37 +79,7 @@ resource "azurerm_network_security_rule" "ssh" {
   protocol                    = "Tcp"
   source_port_range           = "*"
   destination_port_range      = "22"
-  source_address_prefix       = "*"
-  destination_address_prefix  = "*"
-  resource_group_name         = data.azurerm_resource_group.e2e.name
-  network_security_group_name = azurerm_network_security_group.e2e.name
-}
-
-# Allow frontend HTTP
-resource "azurerm_network_security_rule" "http" {
-  name                        = "allow-frontend"
-  priority                    = 110
-  direction                   = "Inbound"
-  access                      = "Allow"
-  protocol                    = "Tcp"
-  source_port_range           = "*"
-  destination_port_range      = "3000"
-  source_address_prefix       = "*"
-  destination_address_prefix  = "*"
-  resource_group_name         = data.azurerm_resource_group.e2e.name
-  network_security_group_name = azurerm_network_security_group.e2e.name
-}
-
-# Allow backend API
-resource "azurerm_network_security_rule" "api" {
-  name                        = "allow-api"
-  priority                    = 120
-  direction                   = "Inbound"
-  access                      = "Allow"
-  protocol                    = "Tcp"
-  source_port_range           = "*"
-  destination_port_range      = "8000"
-  source_address_prefix       = "*"
+  source_address_prefix       = var.runner_cidr
   destination_address_prefix  = "*"
   resource_group_name         = data.azurerm_resource_group.e2e.name
   network_security_group_name = azurerm_network_security_group.e2e.name

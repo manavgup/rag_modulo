@@ -7,8 +7,8 @@ Clean, idempotent GitHub Actions E2E pipeline for provisioning, acceptance testi
 This pipeline replaces the owner-gated ceremonial approach from PR #855 with a standard, automated CI/CD workflow that:
 
 1. **Provisions** cloud VMs using run-scoped Terraform state
-2. **Deploys** RAG Modulo application via cloud-init
-3. **Runs acceptance tests** with the IBM & RBC FY2024/FY2025 annual reports
+2. **Deploys** RAG Modulo with Docker Compose over SSH (app ports stay on loopback behind an SSH tunnel)
+3. **Runs acceptance tests** in a real browser: creates IBM and RBC collections, uploads the FY2024 and FY2025 annual reports, waits for ingestion, and checks each search answer and its citations
 4. **Generates an HTML evidence locker** with embedded screenshots
 5. **Tears down** all resources and verifies cleanup
 
@@ -51,8 +51,11 @@ cloud-e2e/
 │       ├── variables.tf
 │       ├── outputs.tf
 │       └── cloud-init.yaml
+├── annual-reports.json  # Report URLs, hashes, and expected facts
+├── docker-compose.yml   # Stack deployed on each VM
 ├── scripts/
 │   ├── run-acceptance.sh       # Main acceptance test runner
+│   ├── capture-screenshots.mjs # Browser-driven acceptance and screenshots
 │   ├── generate-evidence.sh    # Per-provider evidence generator
 │   └── generate-evidence-locker.js  # HTML evidence locker generator
 └── README.md
@@ -64,6 +67,11 @@ cloud-e2e/
 - **Tagged resources:** All resources are tagged with `run_id` and `ttl` for identification
 - **Guaranteed cleanup:** `terraform destroy` runs in `if: always()` step
 - **Verification:** Post-teardown verification checks for residual resources
+
+## Secrets
+
+The `rag-cloud-e2e` environment or repository must provide `WATSONX_APIKEY` and `WATSONX_INSTANCE_ID`.
+The runner selects generation and embedding models that the WatsonX region currently serves.
 
 ## Annual Reports
 
@@ -82,7 +90,7 @@ The pipeline generates a self-contained HTML evidence locker (`evidence-locker.h
 - Provisioning status for both clouds
 - Document verification results
 - Collection creation status
-- Search/RAG query results (when full E2E is running)
+- Search/RAG answers and citations for every report
 - Embedded screenshots (base64-encoded)
 - Teardown verification
 

@@ -47,3 +47,9 @@ variable "github_sha" {
   type        = string
   default     = ""
 }
+
+variable "runner_cidr" {
+  description = "CIDR of the GitHub Actions runner allowed to SSH into the VM"
+  type        = string
+  default     = "127.0.0.1/32"
+}

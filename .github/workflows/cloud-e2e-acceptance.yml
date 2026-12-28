@@ -17,10 +17,16 @@ on:
     paths:
       - ".github/workflows/cloud-e2e-acceptance.yml"
       - "cloud-e2e/**"
+      - "backend/**"
 
 concurrency:
   group: cloud-e2e-${{ github.ref }}
-  cancel-in-progress: true
+  # Let a running pipeline finish so its teardown always completes.
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
 
 env:
   TF_IN_AUTOMATION: "true"
@@ -35,7 +41,7 @@ jobs:
     name: AWS E2E
     if: ${{ !inputs.skip_aws }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     environment: rag-cloud-e2e
     permissions:
       id-token: write
@@ -48,8 +54,6 @@ jobs:
       WATSONX_URL: ${{ secrets.WATSONX_URL || 'https://us-south.ml.cloud.ibm.com' }}
       WATSONX_INSTANCE_ID: ${{ secrets.WATSONX_INSTANCE_ID }}
       WATSONX_PROJECT_ID: ${{ secrets.WATSONX_PROJECT_ID }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     outputs:
       status: ${{ steps.summary.outputs.status }}
       evidence_artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -90,7 +94,10 @@ jobs:
         id: apply
         working-directory: cloud-e2e/terraform/aws
         run: |
+          RUNNER_IP=$(curl -fsS --retry 3 https://checkip.amazonaws.com | tr -d '[:space:]')
+          [[ "$RUNNER_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
           terraform apply -auto-approve \
+            -var="runner_cidr=${RUNNER_IP}/32" \
             -var="run_id=${{ steps.runid.outputs.run_id }}" \
             -var="github_sha=${{ github.sha }}" \
             -var="ttl_hours=3" \
@@ -109,8 +116,8 @@ jobs:
 
       - name: Install Playwright
         run: |
-          npm install -g playwright
-          npx playwright install chromium --with-deps
+          npm install --prefix /tmp/cloud-e2e-playwright --no-audit --no-fund playwright@1.49.1
+          /tmp/cloud-e2e-playwright/node_modules/.bin/playwright install --with-deps chromium
 
       - name: Wait for instance ready
         run: |
@@ -123,18 +130,30 @@ jobs:
         env:
           CLOUD_PROVIDER: aws
           VM_IP: ${{ steps.apply.outputs.public_ip }}
-          INSTANCE_IP: ${{ steps.apply.outputs.public_ip }}
           SSH_USER: ${{ steps.apply.outputs.ssh_user }}
           SSH_KEY_FILE: /tmp/aws-e2e-ssh.pem
+          PLAYWRIGHT_DIR: /tmp/cloud-e2e-playwright
           EVIDENCE_DIR: evidence/aws
           RUN_ID: ${{ steps.runid.outputs.run_id }}
           GITHUB_SHA: ${{ github.sha }}
         run: |
+          set -o pipefail
           mkdir -p evidence/aws
-          bash cloud-e2e/scripts/run-acceptance.sh 2>&1 | tee evidence/aws/acceptance.log
+          timeout 95m bash cloud-e2e/scripts/run-acceptance.sh 2>&1 | tee evidence/aws/acceptance.log
+          test "$(jq -r .overall_status evidence/aws/acceptance-results.json)" = "PASSED"
         continue-on-error: true
 
+      - name: Refresh AWS credentials for teardown
+        if: always()
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          role-session-name: rag-e2e-teardown-${{ github.run_id }}
+          role-duration-seconds: 3600
+
       - name: Terraform Destroy
+        id: destroy
         if: always()
         working-directory: cloud-e2e/terraform/aws
         run: |
@@ -147,31 +166,26 @@ jobs:
       - name: Verify teardown
         if: always()
         id: verify
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
         run: |
-          echo "Verifying no residual resources for run_id=${{ steps.runid.outputs.run_id }}..."
-
-          INSTANCES=$(aws ec2 describe-instances \
-            --filters "Name=tag:RunId,Values=${{ steps.runid.outputs.run_id }}" \
-            --query "Reservations[].Instances[?State.Name!='terminated'].InstanceId" \
-            --output text)
-
-          if [ -n "$INSTANCES" ]; then
-            echo "ERROR: Found residual instances: $INSTANCES"
+          echo "Verifying no residual resources for run_id=${RUN_ID}..."
+          mkdir -p evidence/aws
+          FILTER="Name=tag:RunId,Values=${RUN_ID}"
+          INSTANCES=$(aws ec2 describe-instances --filters "$FILTER" \
+            --query "Reservations[].Instances[?State.Name!='terminated'].InstanceId" --output text)
+          VPCS=$(aws ec2 describe-vpcs --filters "$FILTER" --query "Vpcs[].VpcId" --output text)
+          VOLUMES=$(aws ec2 describe-volumes --filters "$FILTER" --query "Volumes[].VolumeId" --output text)
+          KEYS=$(aws ec2 describe-key-pairs --filters "$FILTER" --query "KeyPairs[].KeyName" --output text)
+          jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg i "$INSTANCES" --arg v "$VPCS" --arg d "$VOLUMES" --arg k "$KEYS" \
+            '{checked_at: $at, checks: [{resource: "EC2 instances", residual: $i}, {resource: "VPCs", residual: $v},
+              {resource: "EBS volumes", residual: $d}, {resource: "Key pairs", residual: $k}]}' > evidence/aws/teardown.json
+          cat evidence/aws/teardown.json
+          if [ -n "$INSTANCES$VPCS$VOLUMES$KEYS" ]; then
+            echo "ERROR: Found residual resources"
             echo "teardown_verified=false" >> $GITHUB_OUTPUT
             exit 1
           fi
-
-          VPCS=$(aws ec2 describe-vpcs \
-            --filters "Name=tag:RunId,Values=${{ steps.runid.outputs.run_id }}" \
-            --query "Vpcs[].VpcId" \
-            --output text)
-
-          if [ -n "$VPCS" ]; then
-            echo "ERROR: Found residual VPCs: $VPCS"
-            echo "teardown_verified=false" >> $GITHUB_OUTPUT
-            exit 1
-          fi
-
           echo "Teardown verified: no residual resources found"
           echo "teardown_verified=true" >> $GITHUB_OUTPUT
 
@@ -184,6 +198,8 @@ jobs:
           PUBLIC_IP: ${{ steps.apply.outputs.public_ip }}
           ACCEPTANCE_STATUS: ${{ steps.acceptance.outcome }}
           TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
+          DESTROY_OUTCOME: ${{ steps.destroy.outcome }}
+          PROVISION_OUTCOME: ${{ steps.apply.outcome }}
         run: bash cloud-e2e/scripts/generate-evidence.sh aws
 
       - name: Upload AWS evidence
@@ -200,7 +216,9 @@ jobs:
         id: summary
         if: always()
         run: |
-          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
+          rm -f /tmp/aws-e2e-ssh.pem
+          RESULT=$(jq -r '.overall_status // "missing"' evidence/aws/acceptance-results.json 2>/dev/null || echo missing)
+          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
             echo "status=success" >> $GITHUB_OUTPUT
           else
             echo "status=failure" >> $GITHUB_OUTPUT
@@ -211,7 +229,7 @@ jobs:
     name: Azure E2E
     if: ${{ !inputs.skip_azure }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     environment: rag-cloud-e2e
     permissions:
       id-token: write
@@ -225,8 +243,6 @@ jobs:
       WATSONX_URL: ${{ secrets.WATSONX_URL || 'https://us-south.ml.cloud.ibm.com' }}
       WATSONX_INSTANCE_ID: ${{ secrets.WATSONX_INSTANCE_ID }}
       WATSONX_PROJECT_ID: ${{ secrets.WATSONX_PROJECT_ID }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     outputs:
       status: ${{ steps.summary.outputs.status }}
       evidence_artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -312,7 +328,10 @@ jobs:
           ARM_SUBSCRIPTION_ID: ${{ env.AZURE_SUBSCRIPTION_ID }}
           ARM_USE_OIDC: "true"
         run: |
+          RUNNER_IP=$(curl -fsS --retry 3 https://checkip.amazonaws.com | tr -d '[:space:]')
+          [[ "$RUNNER_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
           terraform apply -auto-approve \
+            -var="runner_cidr=${RUNNER_IP}/32" \
             -var="subscription_id=${{ env.AZURE_SUBSCRIPTION_ID }}" \
             -var="resource_group_name=${{ env.AZURE_RESOURCE_GROUP }}" \
             -var="run_id=${{ steps.runid.outputs.run_id }}" \
@@ -333,8 +352,8 @@ jobs:
 
       - name: Install Playwright
         run: |
-          npm install -g playwright
-          npx playwright install chromium --with-deps
+          npm install --prefix /tmp/cloud-e2e-playwright --no-audit --no-fund playwright@1.49.1
+          /tmp/cloud-e2e-playwright/node_modules/.bin/playwright install --with-deps chromium
 
       - name: Wait for VM ready
         run: |
@@ -358,18 +377,29 @@ jobs:
         env:
           CLOUD_PROVIDER: azure
           VM_IP: ${{ steps.apply.outputs.public_ip }}
-          INSTANCE_IP: ${{ steps.apply.outputs.public_ip }}
           SSH_USER: ${{ steps.apply.outputs.ssh_user }}
           SSH_KEY_FILE: /tmp/azure-e2e-ssh.pem
+          PLAYWRIGHT_DIR: /tmp/cloud-e2e-playwright
           EVIDENCE_DIR: evidence/azure
           RUN_ID: ${{ steps.runid.outputs.run_id }}
           GITHUB_SHA: ${{ github.sha }}
         run: |
+          set -o pipefail
           mkdir -p evidence/azure
-          bash cloud-e2e/scripts/run-acceptance.sh 2>&1 | tee evidence/azure/acceptance.log
+          timeout 95m bash cloud-e2e/scripts/run-acceptance.sh 2>&1 | tee evidence/azure/acceptance.log
+          test "$(jq -r .overall_status evidence/azure/acceptance-results.json)" = "PASSED"
         continue-on-error: true
 
+      - name: Refresh Azure login for teardown
+        if: always()
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
       - name: Terraform Destroy
+        id: destroy
         if: always()
         working-directory: cloud-e2e/terraform/azure
         env:
@@ -389,36 +419,29 @@ jobs:
       - name: Verify teardown
         if: always()
         id: verify
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
         run: |
-          echo "Verifying no residual resources for run_id=${{ steps.runid.outputs.run_id }}..."
-
-          VMS=$(az vm list --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
-            --query "[?tags.RunId=='${{ steps.runid.outputs.run_id }}'].name" -o tsv)
-
-          if [ -n "$VMS" ]; then
-            echo "ERROR: Found residual VMs: $VMS"
+          echo "Verifying no residual resources for run_id=${RUN_ID}..."
+          mkdir -p evidence/azure
+          Q="[?tags.RunId=='${RUN_ID}'].name"
+          RG="${AZURE_RESOURCE_GROUP}"
+          VMS=$(az vm list --resource-group "$RG" --query "$Q" -o tsv)
+          NICS=$(az network nic list --resource-group "$RG" --query "$Q" -o tsv)
+          VNETS=$(az network vnet list --resource-group "$RG" --query "$Q" -o tsv)
+          IPS=$(az network public-ip list --resource-group "$RG" --query "$Q" -o tsv)
+          NSGS=$(az network nsg list --resource-group "$RG" --query "$Q" -o tsv)
+          DISKS=$(az disk list --resource-group "$RG" --query "[?starts_with(name, 'rag-e2e-${RUN_ID}-')].name" -o tsv)
+          jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg vm "$VMS" --arg n "$NICS" --arg v "$VNETS" --arg ip "$IPS" --arg g "$NSGS" --arg d "$DISKS" \
+            '{checked_at: $at, checks: [{resource: "VMs", residual: $vm}, {resource: "NICs", residual: $n},
+              {resource: "VNets", residual: $v}, {resource: "Public IPs", residual: $ip},
+              {resource: "Network security groups", residual: $g}, {resource: "Managed disks", residual: $d}]}' > evidence/azure/teardown.json
+          cat evidence/azure/teardown.json
+          if [ -n "$VMS$NICS$VNETS$IPS$NSGS$DISKS" ]; then
+            echo "ERROR: Found residual resources"
             echo "teardown_verified=false" >> $GITHUB_OUTPUT
             exit 1
           fi
-
-          NICS=$(az network nic list --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
-            --query "[?tags.RunId=='${{ steps.runid.outputs.run_id }}'].name" -o tsv)
-
-          if [ -n "$NICS" ]; then
-            echo "ERROR: Found residual NICs: $NICS"
-            echo "teardown_verified=false" >> $GITHUB_OUTPUT
-            exit 1
-          fi
-
-          VNETS=$(az network vnet list --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
-            --query "[?tags.RunId=='${{ steps.runid.outputs.run_id }}'].name" -o tsv)
-
-          if [ -n "$VNETS" ]; then
-            echo "ERROR: Found residual VNets: $VNETS"
-            echo "teardown_verified=false" >> $GITHUB_OUTPUT
-            exit 1
-          fi
-
           echo "Teardown verified: no residual resources found"
           echo "teardown_verified=true" >> $GITHUB_OUTPUT
 
@@ -431,6 +454,8 @@ jobs:
           PUBLIC_IP: ${{ steps.apply.outputs.public_ip }}
           ACCEPTANCE_STATUS: ${{ steps.acceptance.outcome }}
           TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
+          DESTROY_OUTCOME: ${{ steps.destroy.outcome }}
+          PROVISION_OUTCOME: ${{ steps.apply.outcome }}
         run: bash cloud-e2e/scripts/generate-evidence.sh azure
 
       - name: Upload Azure evidence
@@ -447,7 +472,9 @@ jobs:
         id: summary
         if: always()
         run: |
-          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
+          rm -f /tmp/aws-e2e-ssh.pem
+          RESULT=$(jq -r '.overall_status // "missing"' evidence/aws/acceptance-results.json 2>/dev/null || echo missing)
+          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
             echo "status=success" >> $GITHUB_OUTPUT
           else
             echo "status=failure" >> $GITHUB_OUTPUT

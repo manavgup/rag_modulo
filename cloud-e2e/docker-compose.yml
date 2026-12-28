@@ -1,38 +1,30 @@
-# =============================================================================
-# RAG Modulo Cloud E2E Stack
-# Self-contained compose for AWS/Azure acceptance VMs.
-# Uses published GHCR images + named volumes (no host binds).
-# =============================================================================
-
+# RAG Modulo stack deployed on each disposable cloud E2E VM.
+# Ports bind to loopback only; the runner reaches them through an SSH tunnel.
 name: rag-modulo-cloud-e2e
 
 services:
   postgres:
     image: postgres:13
-    container_name: rag-e2e-postgres
     environment:
-      POSTGRES_DB: ${COLLECTIONDB_NAME:-rag_modulo}
-      POSTGRES_USER: ${COLLECTIONDB_USER:-rag_modulo_user}
-      POSTGRES_PASSWORD: ${COLLECTIONDB_PASS:-rag_modulo_password}
+      POSTGRES_DB: rag_modulo
+      POSTGRES_USER: rag_modulo_user
+      POSTGRES_PASSWORD: ${COLLECTIONDB_PASS:?}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${COLLECTIONDB_USER:-rag_modulo_user} -d ${COLLECTIONDB_NAME:-rag_modulo}"]
+      test: ["CMD-SHELL", "pg_isready -U rag_modulo_user -d rag_modulo"]
       interval: 5s
       timeout: 5s
-      retries: 10
-    networks:
-      - e2e-net
+      retries: 20
 
   minio:
     image: ghcr.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
-    container_name: rag-e2e-minio
     environment:
-      RUSTFS_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
-      RUSTFS_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      RUSTFS_ACCESS_KEY: minioadmin
+      RUSTFS_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?}
       RUSTFS_ADDRESS: ":9000"
       RUSTFS_CONSOLE_ADDRESS: ":9001"
-      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ENABLE: "false"
     volumes:
       - rustfs_data:/data
     command: ["/data"]
@@ -40,74 +32,38 @@ services:
       test: ["CMD", "curl", "-f", "http://localhost:9000/health"]
       interval: 5s
       timeout: 5s
-      retries: 10
-    networks:
-      - e2e-net
-
-  createbuckets:
-    image: amazon/aws-cli:2.44.8@sha256:907b541299a1205cec6fb80ac7c4aec3c7bff7159b1cf5e2241a03fe253e60a1
-    container_name: rag-e2e-createbuckets
-    depends_on:
-      minio:
-        condition: service_healthy
-    environment:
-      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
-      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      AWS_DEFAULT_REGION: us-east-1
-      AWS_EC2_METADATA_DISABLED: "true"
-      AWS_PAGER: ""
-    entrypoint:
-      - /bin/sh
-      - -ec
-      - |
-        for i in 1 2 3 4 5 6 7 8 9 10; do
-          aws --endpoint-url http://minio:9000 s3api list-buckets >/dev/null 2>&1 && break
-          sleep 2
-        done
-        existing=$$(aws --endpoint-url http://minio:9000 s3api list-buckets --query "Buckets[?Name=='rag-modulo'].Name | [0]" --output text)
-        if [ "$$existing" = "None" ] || [ -z "$$existing" ]; then
-          aws --endpoint-url http://minio:9000 s3api create-bucket --bucket rag-modulo
-        fi
-        aws --endpoint-url http://minio:9000 s3api head-bucket --bucket rag-modulo
-    networks:
-      - e2e-net
-    restart: "no"
+      retries: 20
 
   milvus-etcd:
     image: quay.io/coreos/etcd:v3.5.9
-    container_name: rag-e2e-etcd
     environment:
-      ETCD_NAME: milvus-etcd
-      ETCD_DATA_DIR: /etcd
+      ETCD_NAME: etcd
+      ETCD_DATA_DIR: /etcd-data
       ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
       ETCD_ADVERTISE_CLIENT_URLS: http://milvus-etcd:2379
       ETCD_LISTEN_PEER_URLS: http://0.0.0.0:2380
       ETCD_INITIAL_ADVERTISE_PEER_URLS: http://milvus-etcd:2380
-      ETCD_INITIAL_CLUSTER: milvus-etcd=http://milvus-etcd:2380
-      ETCD_INITIAL_CLUSTER_TOKEN: rag-e2e-etcd
+      ETCD_INITIAL_CLUSTER: etcd=http://milvus-etcd:2380
+      ETCD_INITIAL_CLUSTER_TOKEN: etcd-cluster
       ETCD_INITIAL_CLUSTER_STATE: new
-      ETCD_AUTO_COMPACTION_MODE: revision
-      ETCD_AUTO_COMPACTION_RETENTION: "1000"
-      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
     volumes:
-      - etcd_data:/etcd
+      - etcd_data:/etcd-data
     healthcheck:
       test: ["CMD", "etcdctl", "--endpoints=http://localhost:2379", "endpoint", "health"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      retries: 10
-    networks:
-      - e2e-net
+      retries: 20
 
   milvus:
     image: milvusdb/milvus:v2.4.15
-    container_name: rag-e2e-milvus
     command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
     environment:
       ETCD_ENDPOINTS: milvus-etcd:2379
       MINIO_ADDRESS: minio:9000
-      MINIO_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_ACCESS_KEY_ID: minioadmin
+      MINIO_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?}
       COMMON_STORAGETYPE: minio
       MINIO_USE_SSL: "false"
       ETCD_USE_SSL: "false"
@@ -118,94 +74,99 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
-      createbuckets:
-        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
-      interval: 15s
+      interval: 10s
       timeout: 10s
       retries: 20
-      start_period: 40s
-    networks:
-      - e2e-net
+      start_period: 60s
 
   backend:
-    image: ${BACKEND_IMAGE:-ghcr.io/manavgup/rag_modulo/backend:latest}
-    container_name: rag-e2e-backend
+    # Published dependencies plus the backend source from this commit.
+    image: rag-modulo-cloud-e2e-backend:local
+    pull_policy: never
+    build:
+      context: ./backend
+      dockerfile_inline: |
+        FROM ${BACKEND_IMAGE:?}
+        COPY --chown=10001:10001 main.py healthcheck.py /app/
+        COPY --chown=10001:10001 rag_solution /app/rag_solution
+        COPY --chown=10001:10001 auth /app/auth
+        COPY --chown=10001:10001 core /app/core
+        COPY --chown=10001:10001 cli /app/cli
+        COPY --chown=10001:10001 vectordbs /app/vectordbs
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       COLLECTIONDB_HOST: postgres
       COLLECTIONDB_PORT: 5432
-      COLLECTIONDB_NAME: ${COLLECTIONDB_NAME:-rag_modulo}
-      COLLECTIONDB_USER: ${COLLECTIONDB_USER:-rag_modulo_user}
-      COLLECTIONDB_PASS: ${COLLECTIONDB_PASS:-rag_modulo_password}
+      COLLECTIONDB_NAME: rag_modulo
+      COLLECTIONDB_USER: rag_modulo_user
+      COLLECTIONDB_PASS: ${COLLECTIONDB_PASS:?}
       VECTOR_DB: milvus
       MILVUS_HOST: milvus
       MILVUS_PORT: 19530
-      MINIO_ENDPOINT: minio:9000
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-e2e-cloud-jwt-secret-change-me}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?}
+      ENVIRONMENT: development
       SKIP_AUTH: "true"
       DEVELOPMENT_MODE: "true"
-      TESTING: "false"
-      E2E_MODE: "true"
       LOG_LEVEL: INFO
-      EMBEDDING_MODEL: sentence-transformers/all-minilm-l6-v2
-      WATSONX_APIKEY: ${WATSONX_APIKEY:-}
-      WATSONX_URL: ${WATSONX_URL:-https://us-south.ml.cloud.ibm.com}
-      WATSONX_INSTANCE_ID: ${WATSONX_INSTANCE_ID:-}
-      WATSONX_PROJECT_ID: ${WATSONX_PROJECT_ID:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      RAG_LLM: ${RAG_LLM:-ibm/granite-3-8b-instruct}
+      LOG_TO_FILE: "false"
+      DATA_DIR: /data
+      FILE_STORAGE_PATH: /data
+      HOME: /data
+      HF_HOME: /data/.hf
+      XDG_CACHE_HOME: /data/.cache
+      MCP_ENABLED: "false"
+      LLM_PROVIDER: watsonx
+      WATSONX_APIKEY: ${WATSONX_APIKEY:?}
+      WATSONX_INSTANCE_ID: ${WATSONX_INSTANCE_ID:?}
+      WATSONX_URL: ${WATSONX_URL:?}
+      RAG_LLM: ${RAG_LLM:?}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:?}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:?}
+      ENABLE_DOCLING: "false"
+      CHUNKING_STRATEGY: sentence
+      MIN_CHUNK_SIZE: 200
+      MAX_CHUNK_SIZE: 700
+      CHUNK_OVERLAP: 100
+      EMBEDDING_REQUEST_DELAY: 0.1
+      MAX_NEW_TOKENS: 512
+      MAX_CONTEXT_LENGTH: 4096
+      TEMPERATURE: 0.1
+      NUMBER_OF_RESULTS: 12
+      RERANKER_TYPE: cross-encoder
+      GENERATION_TOP_K: 12
       FRONTEND_URL: http://localhost:3000
-      FILE_STORAGE_PATH: /mnt/data
-    volumes:
-      - backend_data:/mnt/data
     depends_on:
       postgres:
         condition: service_healthy
       milvus:
         condition: service_healthy
-      minio:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "healthcheck.py"]
-      interval: 15s
+      interval: 10s
       timeout: 10s
       start_period: 90s
       retries: 20
-    networks:
-      - e2e-net
 
   frontend:
-    image: ${FRONTEND_IMAGE:-ghcr.io/manavgup/rag_modulo/frontend:latest}
-    container_name: rag-e2e-frontend
+    image: ${FRONTEND_IMAGE:?}
     ports:
-      - "3000:8080"
+      - "127.0.0.1:3000:8080"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       backend:
         condition: service_healthy
-    environment:
-      REACT_APP_API_URL: /api
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
-      interval: 15s
+      interval: 10s
       timeout: 5s
-      start_period: 20s
       retries: 10
-    networks:
-      - e2e-net
 
 volumes:
   postgres_data:
   rustfs_data:
   etcd_data:
   milvus_data:
-  backend_data:
-
-networks:
-  e2e-net:
-    driver: bridge

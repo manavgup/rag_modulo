@@ -104,36 +104,14 @@ resource "aws_security_group" "e2e" {
   tags        = merge(local.common_tags, { Name = local.prefix })
 }
 
-# Allow SSH from anywhere (temporary for E2E testing)
+# Only the GitHub Actions runner may reach SSH; the app is reached over an SSH tunnel.
 resource "aws_vpc_security_group_ingress_rule" "ssh" {
   security_group_id = aws_security_group.e2e.id
   description       = "SSH access for deployment"
   ip_protocol       = "tcp"
   from_port         = 22
   to_port           = 22
-  cidr_ipv4         = "0.0.0.0/0"
-  tags              = local.common_tags
-}
-
-# Allow HTTP for frontend
-resource "aws_vpc_security_group_ingress_rule" "http" {
-  security_group_id = aws_security_group.e2e.id
-  description       = "Frontend HTTP access"
-  ip_protocol       = "tcp"
-  from_port         = 3000
-  to_port           = 3000
-  cidr_ipv4         = "0.0.0.0/0"
-  tags              = local.common_tags
-}
-
-# Allow backend API
-resource "aws_vpc_security_group_ingress_rule" "api" {
-  security_group_id = aws_security_group.e2e.id
-  description       = "Backend API access"
-  ip_protocol       = "tcp"
-  from_port         = 8000
-  to_port           = 8000
-  cidr_ipv4         = "0.0.0.0/0"
+  cidr_ipv4         = var.runner_cidr
   tags              = local.common_tags
 }
 
@@ -194,8 +172,6 @@ resource "aws_instance" "e2e" {
     aws_route.internet,
     aws_route_table_association.e2e,
     aws_vpc_security_group_ingress_rule.ssh,
-    aws_vpc_security_group_ingress_rule.http,
-    aws_vpc_security_group_ingress_rule.api,
     aws_vpc_security_group_egress_rule.http,
     aws_vpc_security_group_egress_rule.https,
   ]

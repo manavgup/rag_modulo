@@ -1,36 +1,25 @@
 #cloud-config
 package_update: true
-package_upgrade: false
-
 packages:
-  - apt-transport-https
   - ca-certificates
   - curl
-  - gnupg
-  - lsb-release
   - jq
-  - git
-  - make
-  - unzip
 
 runcmd:
-  # Install Docker
-  - install -m 0755 -d /etc/apt/keyrings
-  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-  - chmod a+r /etc/apt/keyrings/docker.asc
+  - [install, -m, "0755", -d, /etc/apt/keyrings]
+  - [curl, -fsSL, "https://download.docker.com/linux/ubuntu/gpg", -o, /etc/apt/keyrings/docker.asc]
+  - [chmod, "a+r", /etc/apt/keyrings/docker.asc]
   - |
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
-  - apt-get update
-  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-  - systemctl enable docker
-  - systemctl start docker
-  - usermod -aG docker ubuntu
-  # Install Node.js 20.x for Playwright
-  - curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-  - apt-get install -y nodejs
-  # Create ready marker
-  - mkdir -p /home/ubuntu/e2e
-  - echo '{"run_id": "${run_id}", "github_sha": "${github_sha}", "ready": true, "timestamp": "'$(date -Iseconds)'"}' > /home/ubuntu/e2e/cloud-init-ready.json
-  - chown -R ubuntu:ubuntu /home/ubuntu/e2e
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list
+  - [apt-get, update]
+  - [apt-get, install, -y, docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]
+  - [systemctl, enable, --now, docker]
+  - [usermod, -aG, docker, ubuntu]
+  - [install, -d, -o, ubuntu, -g, ubuntu, /home/ubuntu/e2e]
+  - |
+    if docker compose version >/dev/null 2>&1; then
+      printf '{"run_id": "%s", "github_sha": "%s", "ready": true, "timestamp": "%s"}\n' '${run_id}' '${github_sha}' "$(date -Iseconds)" > /home/ubuntu/e2e/cloud-init-ready.json
+      chown ubuntu:ubuntu /home/ubuntu/e2e/cloud-init-ready.json
+    fi
 
 final_message: "Cloud-init completed at $UPTIME seconds"

@@ -95,6 +95,13 @@ class RerankingStage(BaseStage):  # pylint: disable=too-few-public-methods
                     context.rewritten_query, str(context.collection_id), reranked_results, "reranking"
                 )
 
+            # Keep document metadata aligned with the reranked order of documents.
+            before = list(dict.fromkeys(r.document_id for r in context.query_results if r.document_id is not None))
+            if context.document_metadata and len(before) == len(context.document_metadata):
+                metadata_by_id = dict(zip(before, context.document_metadata, strict=True))
+                after = dict.fromkeys(r.document_id for r in reranked_results if r.document_id in metadata_by_id)
+                context.document_metadata = [metadata_by_id[doc_id] for doc_id in after]
+
             # Update context
             context.query_results = reranked_results
             context.add_metadata(

@@ -12,7 +12,7 @@
         "metric": "reported (not adjusted) net income",
         "currency": "CAD",
         "amount": "16,240",
-        "query": "What was RBC's reported net income for 2024?",
+        "query": "What was RBC's reported net income for 2024 in millions of dollars?",
         "pages": [23, 26, 27, 32, 35, 129, 149, 150, 151, 152, 233, 240, 248]
       }
     },
@@ -28,7 +28,7 @@
         "metric": "reported (not adjusted) net income",
         "currency": "CAD",
         "amount": "20,369",
-        "query": "What was RBC's reported net income for 2025?",
+        "query": "What was RBC's reported net income for 2025 in millions of dollars?",
         "pages": [25, 28, 34, 36, 127, 147, 148, 149, 150, 229, 235, 236, 244]
       }
     },
@@ -44,7 +44,7 @@
         "metric": "total revenue",
         "currency": "USD",
         "amount": "62,753",
-        "query": "What was IBM's total revenue for 2024?",
+        "query": "What was IBM's total revenue for 2024 in millions of dollars?",
         "pages": [10, 18, 22, 48, 69, 73, 75]
       }
     },
@@ -60,7 +60,7 @@
         "metric": "total revenue",
         "currency": "USD",
         "amount": "67,535",
-        "query": "What was IBM's total revenue for 2025?",
+        "query": "What was IBM's total revenue for 2025 in millions of dollars?",
         "pages": [10, 18, 22, 44, 65, 68, 69]
       }
     }

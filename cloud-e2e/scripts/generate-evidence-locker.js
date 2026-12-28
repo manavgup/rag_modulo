@@ -100,7 +100,7 @@ function getStatusColor(status) {
 
 function statusBadge(status) {
     const displayStatus = status || 'UNKNOWN';
-    return `<span style="background-color: ${getStatusColor(status)}; color: white; padding: 4px 12px; border-radius: 4px; font-weight: bold; font-size: 0.9em;">${String(displayStatus).toUpperCase()}</span>`;
+    return `<span style="background-color: ${getStatusColor(status)}; color: white; padding: 4px 12px; border-radius: 4px; font-weight: bold; font-size: 0.9em;">${escapeHtml(String(displayStatus).toUpperCase())}</span>`;
 }
 
 function escapeHtml(text) {
@@ -113,184 +113,188 @@ function escapeHtml(text) {
         .replace(/'/g, '&#039;');
 }
 
-function renderSearchBlock(acceptance, searchFiles) {
-    let html = `<h3>Search / RAG Results</h3>`;
-    const summary = acceptance?.search_tests;
-    if (summary) {
-        html += `<table>
-            <tr><th>Status</th><td>${statusBadge(summary.status)}</td></tr>
-            <tr><th>Completed</th><td>${summary.completed ?? 0}</td></tr>
-        </table>`;
-        if (Array.isArray(summary.results) && summary.results.length) {
-            html += `<div class="search-results">`;
-            for (const r of summary.results) {
-                html += `<div class="search-card">
-                    <h4>${escapeHtml(r.company)} ${escapeHtml(r.year)} ${r.passed ? '<span class="success">✓</span>' : '<span class="failure">✗</span>'}</h4>
-                    <p><strong>Query:</strong> ${escapeHtml(r.query)}</p>
-                    <p><strong>Expected amount:</strong> <code>${escapeHtml(r.expected_amount)}</code></p>
-                    <p><strong>Answer:</strong></p>
-                    <pre class="answer">${escapeHtml(r.answer)}</pre>
-                    <p><strong>Documents cited:</strong> ${escapeHtml(r.documents)}</p>
-                </div>`;
-            }
-            html += `</div>`;
-        }
-    }
+const mark = (ok) => (ok ? '<span class="success">✓</span>' : '<span class="failure">✗</span>');
 
-    if (searchFiles.length) {
-        html += `<h4>Raw search payloads</h4>`;
-        for (const s of searchFiles) {
-            const answer = s.data?.answer || '';
-            const docs = s.data?.documents || [];
-            const chunks = s.data?.query_results || [];
-            html += `<div class="search-card">
-                <h4>${escapeHtml(s.file)}</h4>
-                <p><strong>Answer:</strong></p>
-                <pre class="answer">${escapeHtml(answer)}</pre>
-                <p><strong>Documents (${docs.length}):</strong></p>
-                <pre class="log">${escapeHtml(JSON.stringify(docs, null, 2).slice(0, 4000))}</pre>
-                <p><strong>Query results / citations (${chunks.length}):</strong></p>
-                <pre class="log">${escapeHtml(JSON.stringify(chunks, null, 2).slice(0, 4000))}</pre>
-            </div>`;
+function renderScreenshot(shot, caption) {
+    if (!shot) return '';
+    return `<figure class="screenshot">
+        <img src="${shot.data}" alt="${escapeHtml(caption || shot.name)}" loading="lazy">
+        <figcaption class="screenshot-caption">${escapeHtml(caption || shot.name)} <code>${escapeHtml(shot.name)}</code></figcaption>
+    </figure>`;
+}
+
+function renderSearch(r, shots) {
+    const citations = r.citations || [];
+    const rows = citations.map((c, i) => {
+        const supporting = r.supporting_citation && c.filename === r.supporting_citation.filename && c.page_number === r.supporting_citation.page_number;
+        return `<tr class="${supporting ? 'supporting' : ''}">
+            <td>${i + 1}</td>
+            <td><code>${escapeHtml(c.filename || c.document_id)}</code></td>
+            <td>${escapeHtml(c.page_number)}</td>
+            <td>${typeof c.score === 'number' ? c.score.toFixed(3) : 'N/A'}</td>
+            <td class="excerpt">${escapeHtml(c.excerpt)}</td>
+        </tr>`;
+    }).join('');
+    return `<div class="search-card">
+        <h4>${escapeHtml(r.company)} ${escapeHtml(r.year)} ${statusBadge(r.passed ? 'PASSED' : 'FAILED')}</h4>
+        <p><strong>Query:</strong> ${escapeHtml(r.query)}</p>
+        <p><strong>Expected:</strong> ${escapeHtml(r.metric)} <code>${escapeHtml(r.currency)} ${escapeHtml(r.expected_amount)}M</code>
+           in <code>${escapeHtml(r.filename)}</code> · ${escapeHtml(r.seconds ?? '?')}s · attempts: ${escapeHtml(r.attempts ?? 1)}</p>
+        ${r.problems?.length ? `<div class="alert alert-warning">${escapeHtml(r.problems.join('; '))}</div>` : ''}
+        <p><strong>Answer:</strong></p>
+        <pre class="answer">${escapeHtml(r.answer || '(no answer)')}</pre>
+        <p><strong>Citations (${citations.length}):</strong>
+           ${r.supporting_citation ? `supporting evidence on page ${escapeHtml(r.supporting_citation.page_number)} of <code>${escapeHtml(r.supporting_citation.filename)}</code>` : ''}</p>
+        <table class="grid citations">
+            <thead><tr><th>#</th><th>Document</th><th>Page</th><th>Score</th><th>Excerpt</th></tr></thead>
+            <tbody>${rows}</tbody>
+        </table>
+        ${renderScreenshot(shots.get(r.screenshot), `${r.company} ${r.year} answer in the UI`)}
+        ${renderScreenshot(shots.get(r.citations_screenshot), `${r.company} ${r.year} citations in the UI`)}
+    </div>`;
+}
+
+function renderTeardown(teardown) {
+    if (!teardown) return `<div class="alert alert-warning">No teardown verification recorded.</div>`;
+    let html = `<table>
+        <tr><th>Status</th><td>${statusBadge(teardown.status)}</td></tr>
+        <tr><th>Terraform destroy</th><td>${statusBadge(teardown.destroy_outcome)}</td></tr>
+        <tr><th>Checked at</th><td>${escapeHtml(teardown.checked_at || 'N/A')}</td></tr>
+    </table>`;
+    if (teardown.checks?.length) {
+        html += `<table class="grid"><thead><tr><th>Resource</th><th>Residual resources</th></tr></thead><tbody>`;
+        for (const c of teardown.checks) {
+            html += `<tr><td>${escapeHtml(c.resource)}</td><td>${c.residual ? `<span class="failure">${escapeHtml(c.residual)}</span>` : '<span class="success">none</span>'}</td></tr>`;
         }
-    } else if (!summary) {
-        html += `<div class="alert alert-warning">No search evidence captured.</div>`;
+        html += `</tbody></table>`;
     }
     return html;
 }
 
-function generateProviderSection(provider, evidence, acceptance, screenshots, searchFiles, log) {
+function generateProviderSection(p) {
+    const { provider, evidence, acceptance, screenshots, searches, log, stackLog } = p;
     const providerUpper = provider.toUpperCase();
-    let html = `<div class="card"><h2>${providerUpper} E2E Results</h2>`;
-
+    let html = `<div class="card" id="${provider}"><h2>${providerUpper} E2E Results ${statusBadge(p.status)}</h2>`;
     if (!evidence && !acceptance) {
-        html += `<div class="alert alert-warning"><strong>No evidence available.</strong> The ${providerUpper} job may have been skipped or failed early.</div></div>`;
-        return html;
+        return html + `<div class="alert alert-warning"><strong>No evidence available.</strong> The ${providerUpper} job may have been skipped or failed early.</div></div>`;
+    }
+    if (acceptance?.failure_reason) {
+        html += `<div class="alert alert-warning"><strong>Failure:</strong> ${escapeHtml(acceptance.failure_reason)}</div>`;
     }
 
     const meta = acceptance?.metadata || evidence?.metadata || {};
-    html += `<h3>Run Metadata</h3>
-    <table>
+    html += `<h3>Run Metadata</h3><table>
         <tr><th>Run ID</th><td><code>${escapeHtml(meta.run_id || 'N/A')}</code></td></tr>
         <tr><th>Commit SHA</th><td><code>${escapeHtml(meta.github_sha || 'N/A')}</code></td></tr>
-        <tr><th>VM IP</th><td><code>${escapeHtml(meta.vm_ip || evidence?.provisioning?.resources?.public_ip || 'N/A')}</code></td></tr>
         <tr><th>Started</th><td>${escapeHtml(meta.started_at || 'N/A')}</td></tr>
         <tr><th>Completed</th><td>${escapeHtml(meta.completed_at || 'N/A')}</td></tr>
     </table>`;
 
     if (evidence?.provisioning) {
-        const prov = evidence.provisioning;
-        html += `<h3>Provisioning</h3><table><tr><th>Status</th><td>${statusBadge(prov.status)}</td></tr>`;
-        if (prov.resources) {
-            for (const [key, value] of Object.entries(prov.resources)) {
-                if (value && value !== 'unknown') {
-                    html += `<tr><th>${escapeHtml(key)}</th><td><code>${escapeHtml(value)}</code></td></tr>`;
-                }
-            }
+        html += `<h3>Provisioning</h3><table><tr><th>Status</th><td>${statusBadge(evidence.provisioning.status)}</td></tr>`;
+        for (const [key, value] of Object.entries(evidence.provisioning.resources || {})) {
+            html += `<tr><th>${escapeHtml(key)}</th><td><code>${escapeHtml(value || 'N/A')}</code></td></tr>`;
         }
         html += `</table>`;
     }
 
-    if (acceptance?.document_verification) {
-        const docVerify = acceptance.document_verification;
-        html += `<h3>Document Verification</h3>
-        <table>
-            <tr><th>Status</th><td>${statusBadge(docVerify.status)}</td></tr>
-            <tr><th>Documents Verified</th><td>${docVerify.verified_documents || 0} / ${docVerify.total_documents || 0}</td></tr>
+    if (acceptance?.steps?.length) {
+        html += `<h3>Completed Steps</h3><ol class="steps">`;
+        for (const s of acceptance.steps) html += `<li>${mark(s.status === 'PASSED')} ${escapeHtml(s.name)} <small>${escapeHtml(s.at)}</small></li>`;
+        html += `</ol>`;
+    }
+
+    const dep = acceptance?.deployment;
+    if (dep) {
+        html += `<h3>Deployment</h3><table>
+            <tr><th>Status</th><td>${statusBadge(dep.status)}</td></tr>
+            <tr><th>Generation model</th><td><code>${escapeHtml(dep.generation_model)}</code></td></tr>
+            <tr><th>Embedding model</th><td><code>${escapeHtml(dep.embedding_model)}</code> (${escapeHtml(dep.embedding_dim)} dims)</td></tr>
+            <tr><th>Images</th><td>${(dep.image_digests || []).map((d) => `<code>${escapeHtml(d)}</code>`).join('<br>')}</td></tr>
+            <tr><th>Backend health</th><td><pre class="log">${escapeHtml(JSON.stringify(dep.backend_health, null, 2))}</pre></td></tr>
         </table>`;
-        if (docVerify.documents?.length) {
-            html += `<table class="documents-table"><thead><tr><th>Company</th><th>Year</th><th>Filename</th><th>Verified</th></tr></thead><tbody>`;
-            for (const doc of docVerify.documents) {
-                html += `<tr>
-                    <td><strong>${escapeHtml(doc.company)}</strong></td>
-                    <td>${escapeHtml(doc.year)}</td>
-                    <td><code>${escapeHtml(doc.filename)}</code></td>
-                    <td>${doc.verified ? '<span class="success">✓</span>' : '<span class="failure">✗</span>'}</td>
-                </tr>`;
-            }
-            html += `</tbody></table>`;
+        html += `<table class="grid"><thead><tr><th>Service</th><th>Image</th><th>State</th><th>Health</th></tr></thead><tbody>`;
+        for (const s of dep.services || []) {
+            html += `<tr><td>${escapeHtml(s.service)}</td><td><code>${escapeHtml(s.image)}</code></td><td>${escapeHtml(s.state)}</td><td>${escapeHtml(s.health)}</td></tr>`;
         }
+        html += `</tbody></table>`;
     }
 
-    if (acceptance?.collections) {
-        const cols = acceptance.collections;
-        html += `<h3>Collections</h3>
-        <table>
-            <tr><th>Status</th><td>${statusBadge(cols.status)}</td></tr>
-            <tr><th>Created</th><td>${cols.created ?? 'N/A'}</td></tr>
-            <tr><th>IBM collection</th><td><code>${escapeHtml(cols.ibm_collection_id || 'N/A')}</code></td></tr>
-            <tr><th>RBC collection</th><td><code>${escapeHtml(cols.rbc_collection_id || 'N/A')}</code></td></tr>
-        </table>`;
-    }
-
-    if (acceptance?.documents) {
-        html += `<h3>Document Uploads</h3>
-        <table>
-            <tr><th>Status</th><td>${statusBadge(acceptance.documents.status)}</td></tr>
-            <tr><th>Uploaded</th><td>${acceptance.documents.uploaded ?? 0} / 4</td></tr>
-        </table>`;
-    }
-
-    html += renderSearchBlock(acceptance, searchFiles);
-
-    if (screenshots.length) {
-        html += `<h3>Screenshots (${screenshots.length})</h3>`;
-        for (const ss of screenshots) {
-            html += `<div class="screenshot">
-                <img src="${ss.data}" alt="${escapeHtml(ss.name)}">
-                <div class="screenshot-caption">${escapeHtml(ss.name)}</div>
-            </div>`;
+    const dv = acceptance?.document_verification;
+    if (dv) {
+        html += `<h3>Document Verification ${statusBadge(dv.status)}</h3>
+        <table class="grid"><thead><tr><th>Report</th><th>File</th><th>Bytes</th><th>SHA256</th><th>Verified</th></tr></thead><tbody>`;
+        for (const d of dv.documents || []) {
+            html += `<tr><td>${escapeHtml(d.company)} ${escapeHtml(d.year)}</td><td><a href="${escapeHtml(d.url)}">${escapeHtml(d.filename)}</a></td>
+                <td>${escapeHtml(d.bytes)}</td><td><code>${escapeHtml(String(d.sha256 || '').slice(0, 16))}…</code></td><td>${mark(d.verified)}</td></tr>`;
         }
-    } else {
-        html += `<h3>Screenshots</h3><div class="alert alert-warning">No screenshots embedded.</div>`;
+        html += `</tbody></table>`;
     }
 
-    if (evidence?.teardown) {
-        html += `<h3>Teardown</h3>
-        <table><tr><th>Status</th><td>${statusBadge(evidence.teardown.status)}</td></tr></table>`;
-    }
-
-    if (acceptance?.overall_status) {
-        html += `<h3>Overall Status</h3><div class="status-box">${statusBadge(acceptance.overall_status)}</div>`;
-        if (acceptance.failure_reason) {
-            html += `<div class="alert alert-warning"><strong>Failure reason:</strong> ${escapeHtml(acceptance.failure_reason)}</div>`;
+    const collections = Array.isArray(acceptance?.collections) ? acceptance.collections : [];
+    html += `<h3>Collections and Ingestion</h3>`;
+    if (!collections.length) html += `<div class="alert alert-warning">No collections were created.</div>`;
+    for (const c of collections) {
+        html += `<div class="search-card"><h4>${escapeHtml(c.name)} ${statusBadge(c.status)}</h4>
+            <p>ID <code>${escapeHtml(c.id)}</code> · vector store <code>${escapeHtml(c.vector_db_name)}</code> · ingestion ${escapeHtml(c.ingestion_seconds ?? '?')}s</p>
+            <table class="grid"><thead><tr><th>Report</th><th>Document ID</th><th>Bytes</th><th>Indexed chunks</th></tr></thead><tbody>`;
+        for (const f of c.files || []) {
+            html += `<tr><td>${escapeHtml(f.filename)}</td><td><code>${escapeHtml(f.document_id)}</code></td><td>${escapeHtml(f.bytes)}</td><td>${escapeHtml(f.chunk_count)}</td></tr>`;
         }
+        html += `</tbody></table></div>`;
     }
 
-    if (acceptance?.notes?.length) {
-        html += `<h3>Notes</h3><ul>`;
-        for (const note of acceptance.notes) html += `<li>${escapeHtml(note)}</li>`;
-        html += `</ul>`;
-    }
+    const shots = new Map(screenshots.map((s) => [s.name, s]));
+    const searchList = acceptance?.searches?.length ? acceptance.searches : searches.map((s) => s.data);
+    html += `<h3>Search Answers and Citations</h3>`;
+    if (!searchList.length) html += `<div class="alert alert-warning">No search evidence captured.</div>`;
+    for (const r of searchList) html += renderSearch(r, shots);
 
-    if (log) {
-        html += `<h3>Acceptance Log (last 120 lines)</h3><pre class="log">${escapeHtml(log)}</pre>`;
-    }
+    const inline = new Set(searchList.flatMap((r) => [r.screenshot, r.citations_screenshot]));
+    const captions = new Map((Array.isArray(acceptance?.screenshots) ? acceptance.screenshots : []).map((s) => [s.file, s.caption]));
+    const gallery = screenshots.filter((s) => !inline.has(s.name));
+    html += `<h3>Screenshots (${screenshots.length} total)</h3>`;
+    if (!screenshots.length) html += `<div class="alert alert-warning">No screenshots embedded.</div>`;
+    for (const s of gallery) html += renderScreenshot(s, captions.get(s.name));
 
-    html += `</div>`;
-    return html;
+    html += `<h3>Teardown Verification</h3>${renderTeardown(evidence?.teardown)}`;
+    if (log) html += `<details><summary>Acceptance log</summary><pre class="log">${escapeHtml(log)}</pre></details>`;
+    if (stackLog) html += `<details><summary>Stack log</summary><pre class="log">${escapeHtml(stackLog)}</pre></details>`;
+    return html + `</div>`;
 }
 
-console.log('Loading AWS evidence...');
-const awsEvidence = loadJson('evidence/aws/evidence.json');
-const awsAcceptance = loadJson('evidence/aws/acceptance-results.json') || loadJson('evidence/aws/acceptance-result.json');
-const awsScreenshots = findScreenshots('evidence/aws/screenshots');
-const awsSearches = loadSearchResults('evidence/aws/searches');
-const awsLog = loadLog('evidence/aws/acceptance.log');
-console.log(`  Evidence: ${awsEvidence ? 'found' : 'missing'}; Acceptance: ${awsAcceptance ? 'found' : 'missing'}; Screenshots: ${awsScreenshots.length}; Searches: ${awsSearches.length}`);
+function loadProvider(provider, jobStatus) {
+    const dir = `evidence/${provider}`;
+    const evidence = loadJson(`${dir}/evidence.json`);
+    const acceptance = loadJson(`${dir}/acceptance-results.json`) || evidence?.acceptance_details || null;
+    const passed = jobStatus === 'success' && acceptance?.overall_status === 'PASSED' && evidence?.teardown?.status === 'verified_clean';
+    return {
+        provider,
+        evidence,
+        acceptance,
+        screenshots: findScreenshots(`${dir}/screenshots`),
+        searches: loadSearchResults(`${dir}/searches`),
+        log: loadLog(`${dir}/acceptance.log`, 400),
+        stackLog: loadLog(`${dir}/logs/stack.log`, 400),
+        status: passed ? 'PASSED' : (jobStatus === 'skipped' && !evidence ? 'SKIPPED' : 'FAILED'),
+    };
+}
 
-console.log('Loading Azure evidence...');
-const azureEvidence = loadJson('evidence/azure/evidence.json');
-const azureAcceptance = loadJson('evidence/azure/acceptance-results.json') || loadJson('evidence/azure/acceptance-result.json');
-const azureScreenshots = findScreenshots('evidence/azure/screenshots');
-const azureSearches = loadSearchResults('evidence/azure/searches');
-const azureLog = loadLog('evidence/azure/acceptance.log');
-console.log(`  Evidence: ${azureEvidence ? 'found' : 'missing'}; Acceptance: ${azureAcceptance ? 'found' : 'missing'}; Screenshots: ${azureScreenshots.length}; Searches: ${azureSearches.length}`);
+const providers = [loadProvider('aws', AWS_STATUS), loadProvider('azure', AZURE_STATUS)];
+const manifest = loadJson('cloud-e2e/annual-reports.json')?.documents || [];
 
-const awsActualStatus = awsAcceptance?.overall_status || awsEvidence?.acceptance?.overall_status || AWS_STATUS;
-const azureActualStatus = azureAcceptance?.overall_status || azureEvidence?.acceptance?.overall_status || AZURE_STATUS;
-const awsTeardown = awsEvidence?.teardown?.status || 'pending_verification';
-const azureTeardown = azureEvidence?.teardown?.status || 'pending_verification';
+const summaryRows = providers.map((p) => {
+    const searches = p.acceptance?.searches || [];
+    const files = (Array.isArray(p.acceptance?.collections) ? p.acceptance.collections : []).flatMap((c) => c.files || []);
+    return `<tr>
+        <td><a href="#${p.provider}"><strong>${p.provider.toUpperCase()}</strong></a></td>
+        <td>${statusBadge(p.status)}</td>
+        <td>${files.filter((f) => f.chunk_count > 0).length} / 4</td>
+        <td>${searches.filter((s) => s.passed).length} / 4</td>
+        <td>${p.screenshots.length}</td>
+        <td>${statusBadge(p.evidence?.teardown?.status || 'not_run')}</td>
+    </tr>`;
+}).join('');
 
 const html = `<!DOCTYPE html>
 <html lang="en">
@@ -330,6 +334,13 @@ const html = `<!DOCTYPE html>
         .search-card { border: 1px solid #e0e0e0; border-radius: 6px; padding: 14px; margin: 12px 0; background: #fcfcfc; }
         .success { color: #198038; font-weight: 700; }
         .failure { color: #da1e28; font-weight: 700; }
+        table.grid th { width: auto; }
+        .citations td { font-size: 0.85em; }
+        .excerpt { white-space: pre-wrap; }
+        tr.supporting td { background: #defbe6; }
+        .steps li { margin: 2px 0; }
+        details { margin: 12px 0; }
+        summary { cursor: pointer; font-weight: 600; }
         .footer { text-align: center; padding: 20px; color: #6f6f6f; font-size: 0.9em; }
     </style>
 </head>
@@ -347,47 +358,23 @@ const html = `<!DOCTYPE html>
 
     <div class="card">
         <h2>Summary</h2>
-        <div class="status-row"><span class="provider">AWS E2E</span>${statusBadge(awsActualStatus)}</div>
-        <div class="status-row"><span class="provider">Azure E2E</span>${statusBadge(azureActualStatus)}</div>
+        <table class="grid">
+            <thead><tr><th>Cloud</th><th>Result</th><th>Reports indexed</th><th>Searches passed</th><th>Screenshots</th><th>Teardown</th></tr></thead>
+            <tbody>${summaryRows}</tbody>
+        </table>
         <div class="alert alert-info">
-            Full acceptance requires deployed app, IBM + RBC collections, 2024/2025 PDF uploads,
-            indexed search answers with citations, screenshots, and verified teardown on both clouds.
-            <strong>DOCUMENT_VERIFICATION_ONLY is not a pass.</strong>
+            A pass requires the deployed app, IBM and RBC collections with the 2024 and 2025 reports indexed,
+            a correct search answer with citations for every report, browser screenshots, and verified teardown.
         </div>
     </div>
 
-    ${generateProviderSection('aws', awsEvidence, awsAcceptance, awsScreenshots, awsSearches, awsLog)}
-    ${generateProviderSection('azure', azureEvidence, azureAcceptance, azureScreenshots, azureSearches, azureLog)}
-
-    <div class="card">
-        <h2>Teardown Verification</h2>
-        <table>
-            <thead><tr><th>Provider</th><th>Resources Checked</th><th>Status</th></tr></thead>
-            <tbody>
-                <tr>
-                    <td><strong>AWS</strong></td>
-                    <td>EC2 instances, VPCs (RunId-tagged)</td>
-                    <td>${statusBadge(awsTeardown)}</td>
-                </tr>
-                <tr>
-                    <td><strong>Azure</strong></td>
-                    <td>VMs, NICs, VNets (RunId-tagged)</td>
-                    <td>${statusBadge(azureTeardown)}</td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
+    ${providers.map(generateProviderSection).join('\n')}
 
     <div class="card">
         <h2>Annual Reports Under Test</h2>
-        <table>
+        <table class="grid">
             <thead><tr><th>Company</th><th>Year</th><th>Pages</th><th>Key Metric</th></tr></thead>
-            <tbody>
-                <tr><td>RBC</td><td>2024</td><td>250</td><td>Net Income CAD 16,240M</td></tr>
-                <tr><td>RBC</td><td>2025</td><td>246</td><td>Net Income CAD 20,369M</td></tr>
-                <tr><td>IBM</td><td>2024</td><td>128</td><td>Total Revenue USD 62,753M</td></tr>
-                <tr><td>IBM</td><td>2025</td><td>124</td><td>Total Revenue USD 67,535M</td></tr>
-            </tbody>
+            <tbody>${manifest.map((d) => `<tr><td>${escapeHtml(d.company)}</td><td>${escapeHtml(d.year)}</td><td>${escapeHtml(d.pages)}</td><td>${escapeHtml(d.fact.metric)}: ${escapeHtml(d.fact.currency)} ${escapeHtml(d.fact.amount)}M</td></tr>`).join('')}</tbody>
         </table>
     </div>
 
@@ -403,6 +390,7 @@ fs.mkdirSync('evidence', { recursive: true });
 const outputPath = 'evidence/evidence-locker.html';
 fs.writeFileSync(outputPath, html);
 console.log(`\nEvidence locker generated: ${outputPath}`);
-console.log(`  AWS Status: ${awsActualStatus} (teardown: ${awsTeardown})`);
-console.log(`  Azure Status: ${azureActualStatus} (teardown: ${azureTeardown})`);
+for (const p of providers) {
+    console.log(`  ${p.provider}: ${p.status}, ${p.screenshots.length} screenshots, teardown ${p.evidence?.teardown?.status || 'missing'}`);
+}
 console.log(`  File size: ${(fs.statSync(outputPath).size / 1024).toFixed(1)} KB`);

@@ -1,98 +1,335 @@
 #!/usr/bin/env node
-/**
- * Capture browser screenshots of the deployed RAG Modulo UI.
- * Requires Playwright chromium and a reachable APP_BASE_URL.
- */
-import { chromium } from 'playwright';
-import fs from 'fs';
-import path from 'path';
+// Drives the deployed RAG Modulo UI end to end and records evidence.
+// Creates the IBM and RBC collections, uploads both annual reports into each,
+// waits for ingestion, asks a question about every report, and verifies the
+// answer and its citations. Exits non-zero on any failure.
 
-const baseUrl = process.env.APP_BASE_URL || 'http://localhost:3000';
-const outDir = process.env.SCREENSHOTS_DIR || path.join(process.cwd(), 'screenshots');
-const authToken = process.env.AUTH_TOKEN || 'dev-bypass-auth';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
 
-fs.mkdirSync(outDir, { recursive: true });
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
 
-const pagesToCapture = [
-  { name: '01-home', path: '/' },
-  { name: '02-collections', path: '/collections' },
-  { name: '03-search', path: '/search' },
-  { name: '04-collections-ibm', path: '/collections' },
-];
+const {
+  APP_URL,
+  API_URL,
+  EVIDENCE_DIR,
+  RESULTS_FILE,
+  MANIFEST_FILE,
+  PDF_DIR,
+  CLOUD_PROVIDER,
+  RUN_ID,
+} = process.env;
+const INGESTION_TIMEOUT_MS = Number(process.env.INGESTION_TIMEOUT || 1500) * 1000;
+const AUTH = { Authorization: 'Bearer dev-bypass-auth' };
+const COMPANIES = ['IBM', 'RBC'];
 
-async function main() {
-  const browser = await chromium.launch({
-    headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
-  });
+const manifest = JSON.parse(fs.readFileSync(MANIFEST_FILE, 'utf8')).documents;
+const results = JSON.parse(fs.readFileSync(RESULTS_FILE, 'utf8'));
+results.collections = [];
+results.searches = [];
+results.screenshots = [];
 
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    ignoreHTTPSErrors: true,
-  });
+let stage = 'browser-start';
+let page;
+let shotIndex = 0;
 
-  await context.addInitScript((token) => {
-    localStorage.setItem('access_token', token);
-    localStorage.setItem('token', token);
-    localStorage.setItem('mock_auth_enabled', 'true');
-  }, authToken);
+const log = (msg) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${msg}`);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  const page = await context.newPage();
-  const captured = [];
-
-  for (const target of pagesToCapture) {
-    const url = `${baseUrl}${target.path}`;
-    const fileName = `${target.name}.png`;
-    const filePath = path.join(outDir, fileName);
-    try {
-      console.log(`Capturing ${url} -> ${fileName}`);
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-      await page.waitForTimeout(2500);
-      await page.screenshot({ path: filePath, fullPage: true });
-      captured.push(fileName);
-      console.log(`OK ${fileName}`);
-    } catch (err) {
-      console.error(`FAIL ${fileName}: ${err.message}`);
-      try {
-        await page.screenshot({ path: path.join(outDir, `${target.name}-error.png`), fullPage: true });
-        captured.push(`${target.name}-error.png`);
-      } catch {
-        // ignore secondary screenshot failures
-      }
-    }
-  }
-
-  // Attempt a search interaction if the search page is available
-  try {
-    console.log('Capturing search interaction...');
-    await page.goto(`${baseUrl}/search`, { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await page.waitForTimeout(1500);
-    const input = page.locator('textarea, input[type="search"], input[type="text"]').first();
-    if (await input.count()) {
-      await input.fill("What was IBM's total revenue for 2024?");
-      const button = page.locator('button:has-text("Search"), button[type="submit"]').first();
-      if (await button.count()) {
-        await button.click();
-        await page.waitForTimeout(5000);
-      }
-    }
-    const searchResultPath = path.join(outDir, '05-search-query.png');
-    await page.screenshot({ path: searchResultPath, fullPage: true });
-    captured.push('05-search-query.png');
-    console.log('OK 05-search-query.png');
-  } catch (err) {
-    console.error(`Search interaction screenshot failed: ${err.message}`);
-  }
-
-  await browser.close();
-
-  const result = { success: captured.length > 0, screenshots: captured, count: captured.length };
-  fs.writeFileSync(path.join(outDir, 'screenshots.json'), JSON.stringify(result, null, 2));
-  console.log(JSON.stringify(result));
-  process.exit(captured.length > 0 ? 0 : 1);
+function save() {
+  fs.writeFileSync(`${RESULTS_FILE}.tmp`, JSON.stringify(results, null, 2));
+  fs.renameSync(`${RESULTS_FILE}.tmp`, RESULTS_FILE);
 }
 
-main().catch((err) => {
-  console.error(err);
+function stepDone(name) {
+  results.steps.push({ name, status: 'PASSED', at: new Date().toISOString() });
+  save();
+  log(`PASS: ${name}`);
+}
+
+async function api(pathname, timeout = 120000) {
+  const res = await fetch(`${API_URL}${pathname}`, { headers: AUTH, signal: AbortSignal.timeout(timeout) });
+  const body = await res.text();
+  if (!res.ok) throw new Error(`GET ${pathname} returned ${res.status}: ${body.slice(0, 300)}`);
+  return JSON.parse(body);
+}
+
+async function screenshot(name, caption) {
+  shotIndex += 1;
+  const file = `${String(shotIndex).padStart(2, '0')}-${name}.jpg`;
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, 'screenshots', file), type: 'jpeg', quality: 80 });
+  results.screenshots.push({ file, caption, url: new URL(page.url()).pathname });
+  save();
+  return file;
+}
+
+function waitForApi(method, matcher, timeout = 120000) {
+  const pending = page.waitForResponse((res) => {
+    if (res.request().method() !== method) return false;
+    const { pathname } = new URL(res.url());
+    return typeof matcher === 'string' ? pathname === matcher : matcher.test(pathname);
+  }, { timeout });
+  pending.catch(() => {});
+  return pending;
+}
+
+async function jsonOf(pending, label) {
+  const res = await pending;
+  const body = await res.text();
+  assert.ok(res.ok(), `${label} returned HTTP ${res.status()}: ${body.slice(0, 500)}`);
+  return JSON.parse(body);
+}
+
+function hasAmount(text, amount) {
+  const plain = amount.replaceAll(',', '');
+  const exact = new RegExp(`(?<![\\d.,])(?:${amount}|${plain})(?!\\d|[.,]\\d)`);
+  return exact.test(String(text));
+}
+
+function answerHasAmount(answer, amount) {
+  if (hasAmount(answer, amount)) return true;
+  // Accept the same figure restated in billions, e.g. "$62.8 billion".
+  const billions = Number(amount.replaceAll(',', '')) / 1000;
+  const matches = String(answer).matchAll(/(\d{1,3}\.\d{1,3})\s*(?:billion|bn|B)\b/gi);
+  for (const [, value] of matches) {
+    const decimals = value.split('.')[1].length;
+    if (Math.abs(Number(value) - billions) <= 0.5 * 10 ** -decimals + 1e-9) return true;
+  }
+  return false;
+}
+
+function citationsFrom(data, files) {
+  const byId = new Map(files.map((f) => [f.document_id, f.filename]));
+  const raw = data.sources?.length
+    ? data.sources.map((s) => ({
+      document_id: s.metadata?.document_id,
+      page_number: s.metadata?.page_number,
+      score: s.metadata?.score,
+      excerpt: s.content,
+    }))
+    : (data.query_results || []).filter((r) => r.chunk).map((r) => ({
+      document_id: r.chunk.document_id,
+      page_number: r.chunk.metadata?.page_number,
+      score: r.score ?? r.chunk.score,
+      excerpt: r.chunk.text,
+    }));
+  return raw.map((c) => ({ ...c, filename: byId.get(c.document_id) || null, excerpt: String(c.excerpt || '').slice(0, 1000) }));
+}
+
+async function createCollection(company) {
+  stage = `${company}-create-collection`;
+  const name = `${company} Annual Reports 2024-2025 (${CLOUD_PROVIDER}-${RUN_ID})`;
+  await page.goto(`${APP_URL}/collections`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('heading', { name: 'My Collections' }).waitFor();
+  await page.getByRole('button', { name: 'Add a collection' }).click();
+  await page.getByPlaceholder('Enter collection name').fill(name);
+  const created = waitForApi('POST', '/api/collections');
+  await page.getByRole('button', { name: 'Create Collection', exact: true }).click();
+  const collection = await jsonOf(created, 'Create collection');
+  assert.equal(collection.name, name);
+  assert.ok(collection.id && collection.vector_db_name, 'Collection response is missing identifiers');
+
+  const record = { company, id: collection.id, name, vector_db_name: collection.vector_db_name, status: collection.status, files: [] };
+  results.collections.push(record);
+  save();
+  const heading = page.getByRole('heading', { name });
+  await heading.waitFor();
+  await screenshot(`${company.toLowerCase()}-collection-created`, `${company} collection created`);
+  await heading.click();
+  await page.waitForURL(`${APP_URL}/collections/${collection.id}`);
+  stepDone(stage);
+  return record;
+}
+
+async function uploadReports(record, docs) {
+  stage = `${record.company}-upload`;
+  await page.getByRole('button', { name: 'Add Documents' }).click();
+  await page.locator('#file-upload').setInputFiles(docs.map((d) => path.join(PDF_DIR, d.filename)));
+  for (const doc of docs) await page.getByText(doc.filename, { exact: true }).first().waitFor();
+  await screenshot(`${record.company.toLowerCase()}-reports-selected`, `${record.company} 2024 and 2025 reports selected for upload`);
+  const uploaded = waitForApi('POST', `/api/collections/${record.id}/documents`, 180000);
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  const rows = await jsonOf(uploaded, 'Upload documents');
+  assert.deepEqual(rows.map((r) => r.filename).sort(), docs.map((d) => d.filename).sort(), 'Uploaded files do not match');
+  record.files = docs.map((doc) => {
+    const row = rows.find((r) => r.filename === doc.filename);
+    assert.equal(row.collection_id, record.id);
+    assert.equal(row.file_size_bytes, doc.bytes, `${doc.filename} uploaded size mismatch`);
+    assert.ok(row.document_id, `${doc.filename} has no document_id`);
+    return { filename: doc.filename, year: doc.year, document_id: row.document_id, bytes: row.file_size_bytes, chunk_count: 0 };
+  });
+  record.status = 'processing';
+  save();
+  stepDone(stage);
+}
+
+async function waitForIngestion(record) {
+  stage = `${record.company}-ingestion`;
+  const started = Date.now();
+  let current;
+  while (Date.now() - started < INGESTION_TIMEOUT_MS) {
+    await sleep(15000);
+    try {
+      // Ingestion occupies the backend event loop, so status reads can stall.
+      current = await api(`/api/collections/${record.id}`, 180000);
+    } catch (error) {
+      log(`Ingestion status read failed, retrying: ${error.message}`);
+      continue;
+    }
+    record.status = String(current.status).toLowerCase();
+    for (const file of record.files) {
+      const row = current.files.find((f) => f.document_id === file.document_id);
+      file.chunk_count = row?.chunk_count || 0;
+    }
+    save();
+    log(`${record.company} ingestion: ${record.status} ${record.files.map((f) => `${f.filename}=${f.chunk_count}`).join(' ')}`);
+    if (['completed', 'error', 'failed'].includes(record.status)) break;
+  }
+  record.ingestion_seconds = Math.round((Date.now() - started) / 1000);
+  save();
+  assert.equal(record.status, 'completed', `${record.company} ingestion ended with status ${record.status}`);
+  assert.equal(current.files.length, 2, `${record.company} collection should contain exactly two reports`);
+  for (const file of record.files) {
+    assert.ok(file.chunk_count > 0, `${file.filename} has no indexed chunks`);
+  }
+
+  await page.goto(`${APP_URL}/collections/${record.id}`, { waitUntil: 'domcontentloaded' });
+  for (const file of record.files) {
+    const row = page.getByRole('row').filter({ hasText: file.filename });
+    await row.waitFor();
+    const shown = (await row.locator('td').nth(5).innerText()).trim();
+    assert.equal(shown, String(file.chunk_count), `${file.filename} chunk count in UI does not match API`);
+  }
+  await screenshot(`${record.company.toLowerCase()}-reports-indexed`, `${record.company} reports indexed`);
+  stepDone(stage);
+}
+
+async function askQuestion(record, doc) {
+  stage = `${doc.company}-${doc.year}-search`;
+  const target = record.files.find((f) => f.filename === doc.filename);
+  const query = doc.fact.query;
+  const search = {
+    company: doc.company,
+    year: doc.year,
+    filename: doc.filename,
+    collection_id: record.id,
+    query,
+    expected_amount: doc.fact.amount,
+    currency: doc.fact.currency,
+    metric: doc.fact.metric,
+    passed: false,
+    attempts: 0,
+    citations: [],
+  };
+  results.searches.push(search);
+  save();
+
+  let problems = [];
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    search.attempts = attempt;
+    await page.goto(`${APP_URL}/collections/${record.id}`, { waitUntil: 'domcontentloaded' });
+    await page.getByTitle('Start or continue a conversation').click();
+    await page.getByRole('button', { name: /New Conversation/ }).click();
+    const input = page.getByPlaceholder('Ask a question about your documents...');
+    await input.waitFor();
+    await page.getByText(record.name).first().waitFor();
+    await input.fill(query);
+    const answered = waitForApi('POST', /^\/api\/(search|conversations\/[0-9a-f-]{36}\/messages)$/i, 180000);
+    const started = Date.now();
+    await input.press('Enter');
+    const data = await jsonOf(answered, 'Search');
+    search.seconds = Math.round((Date.now() - started) / 100) / 10;
+    search.answer = String(data.content ?? data.answer ?? '').trim();
+    search.citations = citationsFrom(data, record.files);
+
+    problems = [];
+    if (!search.answer) problems.push('empty answer');
+    if (!answerHasAmount(search.answer, doc.fact.amount)) problems.push(`answer does not contain ${doc.fact.amount}`);
+    if (!search.citations.length) problems.push('no citations returned');
+    if (search.citations.some((c) => !c.filename)) problems.push('citation from outside this collection');
+    if (search.citations.some((c) => !Number.isInteger(c.page_number) || c.page_number < 1 || !c.excerpt.trim())) {
+      problems.push('citation missing page number or excerpt');
+    }
+    const supporting = search.citations.find((c) => hasAmount(c.excerpt, doc.fact.amount));
+    if (!supporting) problems.push(`no citation contains ${doc.fact.amount}`);
+    if (!search.citations.some((c) => c.document_id === target.document_id) && !supporting) {
+      problems.push(`no citation from ${doc.filename}`);
+    }
+    search.supporting_citation = supporting ? { filename: supporting.filename, page_number: supporting.page_number } : null;
+    search.passed = problems.length === 0;
+    search.problems = problems;
+    save();
+    log(`${doc.company} ${doc.year} search attempt ${attempt}: ${search.passed ? 'ok' : problems.join('; ')}`);
+    if (search.passed) break;
+  }
+
+  const sourcesButton = page.getByRole('button', { name: /View \d+ sources?$/ }).last();
+  if (search.citations.length) {
+    await sourcesButton.waitFor();
+    await sourcesButton.scrollIntoViewIfNeeded();
+  }
+  search.screenshot = await screenshot(`${doc.company.toLowerCase()}-${doc.year}-answer`, `${doc.company} ${doc.year} search answer`);
+  if (search.citations.length) {
+    await sourcesButton.click();
+    const accordion = page.locator('.source-accordion').last();
+    await accordion.locator('.source-card').first().waitFor();
+    const titles = await accordion.locator('.source-card-title').allInnerTexts();
+    assert.deepEqual(titles.map((t) => t.trim()), search.citations.map((c) => `${c.filename} - Page ${c.page_number}`),
+      'UI citations do not match the cited documents');
+    await accordion.scrollIntoViewIfNeeded();
+    search.citations_screenshot = await screenshot(`${doc.company.toLowerCase()}-${doc.year}-citations`, `${doc.company} ${doc.year} citations`);
+  }
+  fs.writeFileSync(path.join(EVIDENCE_DIR, 'searches', `${doc.company.toLowerCase()}-${doc.year}.json`), JSON.stringify(search, null, 2));
+  save();
+  assert.ok(search.passed, `${doc.company} ${doc.year} search failed: ${problems.join('; ')}`);
+  stepDone(stage);
+}
+
+async function main() {
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    page = await context.newPage();
+    page.setDefaultTimeout(90000);
+
+    const user = await api('/api/auth/userinfo');
+    assert.ok(user.uuid, 'userinfo did not return a user id');
+    results.user_id = user.uuid;
+    await page.goto(`${APP_URL}/dashboard`, { waitUntil: 'domcontentloaded' });
+    await page.getByText(user.email).first().waitFor();
+    await page.waitForTimeout(2000);
+    await screenshot('dashboard', 'RAG Modulo dashboard');
+
+    for (const company of COMPANIES) {
+      const docs = manifest.filter((d) => d.company === company).sort((a, b) => a.year - b.year);
+      assert.deepEqual(docs.map((d) => d.year), [2024, 2025]);
+      const record = await createCollection(company);
+      await uploadReports(record, docs);
+      await waitForIngestion(record);
+      for (const doc of docs) await askQuestion(record, doc);
+    }
+
+    stage = 'collections-overview';
+    assert.equal(new Set(results.collections.map((c) => c.vector_db_name)).size, 2, 'Collections share a vector store');
+    await page.goto(`${APP_URL}/collections`, { waitUntil: 'domcontentloaded' });
+    for (const record of results.collections) await page.getByRole('heading', { name: record.name }).waitFor();
+    await screenshot('collections-overview', 'IBM and RBC collections');
+    stepDone(stage);
+  } catch (error) {
+    results.failed_stage = stage;
+    results.failure_reason = `${stage}: ${error.message}`.slice(0, 2000);
+    save();
+    if (page) await screenshot('failure', `Failure during ${stage}`).catch(() => {});
+    throw error;
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
   process.exit(1);
 });

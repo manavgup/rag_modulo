@@ -999,8 +999,8 @@ class PipelineService:
         """
         logger.debug("Generating document metadata for collection %s", collection_id)
 
-        # Get unique document IDs from results
-        doc_ids = {result.document_id for result in query_results if result.document_id is not None}
+        # Get unique document IDs in order of first appearance; callers map metadata back by position.
+        doc_ids = list(dict.fromkeys(result.document_id for result in query_results if result.document_id is not None))
 
         if not doc_ids:
             logger.debug("No document IDs found in query results")

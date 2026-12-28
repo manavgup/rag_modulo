@@ -1,581 +1,313 @@
 #!/usr/bin/env bash
 # =============================================================================
 # RAG Modulo Cloud E2E Acceptance
-# Deploys the app on the provisioned VM and runs full acceptance:
-# collections -> PDF upload -> ingestion -> search/citations -> screenshots
-# Fail-closed: DOCUMENT_VERIFICATION_ONLY is NOT a pass.
+# Deploys RAG Modulo on the provisioned VM, then drives the real UI:
+# collections -> PDF upload -> ingestion -> search with citations -> screenshots.
+# Any failed step exits non-zero.
 # =============================================================================
-set -euo pipefail
-
-error_handler() {
-    local exit_code=$?
-    local line_no=$1
-    echo ""
-    echo "!!! FATAL ERROR on line ${line_no}: exit code ${exit_code} !!!"
-    write_failure_result "Script failed at line ${line_no} (exit ${exit_code})"
-    exit "${exit_code}"
-}
-trap 'error_handler ${LINENO}' ERR
+set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 CLOUD_E2E_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+REPO_ROOT="$(cd "${CLOUD_E2E_DIR}/.." && pwd)"
 
-CLOUD_PROVIDER="${CLOUD_PROVIDER:-aws}"
+CLOUD_PROVIDER="${CLOUD_PROVIDER:?CLOUD_PROVIDER is required}"
 RUN_ID="${RUN_ID:-unknown}"
 GITHUB_SHA="${GITHUB_SHA:-unknown}"
-EVIDENCE_DIR="${EVIDENCE_DIR:-evidence/${CLOUD_PROVIDER}}"
-
-# Prefer VM_IP; fall back to INSTANCE_IP for older workflow env names
+EVIDENCE_DIR="$(realpath -m "${EVIDENCE_DIR:-evidence/${CLOUD_PROVIDER}}")"
 VM_IP="${VM_IP:-${INSTANCE_IP:-}}"
 SSH_USER="${SSH_USER:-}"
 SSH_KEY_FILE="${SSH_KEY_FILE:-}"
+PLAYWRIGHT_DIR="${PLAYWRIGHT_DIR:-/tmp/cloud-e2e-playwright}"
+
+BACKEND_IMAGE="${BACKEND_IMAGE:-ghcr.io/manavgup/rag_modulo/backend:latest}"
+FRONTEND_IMAGE="${FRONTEND_IMAGE:-ghcr.io/manavgup/rag_modulo/frontend:latest}"
+WATSONX_APIKEY="${WATSONX_APIKEY:-}"
+WATSONX_INSTANCE_ID="${WATSONX_INSTANCE_ID:-${WATSONX_PROJECT_ID:-}}"
+WATSONX_URL="${WATSONX_URL:-https://us-south.ml.cloud.ibm.com}"
+WATSONX_URL="${WATSONX_URL%/}"
+
+CLOUD_INIT_TIMEOUT="${CLOUD_INIT_TIMEOUT:-600}"
+APP_HEALTH_TIMEOUT="${APP_HEALTH_TIMEOUT:-900}"
+INGESTION_TIMEOUT="${INGESTION_TIMEOUT:-1500}"
 
 MANIFEST_FILE="${CLOUD_E2E_DIR}/annual-reports.json"
-COMPOSE_FILE="${CLOUD_E2E_DIR}/docker-compose.yml"
-MOCK_USER_ID="9bae4a21-718b-4c8b-bdd2-22857779a85b"
-AUTH_HEADER="Authorization: Bearer dev-bypass-auth"
+RESULTS_FILE="${EVIDENCE_DIR}/acceptance-results.json"
+WORK_DIR="$(mktemp -d /tmp/cloud-e2e.XXXXXX)"
+STAGE="preflight"
+FAILURE_REASON=""
+TUNNEL_PID=""
+DEPLOYED=0
 
-CLOUD_INIT_TIMEOUT="${CLOUD_INIT_TIMEOUT:-480}"
-APP_HEALTH_TIMEOUT="${APP_HEALTH_TIMEOUT:-600}"
-INGESTION_TIMEOUT="${INGESTION_TIMEOUT:-900}"
+mkdir -p "${EVIDENCE_DIR}/screenshots" "${EVIDENCE_DIR}/searches" "${EVIDENCE_DIR}/logs" "${WORK_DIR}/pdfs"
 
-START_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+log() { echo "[$(date -u +%H:%M:%S)] $*"; }
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
-mkdir -p "${EVIDENCE_DIR}/screenshots" "${EVIDENCE_DIR}/logs" "${EVIDENCE_DIR}/searches" "${EVIDENCE_DIR}/pdfs"
-
-write_failure_result() {
-    local reason="$1"
-    rm -rf "${EVIDENCE_DIR}/pdfs"
-    cat > "${EVIDENCE_DIR}/acceptance-results.json" << EOF
-{
-  "metadata": {
-    "run_id": "${RUN_ID}",
-    "github_sha": "${GITHUB_SHA}",
-    "cloud_provider": "${CLOUD_PROVIDER}",
-    "vm_ip": "${VM_IP:-}",
-    "started_at": "${START_TIME}",
-    "completed_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  },
-  "overall_status": "FAILED",
-  "failure_reason": $(jq -Rn --arg r "${reason}" '$r'),
-  "document_verification": {"status": "unknown"},
-  "collections": {"status": "failed", "created": 0},
-  "documents": {"status": "failed", "uploaded": 0},
-  "search_tests": {"status": "failed", "completed": 0},
-  "screenshots": {"status": "failed", "captured": 0},
-  "notes": ["Full app deployment and acceptance is required. DOCUMENT_VERIFICATION_ONLY is not a pass."]
-}
-EOF
-    cp "${EVIDENCE_DIR}/acceptance-results.json" "${EVIDENCE_DIR}/acceptance-result.json" 2>/dev/null || true
+update_results() {
+    jq "$@" "${RESULTS_FILE}" > "${RESULTS_FILE}.tmp"
+    mv "${RESULTS_FILE}.tmp" "${RESULTS_FILE}"
 }
 
-echo "=============================================================================="
-echo "RAG Modulo Cloud E2E Acceptance"
-echo "Provider : ${CLOUD_PROVIDER}"
-echo "Run ID   : ${RUN_ID}"
-echo "Commit   : ${GITHUB_SHA}"
-echo "VM IP    : ${VM_IP:-NOT SET}"
-echo "SSH User : ${SSH_USER:-NOT SET}"
-echo "Evidence : ${EVIDENCE_DIR}"
-echo "=============================================================================="
+fail() {
+    FAILURE_REASON="$1"
+    log "FAIL [${STAGE}]: $1"
+    exit 1
+}
 
-for cmd in jq curl sha256sum ssh scp; do
-    if ! command -v "$cmd" >/dev/null 2>&1; then
-        echo "ERROR: Required command '${cmd}' not found"
-        write_failure_result "Missing required command: ${cmd}"
-        exit 1
+SSH_OPTS=(-i "${SSH_KEY_FILE}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+    -o LogLevel=ERROR -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=6
+    -o BatchMode=yes)
+
+remote() { ssh -n "${SSH_OPTS[@]}" "${SSH_USER}@${VM_IP}" "$@"; }
+remote_stdin() { ssh "${SSH_OPTS[@]}" "${SSH_USER}@${VM_IP}" "$@"; }
+
+redact() {
+    python3 -c '
+import os, sys
+secrets = [os.environ.get(k, "") for k in ("WATSONX_APIKEY", "WATSONX_INSTANCE_ID")]
+secrets = [s for s in secrets if s]
+for line in sys.stdin:
+    if "sqlalchemy.engine" in line or "api_key" in line:
+        continue
+    for s in secrets:
+        line = line.replace(s, "***")
+    sys.stdout.write(line)
+'
+}
+
+capture_stack_logs() {
+    [ "${DEPLOYED}" = 1 ] || return 0
+    timeout 60 ssh -n "${SSH_OPTS[@]}" "${SSH_USER}@${VM_IP}" \
+        "cd ~/rag-e2e && sudo docker compose ps -a && sudo docker compose logs --no-color --tail 400 backend milvus frontend" \
+        2>&1 | redact > "${EVIDENCE_DIR}/logs/stack.log" || true
+}
+
+on_exit() {
+    local code=$?
+    set +e
+    [ -n "${TUNNEL_PID}" ] && kill "${TUNNEL_PID}" 2>/dev/null
+    local status
+    status="$(jq -r '.overall_status // "FAILED"' "${RESULTS_FILE}" 2>/dev/null || echo FAILED)"
+    if [ "${code}" -ne 0 ] || [ "${status}" != "PASSED" ]; then
+        [ "${code}" -eq 0 ] && code=1
+        capture_stack_logs
+        update_results --arg reason "${FAILURE_REASON:-Stage ${STAGE} failed (exit ${code})}" \
+            --arg stage "${STAGE}" --arg at "$(now)" \
+            '.overall_status = "FAILED"
+             | .failure_reason = (.failure_reason // $reason)
+             | .failed_stage = (.failed_stage // $stage)
+             | .metadata.completed_at = $at'
+        log "Acceptance FAILED: $(jq -r '.failure_reason' "${RESULTS_FILE}")"
     fi
+    rm -rf "${WORK_DIR}"
+    exit "${code}"
+}
+
+jq -n --arg run_id "${RUN_ID}" --arg sha "${GITHUB_SHA}" --arg cloud "${CLOUD_PROVIDER}" \
+    --arg ip "${VM_IP}" --arg at "$(now)" \
+    '{metadata: {run_id: $run_id, github_sha: $sha, cloud_provider: $cloud, vm_ip: $ip, started_at: $at},
+      overall_status: "RUNNING", steps: []}' > "${RESULTS_FILE}"
+trap on_exit EXIT
+trap 'FAILURE_REASON="Acceptance run was terminated during ${STAGE}"; exit 143' TERM INT
+trap 'FAILURE_REASON="${FAILURE_REASON:-Command failed at line ${LINENO}: ${BASH_COMMAND}}"' ERR
+
+step_done() {
+    update_results --arg s "$1" --arg at "$(now)" '.steps += [{name: $s, status: "PASSED", at: $at}]'
+    log "PASS: $1"
+}
+
+export WATSONX_APIKEY WATSONX_INSTANCE_ID
+
+# -----------------------------------------------------------------------------
+log "Starting ${CLOUD_PROVIDER} acceptance for run ${RUN_ID} on ${VM_IP:-<unset>}"
+[ -n "${VM_IP}" ] || fail "VM_IP is not set"
+[ -n "${SSH_USER}" ] || fail "SSH_USER is not set"
+[ -s "${SSH_KEY_FILE}" ] || fail "SSH key file is missing"
+[ -n "${WATSONX_APIKEY}" ] || fail "WATSONX_APIKEY secret is not set"
+[ -n "${WATSONX_INSTANCE_ID}" ] || fail "WATSONX_INSTANCE_ID secret is not set"
+[ -d "${PLAYWRIGHT_DIR}/node_modules/playwright" ] || fail "Playwright is not installed in ${PLAYWRIGHT_DIR}"
+
+jq -e '[.documents[] | "\(.company):\(.year)"] | sort == ["IBM:2024","IBM:2025","RBC:2024","RBC:2025"]' \
+    "${MANIFEST_FILE}" > /dev/null || fail "Manifest must list IBM and RBC 2024 and 2025 reports"
+
+# Pick models that the WatsonX region currently serves.
+STAGE="model-selection"
+curl -fsS --retry 3 --max-time 60 \
+    "${WATSONX_URL}/ml/v1/foundation_model_specs?version=2024-05-01&limit=200" > "${WORK_DIR}/models.json" \
+    || fail "Could not read the WatsonX model catalog at ${WATSONX_URL}"
+
+pick_model() {
+    local function="$1"; shift
+    local candidate
+    for candidate in "$@"; do
+        if jq -e --arg id "${candidate}" --arg fn "${function}" '
+            any(.resources[]; .model_id == $id
+                and any(.functions[]; .id == $fn)
+                and ((.lifecycle // []) | map(.id) | (index("withdrawn") or index("deprecated")) | not))' \
+            "${WORK_DIR}/models.json" > /dev/null; then
+            echo "${candidate}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+RAG_LLM="${RAG_LLM:-$(pick_model text_generation \
+    meta-llama/llama-3-3-70b-instruct \
+    meta-llama/llama-4-maverick-17b-128e-instruct-fp8 \
+    mistralai/mistral-small-3-1-24b-instruct-2503 \
+    ibm/granite-4-h-small)}" || fail "No supported WatsonX generation model is available"
+EMBEDDING_MODEL="${EMBEDDING_MODEL:-$(pick_model embedding \
+    ibm/granite-embedding-278m-multilingual \
+    intfloat/multilingual-e5-large)}" || fail "No supported WatsonX embedding model is available"
+EMBEDDING_DIM="$(jq -r --arg id "${EMBEDDING_MODEL}" \
+    '.resources[] | select(.model_id == $id) | .embedding_dimension' "${WORK_DIR}/models.json")"
+[[ "${EMBEDDING_DIM}" =~ ^[0-9]+$ ]] || fail "Unknown embedding dimension for ${EMBEDDING_MODEL}"
+log "Using generation model ${RAG_LLM} and embedding model ${EMBEDDING_MODEL} (${EMBEDDING_DIM} dims)"
+step_done "preflight"
+
+# -----------------------------------------------------------------------------
+STAGE="document-verification"
+jq -c '.documents[]' "${MANIFEST_FILE}" > "${WORK_DIR}/docs.jsonl"
+VERIFIED='[]'
+while IFS= read -r doc; do
+    filename="$(jq -r .filename <<< "${doc}")"
+    url="$(jq -r .url <<< "${doc}")"
+    expected_sha="$(jq -r .sha256 <<< "${doc}")"
+    expected_bytes="$(jq -r .bytes <<< "${doc}")"
+    target="${WORK_DIR}/pdfs/${filename}"
+    log "Downloading ${filename}"
+    curl -fsSL --retry 4 --retry-delay 5 --max-time 180 --proto '=https' --proto-redir '=https' \
+        -A 'Mozilla/5.0 (X11; Linux x86_64) rag-modulo-e2e' -o "${target}" "${url}" \
+        || fail "Download failed for ${filename}"
+    actual_sha="$(sha256sum "${target}" | cut -d' ' -f1)"
+    actual_bytes="$(stat -c %s "${target}")"
+    [ "${actual_sha}" = "${expected_sha}" ] || fail "SHA256 mismatch for ${filename}: ${actual_sha}"
+    [ "${actual_bytes}" = "${expected_bytes}" ] || fail "Size mismatch for ${filename}: ${actual_bytes}"
+    [ "$(head -c 4 "${target}")" = "%PDF" ] || fail "${filename} is not a PDF"
+    VERIFIED="$(jq -c --argjson d "${doc}" '. + [($d | {company, year, filename, url, bytes, pages, sha256, verified: true})]' <<< "${VERIFIED}")"
+done < "${WORK_DIR}/docs.jsonl"
+update_results --argjson docs "${VERIFIED}" \
+    '.document_verification = {status: "PASSED", verified_documents: ($docs | length), total_documents: 4, documents: $docs}'
+step_done "document-verification"
+
+# -----------------------------------------------------------------------------
+STAGE="cloud-init"
+log "Waiting for cloud-init and Docker on ${VM_IP}"
+deadline=$((SECONDS + CLOUD_INIT_TIMEOUT))
+until remote 'test -s ~/e2e/cloud-init-ready.json && sudo docker compose version > /dev/null' 2>/dev/null; do
+    if [ "${SECONDS}" -ge "${deadline}" ]; then
+        remote 'sudo tail -n 80 /var/log/cloud-init-output.log' > "${EVIDENCE_DIR}/logs/cloud-init.log" 2>&1 || true
+        fail "Cloud-init/Docker not ready within ${CLOUD_INIT_TIMEOUT}s"
+    fi
+    sleep 10
 done
-
-if [[ -z "${VM_IP}" ]]; then
-    write_failure_result "VM_IP/INSTANCE_IP not set"
-    exit 1
-fi
-if [[ -z "${SSH_USER}" ]]; then
-    write_failure_result "SSH_USER not set"
-    exit 1
-fi
-if [[ -z "${SSH_KEY_FILE}" || ! -f "${SSH_KEY_FILE}" ]]; then
-    write_failure_result "SSH_KEY_FILE missing or not found: ${SSH_KEY_FILE:-}"
-    exit 1
-fi
-chmod 600 "${SSH_KEY_FILE}"
-
-if [[ ! -f "${MANIFEST_FILE}" ]]; then
-    write_failure_result "Manifest not found: ${MANIFEST_FILE}"
-    exit 1
-fi
-if [[ ! -f "${COMPOSE_FILE}" ]]; then
-    write_failure_result "Compose file not found: ${COMPOSE_FILE}"
-    exit 1
-fi
-
-ssh_opts=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -i "${SSH_KEY_FILE}")
-
-ssh_cmd() {
-    ssh "${ssh_opts[@]}" "${SSH_USER}@${VM_IP}" "$@"
-}
-
-scp_to_vm() {
-    scp "${ssh_opts[@]}" "$1" "${SSH_USER}@${VM_IP}:$2"
-}
-
-api() {
-    # Call API through SSH on the VM (avoids exposing dependence on public routing alone)
-    local method="$1"
-    local path="$2"
-    local data="${3:-}"
-    if [[ -n "${data}" ]]; then
-        ssh_cmd "curl -sfS -X ${method} 'http://127.0.0.1:8000${path}' -H '${AUTH_HEADER}' -H 'Content-Type: application/json' -d $(printf '%q' "${data}")"
-    else
-        ssh_cmd "curl -sfS -X ${method} 'http://127.0.0.1:8000${path}' -H '${AUTH_HEADER}' -H 'Content-Type: application/json'"
-    fi
-}
+remote 'cat ~/e2e/cloud-init-ready.json' > "${EVIDENCE_DIR}/cloud-init-ready.json"
+step_done "cloud-init"
 
 # -----------------------------------------------------------------------------
-# Step 1: Wait for cloud-init / Docker
-# -----------------------------------------------------------------------------
-echo ""
-echo ">>> Step 1: Waiting for cloud-init and Docker..."
-cloud_init_start=$(date +%s)
-ready=false
-while (( $(date +%s) - cloud_init_start < CLOUD_INIT_TIMEOUT )); do
-    if ssh_cmd 'test -f "$HOME/e2e/cloud-init-ready.json" && sudo docker --version && sudo docker compose version' >/dev/null 2>&1; then
-        ready=true
-        break
-    fi
-    echo "  waiting... ($(( $(date +%s) - cloud_init_start ))s)"
+STAGE="deploy"
+log "Deploying RAG Modulo stack"
+mkdir -p "${WORK_DIR}/stack"
+cp "${CLOUD_E2E_DIR}/docker-compose.yml" "${WORK_DIR}/stack/docker-compose.yml"
+mkdir -p "${WORK_DIR}/stack/backend"
+(cd "${REPO_ROOT}/backend" && tar --exclude='__pycache__' -cf - main.py healthcheck.py rag_solution auth core cli vectordbs) \
+    | tar -C "${WORK_DIR}/stack/backend" -xf -
+# Long-running RAG answers need more than nginx's default 60s proxy timeout.
+sed 's#proxy_pass http://backend:8000;#proxy_pass http://backend:8000;\n        proxy_read_timeout 300s;\n        proxy_send_timeout 300s;#' \
+    "${REPO_ROOT}/frontend/default.conf" > "${WORK_DIR}/stack/nginx.conf"
+grep -q 'proxy_read_timeout 300s' "${WORK_DIR}/stack/nginx.conf" || fail "Could not prepare nginx config"
+
+(
+    umask 077
+    cat > "${WORK_DIR}/stack/.env" << EOF
+BACKEND_IMAGE=${BACKEND_IMAGE}
+FRONTEND_IMAGE=${FRONTEND_IMAGE}
+COLLECTIONDB_PASS=$(openssl rand -hex 16)
+MINIO_ROOT_PASSWORD=$(openssl rand -hex 16)
+JWT_SECRET_KEY=$(openssl rand -hex 32)
+WATSONX_APIKEY=${WATSONX_APIKEY}
+WATSONX_INSTANCE_ID=${WATSONX_INSTANCE_ID}
+WATSONX_URL=${WATSONX_URL}
+RAG_LLM=${RAG_LLM}
+EMBEDDING_MODEL=${EMBEDDING_MODEL}
+EMBEDDING_DIM=${EMBEDDING_DIM}
+EOF
+)
+tar -C "${WORK_DIR}/stack" -cf - . | remote_stdin 'mkdir -p ~/rag-e2e && tar -C ~/rag-e2e -xf - && chmod 600 ~/rag-e2e/.env'
+rm -f "${WORK_DIR}/stack/.env"
+DEPLOYED=1
+
+for attempt in 1 2 3; do
+    if remote "sudo docker pull --quiet '${BACKEND_IMAGE}' && cd ~/rag-e2e && sudo docker compose pull --quiet --ignore-buildable"; then break; fi
+    [ "${attempt}" -lt 3 ] || fail "Docker image pull failed"
     sleep 15
 done
-
-ssh_cmd "sudo cat /var/log/cloud-init-output.log 2>/dev/null || true" > "${EVIDENCE_DIR}/logs/cloud-init-output.log" || true
-
-if [[ "${ready}" != "true" ]]; then
-    write_failure_result "Cloud-init/Docker not ready within ${CLOUD_INIT_TIMEOUT}s"
-    exit 1
-fi
-ssh_cmd 'cat "$HOME/e2e/cloud-init-ready.json"' | tee "${EVIDENCE_DIR}/cloud-init-ready.json"
-echo "  cloud-init ready"
+image_lock="$(remote "sudo docker run --rm --entrypoint sha256sum '${BACKEND_IMAGE}' /app/poetry.lock" | cut -d' ' -f1)"
+[ "${image_lock}" = "$(sha256sum "${REPO_ROOT}/poetry.lock" | cut -d' ' -f1)" ] \
+    || fail "${BACKEND_IMAGE} was built from a different poetry.lock than this commit"
+remote 'cd ~/rag-e2e && sudo docker compose build --quiet backend' || fail "Backend image build failed"
+remote 'cd ~/rag-e2e && sudo docker compose up -d' || fail "docker compose up failed"
+step_done "deploy"
 
 # -----------------------------------------------------------------------------
-# Step 2: Deploy RAG Modulo stack on the VM
-# -----------------------------------------------------------------------------
-echo ""
-echo ">>> Step 2: Deploying RAG Modulo stack on VM..."
-ssh_cmd 'mkdir -p "$HOME/rag-e2e/pdfs"'
+STAGE="health"
+log "Opening SSH tunnel to the app"
+ssh -N "${SSH_OPTS[@]}" -o ExitOnForwardFailure=yes \
+    -L 127.0.0.1:13000:127.0.0.1:3000 -L 127.0.0.1:18000:127.0.0.1:8000 \
+    "${SSH_USER}@${VM_IP}" < /dev/null &
+TUNNEL_PID=$!
 
-# Transfer compose file
-scp_to_vm "${COMPOSE_FILE}" "~/rag-e2e/docker-compose.yml"
-
-# Write .env on the VM (LLM secrets from GitHub Actions env if present)
-ssh_cmd 'cat > "$HOME/rag-e2e/.env"' << EOF
-COLLECTIONDB_NAME=rag_modulo
-COLLECTIONDB_USER=rag_modulo_user
-COLLECTIONDB_PASS=rag_modulo_password
-MINIO_ROOT_USER=minioadmin
-MINIO_ROOT_PASSWORD=minioadmin
-JWT_SECRET_KEY=e2e-cloud-jwt-secret-${RUN_ID}
-BACKEND_IMAGE=${BACKEND_IMAGE:-ghcr.io/manavgup/rag_modulo/backend:latest}
-FRONTEND_IMAGE=${FRONTEND_IMAGE:-ghcr.io/manavgup/rag_modulo/frontend:latest}
-WATSONX_APIKEY=${WATSONX_APIKEY:-}
-WATSONX_URL=${WATSONX_URL:-https://us-south.ml.cloud.ibm.com}
-WATSONX_INSTANCE_ID=${WATSONX_INSTANCE_ID:-}
-WATSONX_PROJECT_ID=${WATSONX_PROJECT_ID:-}
-OPENAI_API_KEY=${OPENAI_API_KEY:-}
-ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-RAG_LLM=${RAG_LLM:-ibm/granite-3-8b-instruct}
-EOF
-
-echo "  Pulling images and starting compose stack (this can take several minutes)..."
-ssh_cmd 'cd "$HOME/rag-e2e" && sudo docker compose pull && sudo docker compose up -d' \
-    | tee "${EVIDENCE_DIR}/logs/deploy.log"
-
-# -----------------------------------------------------------------------------
-# Step 3: Wait for backend + frontend health
-# -----------------------------------------------------------------------------
-echo ""
-echo ">>> Step 3: Waiting for application health..."
-app_start=$(date +%s)
-backend_ok=false
-frontend_ok=false
-
-while (( $(date +%s) - app_start < APP_HEALTH_TIMEOUT )); do
-    if ssh_cmd "curl -sfS http://127.0.0.1:8000/api/health >/dev/null" 2>/dev/null; then
-        backend_ok=true
-    fi
-    if ssh_cmd "curl -sfS http://127.0.0.1:3000 >/dev/null" 2>/dev/null; then
-        frontend_ok=true
-    fi
-    if [[ "${backend_ok}" == "true" && "${frontend_ok}" == "true" ]]; then
+APP_URL="http://127.0.0.1:13000"
+API_URL="http://127.0.0.1:18000"
+deadline=$((SECONDS + APP_HEALTH_TIMEOUT))
+while :; do
+    kill -0 "${TUNNEL_PID}" 2>/dev/null || fail "SSH tunnel exited"
+    backend_code="$(curl -s -o "${WORK_DIR}/health.json" -w '%{http_code}' --max-time 20 "${API_URL}/api/health" || true)"
+    frontend_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "${APP_URL}/" || true)"
+    proxy_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "${APP_URL}/api/health" || true)"
+    if [ "${backend_code}" = 200 ] && [ "${frontend_code}" = 200 ] && [ "${proxy_code}" = 200 ]; then
         break
     fi
-    echo "  backend=${backend_ok} frontend=${frontend_ok} ($(( $(date +%s) - app_start ))s)"
-    sleep 15
+    if [ "${SECONDS}" -ge "${deadline}" ]; then
+        detail="$(head -c 400 "${WORK_DIR}/health.json" 2>/dev/null | redact || true)"
+        fail "App not healthy within ${APP_HEALTH_TIMEOUT}s (backend=${backend_code}, frontend=${frontend_code}, proxy=${proxy_code}) ${detail}"
+    fi
+    log "Waiting for app health (backend=${backend_code}, frontend=${frontend_code}, proxy=${proxy_code})"
+    sleep 10
 done
 
-ssh_cmd 'cd "$HOME/rag-e2e" && sudo docker compose ps' > "${EVIDENCE_DIR}/logs/docker-ps.log" || true
-ssh_cmd 'cd "$HOME/rag-e2e" && sudo docker compose logs --tail=200' > "${EVIDENCE_DIR}/logs/docker-logs.log" || true
-
-if [[ "${backend_ok}" != "true" ]]; then
-    write_failure_result "Backend health check failed within ${APP_HEALTH_TIMEOUT}s"
-    exit 1
-fi
-if [[ "${frontend_ok}" != "true" ]]; then
-    write_failure_result "Frontend health check failed within ${APP_HEALTH_TIMEOUT}s"
-    exit 1
-fi
-echo "  backend and frontend healthy"
+SERVICES="$(remote 'cd ~/rag-e2e && sudo docker compose ps --format json' | jq -s '[.[] | {service: .Service, image: .Image, state: .State, health: .Health}]')"
+DIGESTS="$(remote "sudo docker image inspect --format '{{index .RepoDigests 0}}' '${BACKEND_IMAGE}' '${FRONTEND_IMAGE}'" | jq -R . | jq -s .)"
+update_results --slurpfile health "${WORK_DIR}/health.json" --argjson services "${SERVICES}" \
+    --argjson digests "${DIGESTS}" --arg llm "${RAG_LLM}" --arg emb "${EMBEDDING_MODEL}" --argjson dim "${EMBEDDING_DIM}" \
+    '.deployment = {status: "PASSED", backend_health: $health[0], frontend_status: 200, services: $services,
+                    image_digests: $digests, generation_model: $llm, embedding_model: $emb, embedding_dim: $dim}'
+step_done "health"
 
 # -----------------------------------------------------------------------------
-# Step 4: Download + verify annual reports
-# -----------------------------------------------------------------------------
-echo ""
-echo ">>> Step 4: Downloading and verifying annual reports..."
-jq empty "${MANIFEST_FILE}"
-DOC_COUNT=$(jq '.documents | length' "${MANIFEST_FILE}")
-if [[ "${DOC_COUNT}" != "4" ]]; then
-    write_failure_result "Expected 4 documents in manifest, found ${DOC_COUNT}"
-    exit 1
-fi
-
-VERIFIED_COUNT=0
-VERIFIED_DOCS_FILE="${EVIDENCE_DIR}/verified-documents.jsonl"
-: > "${VERIFIED_DOCS_FILE}"
-
-while IFS= read -r row; do
-    FILENAME=$(echo "$row" | jq -r '.filename')
-    URL=$(echo "$row" | jq -r '.url')
-    EXPECTED_SHA=$(echo "$row" | jq -r '.sha256')
-    EXPECTED_BYTES=$(echo "$row" | jq -r '.bytes')
-    COMPANY=$(echo "$row" | jq -r '.company')
-    YEAR=$(echo "$row" | jq -r '.year')
-    DEST="${EVIDENCE_DIR}/pdfs/${FILENAME}"
-
-    echo "  Downloading ${FILENAME} (${COMPANY} ${YEAR})..."
-    curl -fsSL --proto '=https' --max-time 180 --retry 3 -o "${DEST}" "${URL}"
-    ACTUAL_BYTES=$(wc -c < "${DEST}" | tr -d ' ')
-    ACTUAL_SHA=$(sha256sum "${DEST}" | awk '{print $1}')
-
-    if [[ "${ACTUAL_SHA}" != "${EXPECTED_SHA}" ]]; then
-        write_failure_result "SHA256 mismatch for ${FILENAME}"
-        exit 1
-    fi
-    if [[ "${ACTUAL_BYTES}" != "${EXPECTED_BYTES}" ]]; then
-        echo "  WARNING: byte size mismatch for ${FILENAME}: expected ${EXPECTED_BYTES}, got ${ACTUAL_BYTES}"
-    fi
-
-    echo "  ✓ ${FILENAME} verified"
-    VERIFIED_COUNT=$((VERIFIED_COUNT + 1))
-    echo "$row" | jq -c --argjson verified true '. + {verified: $verified}' >> "${VERIFIED_DOCS_FILE}"
-    scp_to_vm "${DEST}" "~/rag-e2e/pdfs/${FILENAME}"
-done < <(jq -c '.documents[]' "${MANIFEST_FILE}")
-
-if [[ "${VERIFIED_COUNT}" -ne 4 ]]; then
-    write_failure_result "Only verified ${VERIFIED_COUNT}/4 documents"
-    exit 1
-fi
-echo "  All 4 documents verified and copied to VM"
+STAGE="browser-acceptance"
+NODE_PATH="${PLAYWRIGHT_DIR}/node_modules" \
+APP_URL="${APP_URL}" API_URL="${API_URL}" \
+EVIDENCE_DIR="${EVIDENCE_DIR}" RESULTS_FILE="${RESULTS_FILE}" \
+MANIFEST_FILE="${MANIFEST_FILE}" PDF_DIR="${WORK_DIR}/pdfs" \
+CLOUD_PROVIDER="${CLOUD_PROVIDER}" RUN_ID="${RUN_ID}" INGESTION_TIMEOUT="${INGESTION_TIMEOUT}" \
+    node "${SCRIPT_DIR}/capture-screenshots.mjs" < /dev/null || fail "Browser acceptance failed"
 
 # -----------------------------------------------------------------------------
-# Step 5: Create IBM and RBC collections
-# -----------------------------------------------------------------------------
-echo ""
-echo ">>> Step 5: Creating IBM and RBC collections..."
+STAGE="final-verification"
+jq -e '
+    (.collections | length) == 2
+    and ([.collections[].files[]] | length) == 4
+    and all(.collections[].files[]; .chunk_count > 0)
+    and (.searches | length) == 4
+    and all(.searches[]; .passed and (.citations | length) > 0)
+    and (.screenshots | length) >= 8
+' "${RESULTS_FILE}" > /dev/null || fail "Acceptance evidence is incomplete"
+while IFS= read -r shot; do
+    [ -s "${EVIDENCE_DIR}/screenshots/${shot}" ] || fail "Screenshot ${shot} is missing"
+done < <(jq -r '.screenshots[].file' "${RESULTS_FILE}")
 
-create_collection() {
-    local name="$1"
-    local payload
-    payload=$(jq -nc --arg name "${name}" '{name: $name, is_private: false}')
-    api POST "/api/collections" "${payload}"
-}
-
-IBM_RESP=$(create_collection "IBM Annual Reports")
-RBC_RESP=$(create_collection "RBC Annual Reports")
-echo "${IBM_RESP}" | tee "${EVIDENCE_DIR}/ibm-collection.json" >/dev/null
-echo "${RBC_RESP}" | tee "${EVIDENCE_DIR}/rbc-collection.json" >/dev/null
-
-IBM_COLLECTION_ID=$(echo "${IBM_RESP}" | jq -r '.id // empty')
-RBC_COLLECTION_ID=$(echo "${RBC_RESP}" | jq -r '.id // empty')
-
-if [[ -z "${IBM_COLLECTION_ID}" || -z "${RBC_COLLECTION_ID}" ]]; then
-    write_failure_result "Failed to create IBM/RBC collections"
-    exit 1
-fi
-echo "  IBM collection: ${IBM_COLLECTION_ID}"
-echo "  RBC collection: ${RBC_COLLECTION_ID}"
-COLLECTIONS_CREATED=2
-
-# -----------------------------------------------------------------------------
-# Step 6: Upload 2024 + 2025 PDFs to each collection
-# -----------------------------------------------------------------------------
-echo ""
-echo ">>> Step 6: Uploading annual reports..."
-
-upload_pdf() {
-    local collection_id="$1"
-    local filename="$2"
-    ssh_cmd "curl -sfS -X POST 'http://127.0.0.1:8000/api/collections/${collection_id}/documents' \
-        -H '${AUTH_HEADER}' \
-        -F \"files=@\${HOME}/rag-e2e/pdfs/${filename}\""
-}
-
-DOCUMENTS_UPLOADED=0
-for year in 2024 2025; do
-    resp=$(upload_pdf "${IBM_COLLECTION_ID}" "ibm-${year}-full.pdf")
-    echo "${resp}" > "${EVIDENCE_DIR}/upload-ibm-${year}.json"
-    echo "  ✓ uploaded ibm-${year}-full.pdf"
-    DOCUMENTS_UPLOADED=$((DOCUMENTS_UPLOADED + 1))
-done
-for year in 2024 2025; do
-    resp=$(upload_pdf "${RBC_COLLECTION_ID}" "rbc-${year}-full.pdf")
-    echo "${resp}" > "${EVIDENCE_DIR}/upload-rbc-${year}.json"
-    echo "  ✓ uploaded rbc-${year}-full.pdf"
-    DOCUMENTS_UPLOADED=$((DOCUMENTS_UPLOADED + 1))
-done
-
-if [[ "${DOCUMENTS_UPLOADED}" -ne 4 ]]; then
-    write_failure_result "Uploaded ${DOCUMENTS_UPLOADED}/4 documents"
-    exit 1
-fi
-
-# -----------------------------------------------------------------------------
-# Step 7: Wait for ingestion / indexing
-# -----------------------------------------------------------------------------
-echo ""
-echo ">>> Step 7: Waiting for document ingestion..."
-
-collection_ready() {
-    local collection_id="$1"
-    local expected_files="$2"
-    local info
-    info=$(api GET "/api/collections/${collection_id}" || true)
-    if [[ -z "${info}" ]]; then
-        return 1
-    fi
-    echo "${info}" > "${EVIDENCE_DIR}/collection-${collection_id}.json"
-    local status file_count chunked
-    status=$(echo "${info}" | jq -r '.status // empty')
-    file_count=$(echo "${info}" | jq '.files | length // 0')
-    chunked=$(echo "${info}" | jq '[.files[]? | select((.chunk_count // 0) > 0)] | length')
-    echo "  collection ${collection_id}: status=${status} files=${file_count} chunked=${chunked}"
-    [[ "${file_count}" -ge "${expected_files}" && "${chunked}" -ge "${expected_files}" ]]
-}
-
-ingest_start=$(date +%s)
-ibm_ready=false
-rbc_ready=false
-while (( $(date +%s) - ingest_start < INGESTION_TIMEOUT )); do
-    if collection_ready "${IBM_COLLECTION_ID}" 2; then ibm_ready=true; fi
-    if collection_ready "${RBC_COLLECTION_ID}" 2; then rbc_ready=true; fi
-    if [[ "${ibm_ready}" == "true" && "${rbc_ready}" == "true" ]]; then
-        break
-    fi
-    sleep 20
-done
-
-if [[ "${ibm_ready}" != "true" || "${rbc_ready}" != "true" ]]; then
-    write_failure_result "Document ingestion did not complete (ibm=${ibm_ready}, rbc=${rbc_ready})"
-    exit 1
-fi
-echo "  ingestion complete for IBM and RBC"
-
-# -----------------------------------------------------------------------------
-# Step 8: Real search / RAG queries with citation checks
-# -----------------------------------------------------------------------------
-echo ""
-echo ">>> Step 8: Running search/RAG queries..."
-
-SEARCHES_COMPLETED=0
-SEARCH_RESULTS_FILE="${EVIDENCE_DIR}/search-summary.json"
-echo '[]' > "${SEARCH_RESULTS_FILE}"
-
-run_search() {
-    local company="$1"
-    local year="$2"
-    local collection_id="$3"
-    local query="$4"
-    local expected_amount="$5"
-
-    local payload
-    payload=$(jq -nc \
-        --arg q "${query}" \
-        --arg cid "${collection_id}" \
-        --arg uid "${MOCK_USER_ID}" \
-        '{question: $q, collection_id: $cid, user_id: $uid}')
-
-    echo "  Searching (${company} ${year}): ${query}"
-    local response
-    if ! response=$(api POST "/api/search" "${payload}"); then
-        echo "  ✗ search request failed for ${company} ${year}"
-        return 1
-    fi
-
-    local out="${EVIDENCE_DIR}/searches/${company}-${year}.json"
-    echo "${response}" | tee "${out}" >/dev/null
-
-    local answer docs_count
-    answer=$(echo "${response}" | jq -r '.answer // empty')
-    docs_count=$(echo "${response}" | jq '.documents | length // 0')
-    local has_citations
-    has_citations=$(echo "${response}" | jq '(.query_results | length // 0) > 0 or (.documents | length // 0) > 0 or (.structured_answer != null)')
-
-    if [[ -z "${answer}" ]]; then
-        echo "  ✗ empty answer for ${company} ${year}"
-        return 1
-    fi
-
-    # Normalize amount match: allow 16240 or 16,240 or 16.240
-    local amount_plain
-    amount_plain=$(echo "${expected_amount}" | tr -d ',')
-    if ! echo "${answer}" | grep -Eq "${expected_amount}|${amount_plain}"; then
-        echo "  ✗ answer missing expected amount ${expected_amount}"
-        echo "    answer excerpt: $(echo "${answer}" | head -c 300)"
-        return 1
-    fi
-    if [[ "${has_citations}" != "true" ]]; then
-        echo "  ✗ no citations/documents returned for ${company} ${year}"
-        return 1
-    fi
-
-    echo "  ✓ ${company} ${year}: answer+citations ok (docs=${docs_count})"
-    jq --arg company "${company}" --arg year "${year}" --arg query "${query}" \
-        --arg amount "${expected_amount}" --arg answer "${answer}" --argjson docs "${docs_count}" \
-        '. + [{company: $company, year: ($year|tonumber), query: $query, expected_amount: $amount, answer: $answer, documents: $docs, passed: true}]' \
-        "${SEARCH_RESULTS_FILE}" > "${SEARCH_RESULTS_FILE}.tmp"
-    mv "${SEARCH_RESULTS_FILE}.tmp" "${SEARCH_RESULTS_FILE}"
-    SEARCHES_COMPLETED=$((SEARCHES_COMPLETED + 1))
-    return 0
-}
-
-# One query per company/year using manifest facts
-while IFS= read -r row; do
-    company=$(echo "$row" | jq -r '.company')
-    year=$(echo "$row" | jq -r '.year')
-    query=$(echo "$row" | jq -r '.fact.query')
-    amount=$(echo "$row" | jq -r '.fact.amount')
-    if [[ "${company}" == "IBM" ]]; then
-        cid="${IBM_COLLECTION_ID}"
-    else
-        cid="${RBC_COLLECTION_ID}"
-    fi
-    run_search "${company}" "${year}" "${cid}" "${query}" "${amount}"
-done < <(jq -c '.documents[]' "${MANIFEST_FILE}")
-
-if [[ "${SEARCHES_COMPLETED}" -lt 4 ]]; then
-    write_failure_result "Only ${SEARCHES_COMPLETED}/4 search queries passed with citations"
-    exit 1
-fi
-
-# -----------------------------------------------------------------------------
-# Step 9: Capture browser screenshots
-# -----------------------------------------------------------------------------
-echo ""
-echo ">>> Step 9: Capturing screenshots..."
-
-# SSH tunnels for frontend/backend to local Playwright
-ssh -f -N -L 13000:127.0.0.1:3000 -L 18000:127.0.0.1:8000 "${ssh_opts[@]}" "${SSH_USER}@${VM_IP}" || true
-TUNNEL_PIDS=$(pgrep -f "ssh .*13000:127.0.0.1:3000" || true)
-
-cleanup_tunnels() {
-    if [[ -n "${TUNNEL_PIDS:-}" ]]; then
-        kill ${TUNNEL_PIDS} 2>/dev/null || true
-    fi
-}
-trap 'cleanup_tunnels' EXIT
-
-# Give tunnel a moment
-sleep 3
-
-export APP_BASE_URL="http://127.0.0.1:13000"
-export SCREENSHOTS_DIR="${EVIDENCE_DIR}/screenshots"
-export AUTH_TOKEN="dev-bypass-auth"
-
-SCREENSHOTS_CAPTURED=0
-if command -v npx >/dev/null 2>&1; then
-    # Ensure playwright is available (workflow installs it, but be resilient)
-    npm install --no-save playwright >/dev/null 2>&1 || true
-    npx playwright install chromium >/dev/null 2>&1 || true
-    if node "${SCRIPT_DIR}/capture-screenshots.mjs"; then
-        SCREENSHOTS_CAPTURED=$(find "${EVIDENCE_DIR}/screenshots" -type f -name '*.png' | wc -l | tr -d ' ')
-    fi
-fi
-
-if [[ "${SCREENSHOTS_CAPTURED}" -lt 1 ]]; then
-    write_failure_result "No screenshots captured"
-    exit 1
-fi
-echo "  captured ${SCREENSHOTS_CAPTURED} screenshots"
-
-# -----------------------------------------------------------------------------
-# Step 10: Write pass evidence (fail-closed otherwise)
-# -----------------------------------------------------------------------------
-echo ""
-echo ">>> Step 10: Writing acceptance results..."
-
-VERIFIED_DOCS_JSON=$(jq -s '.' "${VERIFIED_DOCS_FILE}")
-SEARCH_SUMMARY=$(cat "${SEARCH_RESULTS_FILE}")
-
-cat > "${EVIDENCE_DIR}/acceptance-results.json" << EOF
-{
-  "metadata": {
-    "run_id": "${RUN_ID}",
-    "github_sha": "${GITHUB_SHA}",
-    "cloud_provider": "${CLOUD_PROVIDER}",
-    "vm_ip": "${VM_IP}",
-    "started_at": "${START_TIME}",
-    "completed_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  },
-  "overall_status": "PASSED",
-  "document_verification": {
-    "status": "passed",
-    "total_documents": 4,
-    "verified_documents": ${VERIFIED_COUNT},
-    "documents": ${VERIFIED_DOCS_JSON}
-  },
-  "collections": {
-    "status": "passed",
-    "created": ${COLLECTIONS_CREATED},
-    "ibm_collection_id": "${IBM_COLLECTION_ID}",
-    "rbc_collection_id": "${RBC_COLLECTION_ID}"
-  },
-  "documents": {
-    "status": "passed",
-    "uploaded": ${DOCUMENTS_UPLOADED}
-  },
-  "search_tests": {
-    "status": "passed",
-    "completed": ${SEARCHES_COMPLETED},
-    "results": ${SEARCH_SUMMARY}
-  },
-  "screenshots": {
-    "status": "passed",
-    "captured": ${SCREENSHOTS_CAPTURED}
-  },
-  "notes": [
-    "Full app deployment completed on ${CLOUD_PROVIDER}",
-    "IBM and RBC collections created with 2024+2025 annual reports",
-    "Search queries returned answers with citations",
-    "Browser screenshots captured for evidence locker"
-  ]
-}
-EOF
-
-# Keep a copy under the name generate-evidence-locker looks for
-cp "${EVIDENCE_DIR}/acceptance-results.json" "${EVIDENCE_DIR}/acceptance-result.json" 2>/dev/null || true
-
-# Never upload publisher PDF bytes as CI artifacts
-rm -rf "${EVIDENCE_DIR}/pdfs"
-
-echo ""
-echo "=============================================================================="
-echo "ACCEPTANCE PASSED"
-echo "Collections : ${COLLECTIONS_CREATED}/2"
-echo "Documents   : ${DOCUMENTS_UPLOADED}/4"
-echo "Searches    : ${SEARCHES_COMPLETED}/4"
-echo "Screenshots : ${SCREENSHOTS_CAPTURED}"
-echo "=============================================================================="
-
-cleanup_tunnels
-trap - EXIT ERR
-exit 0
+update_results --arg at "$(now)" '.overall_status = "PASSED" | .metadata.completed_at = $at'
+log "${CLOUD_PROVIDER} acceptance PASSED"
