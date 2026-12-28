@@ -33,7 +33,7 @@ variable "ttl_hours" {
 variable "vm_size" {
   description = "Azure VM size for the E2E test VM"
   type        = string
-  default     = "Standard_D8s_v5"
+  default     = "Standard_B4ms"
 }
 
 variable "disk_size_gb" {
