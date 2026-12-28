@@ -149,6 +149,19 @@ jobs:
           role-session-name: rag-e2e-teardown-${{ github.run_id }}
           role-duration-seconds: 3600
 
+      - name: Capture provisioned inventory (before teardown)
+        if: always()
+        id: lifecycle_before
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          AWS_REGION: ${{ env.AWS_REGION }}
+          AWS_TFSTATE_BUCKET: ${{ env.AWS_TFSTATE_BUCKET }}
+          EVIDENCE_DIR: ${{ github.workspace }}/evidence/aws
+          TF_DIR: ${{ github.workspace }}/cloud-e2e/terraform/aws
+          TFSTATE_KEY: e2e/${{ steps.runid.outputs.run_id }}/terraform.tfstate
+        run: bash cloud-e2e/scripts/capture-lifecycle.sh before aws
+        continue-on-error: true
+
       - name: Terraform Destroy
         id: destroy
         if: always()
@@ -192,6 +205,42 @@ jobs:
           fi
           echo "Teardown verified: no residual resources found"
           echo "teardown_verified=true" >> $GITHUB_OUTPUT
+
+      - name: Delete per-run Terraform state object
+        if: always()
+        id: tfstate_cleanup
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          AWS_TFSTATE_BUCKET: ${{ env.AWS_TFSTATE_BUCKET }}
+        run: |
+          KEY="e2e/${RUN_ID}/terraform.tfstate"
+          echo "Deleting s3://${AWS_TFSTATE_BUCKET}/${KEY} (shared bucket preserved)..."
+          if aws s3 rm "s3://${AWS_TFSTATE_BUCKET}/${KEY}"; then
+            echo "deleted=true" >> "$GITHUB_OUTPUT"
+          else
+            # Empty state after destroy may already be absent; treat missing object as cleaned.
+            if aws s3api head-object --bucket "${AWS_TFSTATE_BUCKET}" --key "${KEY}" 2>/dev/null; then
+              echo "deleted=false" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+            echo "State object already absent"
+            echo "deleted=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Capture post-teardown lifecycle
+        if: always()
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          AWS_REGION: ${{ env.AWS_REGION }}
+          AWS_TFSTATE_BUCKET: ${{ env.AWS_TFSTATE_BUCKET }}
+          EVIDENCE_DIR: ${{ github.workspace }}/evidence/aws
+          TFSTATE_KEY: e2e/${{ steps.runid.outputs.run_id }}/terraform.tfstate
+          DESTROY_OUTCOME: ${{ steps.destroy.outcome }}
+          TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
+          TFSTATE_DELETED: ${{ steps.tfstate_cleanup.outputs.deleted }}
+          TFSTATE_SHARED_BACKEND: s3://${{ env.AWS_TFSTATE_BUCKET }}
+        run: bash cloud-e2e/scripts/capture-lifecycle.sh after aws
+        continue-on-error: true
 
       - name: Generate evidence JSON
         if: always()
@@ -402,6 +451,24 @@ jobs:
           tenant-id: ${{ env.AZURE_TENANT_ID }}
           subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
 
+      - name: Capture provisioned inventory (before teardown)
+        if: always()
+        id: lifecycle_before
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          AZURE_LOCATION: ${{ env.AZURE_LOCATION }}
+          AZURE_RESOURCE_GROUP: ${{ env.AZURE_RESOURCE_GROUP }}
+          AZURE_TFSTATE_STORAGE_ACCOUNT: ${{ steps.storage.outputs.storage_account }}
+          EVIDENCE_DIR: ${{ github.workspace }}/evidence/azure
+          TF_DIR: ${{ github.workspace }}/cloud-e2e/terraform/azure
+          TFSTATE_KEY: e2e/${{ steps.runid.outputs.run_id }}/terraform.tfstate
+          ARM_CLIENT_ID: ${{ env.AZURE_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ env.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ env.AZURE_SUBSCRIPTION_ID }}
+          ARM_USE_OIDC: "true"
+        run: bash cloud-e2e/scripts/capture-lifecycle.sh before azure
+        continue-on-error: true
+
       - name: Terraform Destroy
         id: destroy
         if: always()
@@ -455,6 +522,54 @@ jobs:
           fi
           echo "Teardown verified: no residual resources found"
           echo "teardown_verified=true" >> $GITHUB_OUTPUT
+
+      - name: Delete per-run Terraform state blob
+        if: always()
+        id: tfstate_cleanup
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          STORAGE_ACCOUNT: ${{ steps.storage.outputs.storage_account }}
+          STORAGE_KEY: ${{ steps.storage_key.outputs.key }}
+        run: |
+          KEY="e2e/${RUN_ID}/terraform.tfstate"
+          echo "Deleting blob ${KEY} from ${STORAGE_ACCOUNT}/tfstate (shared storage account preserved)..."
+          if az storage blob delete \
+            --account-name "${STORAGE_ACCOUNT}" \
+            --account-key "${STORAGE_KEY}" \
+            --container-name tfstate \
+            --name "${KEY}" \
+            --auth-mode key; then
+            echo "deleted=true" >> "$GITHUB_OUTPUT"
+          else
+            EXISTS=$(az storage blob exists \
+              --account-name "${STORAGE_ACCOUNT}" \
+              --account-key "${STORAGE_KEY}" \
+              --container-name tfstate \
+              --name "${KEY}" \
+              --auth-mode key \
+              --query exists -o tsv 2>/dev/null || echo "false")
+            if [ "${EXISTS}" = "true" ]; then
+              echo "deleted=false" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+            echo "State blob already absent"
+            echo "deleted=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Capture post-teardown lifecycle
+        if: always()
+        env:
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          AZURE_LOCATION: ${{ env.AZURE_LOCATION }}
+          AZURE_TFSTATE_STORAGE_ACCOUNT: ${{ steps.storage.outputs.storage_account }}
+          EVIDENCE_DIR: ${{ github.workspace }}/evidence/azure
+          TFSTATE_KEY: e2e/${{ steps.runid.outputs.run_id }}/terraform.tfstate
+          DESTROY_OUTCOME: ${{ steps.destroy.outcome }}
+          TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
+          TFSTATE_DELETED: ${{ steps.tfstate_cleanup.outputs.deleted }}
+          TFSTATE_SHARED_BACKEND: azurerm://${{ steps.storage.outputs.storage_account }}/tfstate
+        run: bash cloud-e2e/scripts/capture-lifecycle.sh after azure
+        continue-on-error: true
 
       - name: Generate evidence JSON
         if: always()

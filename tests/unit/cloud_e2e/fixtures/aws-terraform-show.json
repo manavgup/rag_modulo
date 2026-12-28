@@ -1,0 +1,122 @@
+{
+  "format_version": "1.0",
+  "terraform_version": "1.9.0",
+  "values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "tls_private_key.e2e",
+          "mode": "managed",
+          "type": "tls_private_key",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/tls",
+          "values": { "id": "none", "algorithm": "RSA" }
+        },
+        {
+          "address": "aws_key_pair.e2e",
+          "mode": "managed",
+          "type": "aws_key_pair",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "values": { "id": "rag-e2e-123456789012", "key_name": "rag-e2e-123456789012" }
+        },
+        {
+          "address": "aws_vpc.e2e",
+          "mode": "managed",
+          "type": "aws_vpc",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "values": { "id": "vpc-aaa", "cidr_block": "10.80.0.0/24" }
+        },
+        {
+          "address": "aws_subnet.e2e",
+          "mode": "managed",
+          "type": "aws_subnet",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "values": { "id": "subnet-bbb" }
+        },
+        {
+          "address": "aws_internet_gateway.e2e",
+          "mode": "managed",
+          "type": "aws_internet_gateway",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "values": { "id": "igw-ccc" }
+        },
+        {
+          "address": "aws_route_table.e2e",
+          "mode": "managed",
+          "type": "aws_route_table",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "values": { "id": "rtb-ddd" }
+        },
+        {
+          "address": "aws_route.internet",
+          "mode": "managed",
+          "type": "aws_route",
+          "name": "internet",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "values": { "id": "r-eee" }
+        },
+        {
+          "address": "aws_route_table_association.e2e",
+          "mode": "managed",
+          "type": "aws_route_table_association",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "values": { "id": "rtbassoc-fff" }
+        },
+        {
+          "address": "aws_security_group.e2e",
+          "mode": "managed",
+          "type": "aws_security_group",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "values": { "id": "sg-ggg" }
+        },
+        {
+          "address": "aws_vpc_security_group_ingress_rule.ssh",
+          "mode": "managed",
+          "type": "aws_vpc_security_group_ingress_rule",
+          "name": "ssh",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "values": { "id": "sgr-ingress" }
+        },
+        {
+          "address": "aws_vpc_security_group_egress_rule.http",
+          "mode": "managed",
+          "type": "aws_vpc_security_group_egress_rule",
+          "name": "http",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "values": { "id": "sgr-http" }
+        },
+        {
+          "address": "aws_vpc_security_group_egress_rule.https",
+          "mode": "managed",
+          "type": "aws_vpc_security_group_egress_rule",
+          "name": "https",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "values": { "id": "sgr-https" }
+        },
+        {
+          "address": "aws_instance.e2e",
+          "mode": "managed",
+          "type": "aws_instance",
+          "name": "e2e",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "values": { "id": "i-0123456789abcdef0", "public_ip": "1.2.3.4" }
+        },
+        {
+          "address": "data.aws_ami.ubuntu",
+          "mode": "data",
+          "type": "aws_ami",
+          "name": "ubuntu",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "values": { "id": "ami-ignore" }
+        }
+      ]
+    }
+  }
+}

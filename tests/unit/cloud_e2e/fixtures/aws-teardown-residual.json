@@ -1,0 +1,9 @@
+{
+  "checked_at": "2026-12-28T12:05:00Z",
+  "checks": [
+    { "resource": "EC2 instances", "residual": "i-deadbeef" },
+    { "resource": "VPCs", "residual": "" },
+    { "resource": "EBS volumes", "residual": "vol-111 vol-222" },
+    { "resource": "Key pairs", "residual": "" }
+  ]
+}
