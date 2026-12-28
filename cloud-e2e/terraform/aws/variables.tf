@@ -26,9 +26,9 @@ variable "instance_type" {
 }
 
 variable "disk_size_gb" {
-  description = "Root disk size in GiB"
+  description = "Root disk size in GiB (needs 60+ for Docker images + volumes)"
   type        = number
-  default     = 100
+  default     = 80
 }
 
 variable "github_sha" {

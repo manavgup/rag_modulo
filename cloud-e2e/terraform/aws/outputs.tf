@@ -32,3 +32,14 @@ output "run_id" {
   description = "Run identifier for this deployment"
   value       = var.run_id
 }
+
+output "ssh_private_key" {
+  description = "SSH private key for connecting to the instance"
+  value       = tls_private_key.e2e.private_key_pem
+  sensitive   = true
+}
+
+output "ssh_user" {
+  description = "SSH username"
+  value       = "ubuntu"
+}

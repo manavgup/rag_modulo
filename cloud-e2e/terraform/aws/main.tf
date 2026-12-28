@@ -5,6 +5,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 5.0"
     }
+    tls = {
+      source  = "hashicorp/tls"
+      version = "~> 4.0"
+    }
   }
   backend "s3" {}
 }
@@ -46,6 +50,18 @@ data "aws_ami" "ubuntu" {
   }
 }
 
+# Generate SSH key pair for deployment
+resource "tls_private_key" "e2e" {
+  algorithm = "RSA"
+  rsa_bits  = 4096
+}
+
+resource "aws_key_pair" "e2e" {
+  key_name   = local.prefix
+  public_key = tls_private_key.e2e.public_key_openssh
+  tags       = local.common_tags
+}
+
 resource "aws_vpc" "e2e" {
   cidr_block           = "10.80.0.0/24"
   enable_dns_support   = true
@@ -83,9 +99,42 @@ resource "aws_route_table_association" "e2e" {
 
 resource "aws_security_group" "e2e" {
   name        = local.prefix
-  description = "RAG Modulo E2E test instance - no inbound SSH for automated tests"
+  description = "RAG Modulo E2E test instance"
   vpc_id      = aws_vpc.e2e.id
   tags        = merge(local.common_tags, { Name = local.prefix })
+}
+
+# Allow SSH from anywhere (temporary for E2E testing)
+resource "aws_vpc_security_group_ingress_rule" "ssh" {
+  security_group_id = aws_security_group.e2e.id
+  description       = "SSH access for deployment"
+  ip_protocol       = "tcp"
+  from_port         = 22
+  to_port           = 22
+  cidr_ipv4         = "0.0.0.0/0"
+  tags              = local.common_tags
+}
+
+# Allow HTTP for frontend
+resource "aws_vpc_security_group_ingress_rule" "http" {
+  security_group_id = aws_security_group.e2e.id
+  description       = "Frontend HTTP access"
+  ip_protocol       = "tcp"
+  from_port         = 3000
+  to_port           = 3000
+  cidr_ipv4         = "0.0.0.0/0"
+  tags              = local.common_tags
+}
+
+# Allow backend API
+resource "aws_vpc_security_group_ingress_rule" "api" {
+  security_group_id = aws_security_group.e2e.id
+  description       = "Backend API access"
+  ip_protocol       = "tcp"
+  from_port         = 8000
+  to_port           = 8000
+  cidr_ipv4         = "0.0.0.0/0"
+  tags              = local.common_tags
 }
 
 resource "aws_vpc_security_group_egress_rule" "http" {
@@ -114,6 +163,7 @@ resource "aws_instance" "e2e" {
   subnet_id                   = aws_subnet.e2e.id
   associate_public_ip_address = true
   vpc_security_group_ids      = [aws_security_group.e2e.id]
+  key_name                    = aws_key_pair.e2e.key_name
   monitoring                  = false
   ebs_optimized               = true
 
@@ -143,6 +193,9 @@ resource "aws_instance" "e2e" {
   depends_on = [
     aws_route.internet,
     aws_route_table_association.e2e,
+    aws_vpc_security_group_ingress_rule.ssh,
+    aws_vpc_security_group_ingress_rule.http,
+    aws_vpc_security_group_ingress_rule.api,
     aws_vpc_security_group_egress_rule.http,
     aws_vpc_security_group_egress_rule.https,
   ]

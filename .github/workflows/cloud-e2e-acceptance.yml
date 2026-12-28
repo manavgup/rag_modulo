@@ -27,13 +27,15 @@ env:
   TF_INPUT: "false"
   AWS_REGION: ca-central-1
   AZURE_LOCATION: canadacentral
+  BACKEND_IMAGE: ghcr.io/manavgup/rag_modulo/backend:latest
+  FRONTEND_IMAGE: ghcr.io/manavgup/rag_modulo/frontend:latest
 
 jobs:
   aws-e2e:
     name: AWS E2E
     if: ${{ !inputs.skip_aws }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     environment: rag-cloud-e2e
     permissions:
       id-token: write
@@ -42,6 +44,12 @@ jobs:
       AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID || '963649716063' }}
       AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN || 'arn:aws:iam::963649716063:role/rag-modulo-github-e2e' }}
       AWS_TFSTATE_BUCKET: ${{ vars.AWS_TFSTATE_BUCKET || 'rag-modulo-tfstate-963649716063' }}
+      WATSONX_APIKEY: ${{ secrets.WATSONX_APIKEY }}
+      WATSONX_URL: ${{ secrets.WATSONX_URL || 'https://us-south.ml.cloud.ibm.com' }}
+      WATSONX_INSTANCE_ID: ${{ secrets.WATSONX_INSTANCE_ID }}
+      WATSONX_PROJECT_ID: ${{ secrets.WATSONX_PROJECT_ID }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     outputs:
       status: ${{ steps.summary.outputs.status }}
       evidence_artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -85,10 +93,14 @@ jobs:
           terraform apply -auto-approve \
             -var="run_id=${{ steps.runid.outputs.run_id }}" \
             -var="github_sha=${{ github.sha }}" \
-            -var="ttl_hours=3"
+            -var="ttl_hours=3" \
+            -var="disk_size_gb=80"
 
           echo "instance_id=$(terraform output -raw instance_id)" >> $GITHUB_OUTPUT
           echo "public_ip=$(terraform output -raw public_ip)" >> $GITHUB_OUTPUT
+          echo "ssh_user=$(terraform output -raw ssh_user)" >> $GITHUB_OUTPUT
+          terraform output -raw ssh_private_key > /tmp/aws-e2e-ssh.pem
+          chmod 600 /tmp/aws-e2e-ssh.pem
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -110,32 +122,17 @@ jobs:
         id: acceptance
         env:
           CLOUD_PROVIDER: aws
+          VM_IP: ${{ steps.apply.outputs.public_ip }}
           INSTANCE_IP: ${{ steps.apply.outputs.public_ip }}
+          SSH_USER: ${{ steps.apply.outputs.ssh_user }}
+          SSH_KEY_FILE: /tmp/aws-e2e-ssh.pem
+          EVIDENCE_DIR: evidence/aws
           RUN_ID: ${{ steps.runid.outputs.run_id }}
           GITHUB_SHA: ${{ github.sha }}
         run: |
           mkdir -p evidence/aws
           bash cloud-e2e/scripts/run-acceptance.sh 2>&1 | tee evidence/aws/acceptance.log
         continue-on-error: true
-
-      - name: Generate evidence JSON
-        if: always()
-        env:
-          CLOUD_PROVIDER: aws
-          RUN_ID: ${{ steps.runid.outputs.run_id }}
-          INSTANCE_ID: ${{ steps.apply.outputs.instance_id }}
-          PUBLIC_IP: ${{ steps.apply.outputs.public_ip }}
-          ACCEPTANCE_STATUS: ${{ steps.acceptance.outcome }}
-        run: bash cloud-e2e/scripts/generate-evidence.sh aws
-
-      - name: Upload AWS evidence
-        id: upload
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: aws-e2e-evidence-${{ steps.runid.outputs.run_id }}
-          path: evidence/aws/
-          retention-days: 30
 
       - name: Terraform Destroy
         if: always()
@@ -144,7 +141,8 @@ jobs:
           terraform destroy -auto-approve \
             -var="run_id=${{ steps.runid.outputs.run_id }}" \
             -var="github_sha=${{ github.sha }}" \
-            -var="ttl_hours=3"
+            -var="ttl_hours=3" \
+            -var="disk_size_gb=80"
 
       - name: Verify teardown
         if: always()
@@ -152,7 +150,6 @@ jobs:
         run: |
           echo "Verifying no residual resources for run_id=${{ steps.runid.outputs.run_id }}..."
 
-          # Check for VMs with this run_id tag
           INSTANCES=$(aws ec2 describe-instances \
             --filters "Name=tag:RunId,Values=${{ steps.runid.outputs.run_id }}" \
             --query "Reservations[].Instances[?State.Name!='terminated'].InstanceId" \
@@ -164,7 +161,6 @@ jobs:
             exit 1
           fi
 
-          # Check for VPCs with this run_id tag
           VPCS=$(aws ec2 describe-vpcs \
             --filters "Name=tag:RunId,Values=${{ steps.runid.outputs.run_id }}" \
             --query "Vpcs[].VpcId" \
@@ -179,6 +175,27 @@ jobs:
           echo "Teardown verified: no residual resources found"
           echo "teardown_verified=true" >> $GITHUB_OUTPUT
 
+      - name: Generate evidence JSON
+        if: always()
+        env:
+          CLOUD_PROVIDER: aws
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          INSTANCE_ID: ${{ steps.apply.outputs.instance_id }}
+          PUBLIC_IP: ${{ steps.apply.outputs.public_ip }}
+          ACCEPTANCE_STATUS: ${{ steps.acceptance.outcome }}
+          TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
+        run: bash cloud-e2e/scripts/generate-evidence.sh aws
+
+      - name: Upload AWS evidence
+        id: upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aws-e2e-evidence-${{ github.run_id }}
+          path: evidence/aws/
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Set job summary
         id: summary
         if: always()
@@ -187,13 +204,14 @@ jobs:
             echo "status=success" >> $GITHUB_OUTPUT
           else
             echo "status=failure" >> $GITHUB_OUTPUT
+            exit 1
           fi
 
   azure-e2e:
     name: Azure E2E
     if: ${{ !inputs.skip_azure }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     environment: rag-cloud-e2e
     permissions:
       id-token: write
@@ -203,6 +221,12 @@ jobs:
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID || '6b71a7df-7655-46e1-a5f0-fd3cd1c0345c' }}
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || '8b3465af-1607-466c-b085-1dc92c291e0c' }}
       AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rag-modulo-e2e-rg' }}
+      WATSONX_APIKEY: ${{ secrets.WATSONX_APIKEY }}
+      WATSONX_URL: ${{ secrets.WATSONX_URL || 'https://us-south.ml.cloud.ibm.com' }}
+      WATSONX_INSTANCE_ID: ${{ secrets.WATSONX_INSTANCE_ID }}
+      WATSONX_PROJECT_ID: ${{ secrets.WATSONX_PROJECT_ID }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     outputs:
       status: ${{ steps.summary.outputs.status }}
       evidence_artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -293,10 +317,14 @@ jobs:
             -var="resource_group_name=${{ env.AZURE_RESOURCE_GROUP }}" \
             -var="run_id=${{ steps.runid.outputs.run_id }}" \
             -var="github_sha=${{ github.sha }}" \
-            -var="ttl_hours=3"
+            -var="ttl_hours=3" \
+            -var="disk_size_gb=80"
 
           echo "vm_id=$(terraform output -raw vm_id)" >> $GITHUB_OUTPUT
           echo "public_ip=$(terraform output -raw public_ip)" >> $GITHUB_OUTPUT
+          echo "ssh_user=$(terraform output -raw ssh_user)" >> $GITHUB_OUTPUT
+          terraform output -raw ssh_private_key > /tmp/azure-e2e-ssh.pem
+          chmod 600 /tmp/azure-e2e-ssh.pem
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -329,32 +357,17 @@ jobs:
         id: acceptance
         env:
           CLOUD_PROVIDER: azure
+          VM_IP: ${{ steps.apply.outputs.public_ip }}
           INSTANCE_IP: ${{ steps.apply.outputs.public_ip }}
+          SSH_USER: ${{ steps.apply.outputs.ssh_user }}
+          SSH_KEY_FILE: /tmp/azure-e2e-ssh.pem
+          EVIDENCE_DIR: evidence/azure
           RUN_ID: ${{ steps.runid.outputs.run_id }}
           GITHUB_SHA: ${{ github.sha }}
         run: |
           mkdir -p evidence/azure
           bash cloud-e2e/scripts/run-acceptance.sh 2>&1 | tee evidence/azure/acceptance.log
         continue-on-error: true
-
-      - name: Generate evidence JSON
-        if: always()
-        env:
-          CLOUD_PROVIDER: azure
-          RUN_ID: ${{ steps.runid.outputs.run_id }}
-          VM_ID: ${{ steps.apply.outputs.vm_id }}
-          PUBLIC_IP: ${{ steps.apply.outputs.public_ip }}
-          ACCEPTANCE_STATUS: ${{ steps.acceptance.outcome }}
-        run: bash cloud-e2e/scripts/generate-evidence.sh azure
-
-      - name: Upload Azure evidence
-        id: upload
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: azure-e2e-evidence-${{ steps.runid.outputs.run_id }}
-          path: evidence/azure/
-          retention-days: 30
 
       - name: Terraform Destroy
         if: always()
@@ -370,7 +383,8 @@ jobs:
             -var="resource_group_name=${{ env.AZURE_RESOURCE_GROUP }}" \
             -var="run_id=${{ steps.runid.outputs.run_id }}" \
             -var="github_sha=${{ github.sha }}" \
-            -var="ttl_hours=3"
+            -var="ttl_hours=3" \
+            -var="disk_size_gb=80"
 
       - name: Verify teardown
         if: always()
@@ -378,7 +392,6 @@ jobs:
         run: |
           echo "Verifying no residual resources for run_id=${{ steps.runid.outputs.run_id }}..."
 
-          # Check for VMs with this run_id tag
           VMS=$(az vm list --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
             --query "[?tags.RunId=='${{ steps.runid.outputs.run_id }}'].name" -o tsv)
 
@@ -388,7 +401,6 @@ jobs:
             exit 1
           fi
 
-          # Check for NICs with this run_id tag
           NICS=$(az network nic list --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
             --query "[?tags.RunId=='${{ steps.runid.outputs.run_id }}'].name" -o tsv)
 
@@ -398,7 +410,6 @@ jobs:
             exit 1
           fi
 
-          # Check for VNets with this run_id tag
           VNETS=$(az network vnet list --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
             --query "[?tags.RunId=='${{ steps.runid.outputs.run_id }}'].name" -o tsv)
 
@@ -411,6 +422,27 @@ jobs:
           echo "Teardown verified: no residual resources found"
           echo "teardown_verified=true" >> $GITHUB_OUTPUT
 
+      - name: Generate evidence JSON
+        if: always()
+        env:
+          CLOUD_PROVIDER: azure
+          RUN_ID: ${{ steps.runid.outputs.run_id }}
+          VM_ID: ${{ steps.apply.outputs.vm_id }}
+          PUBLIC_IP: ${{ steps.apply.outputs.public_ip }}
+          ACCEPTANCE_STATUS: ${{ steps.acceptance.outcome }}
+          TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
+        run: bash cloud-e2e/scripts/generate-evidence.sh azure
+
+      - name: Upload Azure evidence
+        id: upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: azure-e2e-evidence-${{ github.run_id }}
+          path: evidence/azure/
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Set job summary
         id: summary
         if: always()
@@ -419,6 +451,7 @@ jobs:
             echo "status=success" >> $GITHUB_OUTPUT
           else
             echo "status=failure" >> $GITHUB_OUTPUT
+            exit 1
           fi
 
   evidence-locker:
@@ -467,7 +500,18 @@ jobs:
           path: evidence/evidence-locker.html
           retention-days: 90
 
+      - name: Fail if acceptance did not fully pass
+        run: |
+          AWS_STATUS="${{ needs.aws-e2e.outputs.status || 'skipped' }}"
+          AZURE_STATUS="${{ needs.azure-e2e.outputs.status || 'skipped' }}"
+          echo "AWS=${AWS_STATUS} Azure=${AZURE_STATUS}"
+          if [ "$AWS_STATUS" != "success" ] || [ "$AZURE_STATUS" != "success" ]; then
+            echo "Cloud E2E acceptance did not fully pass on both providers"
+            exit 1
+          fi
+
       - name: Job Summary
+        if: always()
         run: |
           cat >> $GITHUB_STEP_SUMMARY << 'EOF'
           ## Cloud E2E Acceptance Results
@@ -478,7 +522,7 @@ jobs:
           | Azure | ${{ needs.azure-e2e.outputs.status || 'skipped' }} | [Download](../artifacts) |
 
           ### Evidence Locker
-          Download the `cloud-e2e-evidence-locker` artifact for a comprehensive HTML report with embedded screenshots.
+          Download the `cloud-e2e-evidence-locker` artifact for a comprehensive HTML report with embedded screenshots, search answers, and teardown verification.
 
           **Run ID:** `${{ github.run_id }}`
           **Commit:** `${{ github.sha }}`

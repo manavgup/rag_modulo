@@ -42,6 +42,12 @@ data "azurerm_resource_group" "e2e" {
   name = var.resource_group_name
 }
 
+# Generate SSH key pair for deployment
+resource "tls_private_key" "e2e" {
+  algorithm = "RSA"
+  rsa_bits  = 4096
+}
+
 resource "azurerm_virtual_network" "e2e" {
   name                = "${local.prefix}-vnet"
   address_space       = ["10.81.0.0/24"]
@@ -64,14 +70,45 @@ resource "azurerm_network_security_group" "e2e" {
   tags                = local.tags
 }
 
-resource "azurerm_network_security_rule" "deny_all_inbound" {
-  name                        = "deny-all-inbound"
-  priority                    = 4096
+# Allow SSH for deployment
+resource "azurerm_network_security_rule" "ssh" {
+  name                        = "allow-ssh"
+  priority                    = 100
   direction                   = "Inbound"
-  access                      = "Deny"
-  protocol                    = "*"
+  access                      = "Allow"
+  protocol                    = "Tcp"
   source_port_range           = "*"
-  destination_port_range      = "*"
+  destination_port_range      = "22"
+  source_address_prefix       = "*"
+  destination_address_prefix  = "*"
+  resource_group_name         = data.azurerm_resource_group.e2e.name
+  network_security_group_name = azurerm_network_security_group.e2e.name
+}
+
+# Allow frontend HTTP
+resource "azurerm_network_security_rule" "http" {
+  name                        = "allow-frontend"
+  priority                    = 110
+  direction                   = "Inbound"
+  access                      = "Allow"
+  protocol                    = "Tcp"
+  source_port_range           = "*"
+  destination_port_range      = "3000"
+  source_address_prefix       = "*"
+  destination_address_prefix  = "*"
+  resource_group_name         = data.azurerm_resource_group.e2e.name
+  network_security_group_name = azurerm_network_security_group.e2e.name
+}
+
+# Allow backend API
+resource "azurerm_network_security_rule" "api" {
+  name                        = "allow-api"
+  priority                    = 120
+  direction                   = "Inbound"
+  access                      = "Allow"
+  protocol                    = "Tcp"
+  source_port_range           = "*"
+  destination_port_range      = "8000"
   source_address_prefix       = "*"
   destination_address_prefix  = "*"
   resource_group_name         = data.azurerm_resource_group.e2e.name
@@ -143,9 +180,4 @@ resource "azurerm_linux_virtual_machine" "e2e" {
   }))
 
   boot_diagnostics {}
-}
-
-resource "tls_private_key" "e2e" {
-  algorithm = "RSA"
-  rsa_bits  = 4096
 }

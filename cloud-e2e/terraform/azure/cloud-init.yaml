@@ -1,36 +1,36 @@
 #cloud-config
 package_update: true
 package_upgrade: false
-packages:
-  - docker.io
-  - docker-compose-v2
-  - git
-  - curl
-  - jq
-  - poppler-utils
 
-write_files:
-  - path: /opt/rag-e2e/run-info.json
-    permissions: '0644'
-    content: |
-      {
-        "run_id": "${run_id}",
-        "github_sha": "${github_sha}",
-        "cloud_provider": "azure",
-        "created_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-      }
+packages:
+  - apt-transport-https
+  - ca-certificates
+  - curl
+  - gnupg
+  - lsb-release
+  - jq
+  - git
+  - make
+  - unzip
 
 runcmd:
+  # Install Docker
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - |
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   - systemctl enable docker
   - systemctl start docker
   - usermod -aG docker azureuser
-  - mkdir -p /opt/rag-e2e/evidence /opt/rag-e2e/reports
-  - chown -R azureuser:azureuser /opt/rag-e2e
-  - chmod 700 /opt/rag-e2e/evidence
-  - |
-    cat > /opt/rag-e2e/ready.flag <<EOF
-    RAG_E2E_READY=true
-    CLOUD_INIT_COMPLETED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    EOF
+  # Install Node.js 20.x for Playwright
+  - curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+  - apt-get install -y nodejs
+  # Create ready marker
+  - mkdir -p /home/azureuser/e2e
+  - echo '{"run_id": "${run_id}", "github_sha": "${github_sha}", "ready": true, "timestamp": "'$(date -Iseconds)'"}' > /home/azureuser/e2e/cloud-init-ready.json
+  - chown -R azureuser:azureuser /home/azureuser/e2e
 
-final_message: "RAG Modulo E2E instance ready after $UPTIME seconds"
+final_message: "Cloud-init completed at $UPTIME seconds"
