@@ -346,7 +346,10 @@ jq -e '
     and all(.collections[].files[]; .chunk_count > 0)
     and (.searches | length) == 4
     and all(.searches[]; .passed and (.citations | length) > 0 and .supporting_citation.filename == .filename
-        and .screenshot and .citations_screenshot)
+        and .screenshot and .citations_screenshot
+        and (.chunk_provenance.prompt | length) > 0)
+    and (.provenance_controls.negative.passed == true)
+    and (.provenance_controls.ablation.passed == true)
     and .storage_verification.status == "PASSED"
     and (.storage_verification.collections | length) == 2
     and ([.storage_verification.collections[].files[]] | length) == 4

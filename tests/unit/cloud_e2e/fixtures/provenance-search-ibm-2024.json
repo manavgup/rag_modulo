@@ -1,0 +1,51 @@
+{
+  "company": "IBM",
+  "year": 2024,
+  "filename": "ibm-2024-full.pdf",
+  "query": "What was IBM's total revenue for 2024 in millions of dollars?",
+  "expected_amount": "62,753",
+  "currency": "USD",
+  "metric": "total revenue",
+  "passed": true,
+  "answer": "IBM's total revenue for 2024 was $62,753 million.",
+  "citations": [
+    {
+      "chunk_id": "top-chunk",
+      "document_id": "doc-2024",
+      "page_number": 4,
+      "score": 0.99,
+      "excerpt": "Total revenue $62,753 million for the year ended December 31, 2024.",
+      "filename": "ibm-2024-full.pdf"
+    },
+    {
+      "chunk_id": "other-chunk",
+      "document_id": "doc-2024",
+      "page_number": 8,
+      "score": 0.8,
+      "excerpt": "Segment margins improved year over year.",
+      "filename": "ibm-2024-full.pdf"
+    }
+  ],
+  "supporting_citation": {
+    "chunk_id": "top-chunk",
+    "filename": "ibm-2024-full.pdf",
+    "page_number": 4
+  },
+  "chunk_provenance": {
+    "retrieved": [
+      { "chunk_id": "top-chunk", "page_number": 4, "excerpt": "Total revenue $62,753 million" },
+      { "chunk_id": "other-chunk", "page_number": 8, "excerpt": "Segment margins" },
+      { "chunk_id": "tail-chunk", "page_number": 12, "excerpt": "Cash flow summary" }
+    ],
+    "ranked": [
+      { "chunk_id": "top-chunk", "page_number": 4, "excerpt": "Total revenue $62,753 million" },
+      { "chunk_id": "other-chunk", "page_number": 8, "excerpt": "Segment margins" },
+      { "chunk_id": "tail-chunk", "page_number": 12, "excerpt": "Cash flow summary" }
+    ],
+    "prompt": [
+      { "chunk_id": "top-chunk", "page_number": 4, "excerpt": "Total revenue $62,753 million" },
+      { "chunk_id": "other-chunk", "page_number": 8, "excerpt": "Segment margins" }
+    ],
+    "display_source_limit": 5
+  }
+}
