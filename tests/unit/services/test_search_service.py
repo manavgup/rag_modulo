@@ -119,7 +119,9 @@ def mock_pipeline_stage_methods(search_service, sample_query_results, test_pipel
     mock_rag_template.format = Mock(return_value="formatted prompt")
     search_service.pipeline_service._get_templates = Mock(return_value=(mock_rag_template, None))
 
-    search_service.pipeline_service._format_context = Mock(return_value="formatted context")
+    search_service.pipeline_service.format_context_for_generation = Mock(
+        return_value=("formatted context", sample_query_results)
+    )
     search_service.pipeline_service._generate_answer = Mock(return_value="Machine learning is a branch of AI.")
 
     return search_service
