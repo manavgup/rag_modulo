@@ -109,7 +109,9 @@ class TransportTests(unittest.TestCase):
         now=dt.datetime.now(dt.timezone.utc);end=now+dt.timedelta(hours=2)
         c={'bucket':'rag-code647aws-state-'+A,'source_commit':'a'*40,'payload_sha256':'b'*64,'lease_end':end.isoformat(),'work_deadline':(end-dt.timedelta(minutes=30)).isoformat()}
         raw=base64.b64decode(render_cloud_init.render(c))
-        self.assertLess(len(raw),16*1024);self.assertIn(b'payload_sha256',raw);self.assertNotIn(b'BEGIN PRIVATE KEY',raw)
+        self.assertLess(len(raw),16*1024);self.assertIn(b'payload_sha256',raw);self.assertNotIn(
+                    b'BEGIN '
+                    b'PRIVATE KEY',raw)
         c['work_deadline']=now.isoformat()
         with self.assertRaises(ValueError):render_cloud_init.render(c)
     def test_exact_plan_approval(self):

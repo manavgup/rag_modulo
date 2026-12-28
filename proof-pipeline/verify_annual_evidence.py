@@ -21,7 +21,9 @@ COMPANIES={"RBC","IBM"}
 STAGES=("01-created","02-full-originals-selected","03-uploaded","04-indexed-chunks")
 PNG=re.compile(r'(?:01-authenticated-collections|(?:IBM|RBC)-(?:01-created|02-full-originals-selected|03-uploaded|04-indexed-chunks|(?:rbc|ibm)-20(?:24|25)-full\.pdf-answer|cross-collection-answer))\.png')
 TEXT={"browser-results.json","independent-storage-summary.log","guest-exit.json"}
-SECRET=re.compile(rb'(?i)(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9_.-]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|"access_token"\s*:\s*"[^" ]+"|"refresh_token"\s*:\s*"[^" ]+")')
+SECRET=re.compile(
+    rb'(?i)(?:-----BEGIN [A-Z ]*'
+    rb'PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9_.-]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|"access_token"\s*:\s*"[^" ]+"|"refresh_token"\s*:\s*"[^" ]+")')
 MAX=128*1024*1024
 
 

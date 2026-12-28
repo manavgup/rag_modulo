@@ -6,7 +6,9 @@ _contract=importlib.util.module_from_spec(_spec);_spec.loader.exec_module(_contr
 verify_members=_contract.verify_members
 SCREEN=_contract.PNG
 TEXT={'browser-results.json','independent-storage-summary.log'}
-SECRET=re.compile(rb'(?i)(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9_.-]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|"access_token"\s*:\s*"[^" ]+"|"refresh_token"\s*:\s*"[^" ]+")')
+SECRET=re.compile(
+    rb'(?i)(?:-----BEGIN [A-Z ]*'
+    rb'PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9_.-]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|"access_token"\s*:\s*"[^" ]+"|"refresh_token"\s*:\s*"[^" ]+")')
 
 def collect(config,work,rc):
     evidence=work/'runtime'/'evidence';members={}
