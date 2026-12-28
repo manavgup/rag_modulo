@@ -1,0 +1,10 @@
+{
+  "platform": "linux/amd64",
+  "keycloak_version": "26.8.4",
+  "KEYCLOAK_DIGEST": "0e7db0ed311b10b5e379c6a6315a6c107b05e58e4b2eeb3ee551a9d2c8400f4f",
+  "RAG_POSTGRES_IMAGE": "postgres:13@sha256:1094e2cdc5605e5c7914633bcd93758a9c52ae8c8b2855ddd1c3a8afbe4795d5",
+  "RAG_ETCD_IMAGE": "quay.io/coreos/etcd:v3.5.9@sha256:5a39c1e719963d1ccdf9703aee9567190967a9559ce897c712d892e5ea01daf9",
+  "RAG_MILVUS_IMAGE": "milvusdb/milvus:v2.4.15@sha256:2f18cf7f214a4918e81c71e3ca600fea8bda654f47fb55e69db8fae53040395b",
+  "RAG_MLFLOW_IMAGE": "quay.io/mtykhenko/rag-modulo-mlflow@sha256:567a26e3b76a5f66ab994d34cb9eaa7d72815d4fae288d9fbb9d8d954011e62d",
+  "verification": "Actual public registry manifest SHA256 and image-config linux/amd64 metadata verified for infrastructure; Keycloak manifest SHA256 verified against amd64 index entry. No image pull or runtime claimed."
+}

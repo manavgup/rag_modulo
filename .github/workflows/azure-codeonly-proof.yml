@@ -1,0 +1,258 @@
+# APPROVED PUBLIC OR PRIVATE SOURCE ONLY. Default unconfigured: no Azure access.
+name: Code-only Azure plan, apply, guest acceptance and cleanup
+on:
+  push:
+    branches: [proof/code-only-azure-647]
+    paths:
+      - .github/workflows/azure-codeonly-proof.yml
+      - proof-pipeline/**
+permissions: {}
+concurrency:
+  group: private-azure-code647
+  cancel-in-progress: false
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    env:
+      PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
+      PUSH_FORCED: ${{ github.event.forced }}
+      PUSH_CREATED: ${{ github.event.created }}
+      PUSH_DELETED: ${{ github.event.deleted }}
+    steps:
+      - name: Reject unauthorized event, forced or replayed execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ ( "$PRIVATE_REPOSITORY" == true || "$PRIVATE_REPOSITORY" == false ) &&
+             "$GITHUB_REF" == refs/heads/proof/code-only-azure-647 &&
+             "$GITHUB_REF_TYPE" == branch &&
+             "$GITHUB_EVENT_NAME" == push &&
+             "$GITHUB_RUN_ATTEMPT" == 1 &&
+             "$PUSH_FORCED" == false &&
+             "$PUSH_CREATED" == false &&
+             "$PUSH_DELETED" == false ]] || exit 1
+          echo 'Proof branch event guard passed; no OIDC access.'
+  plan:
+    needs: guard
+    timeout-minutes: 30
+    outputs:
+      plan_sha256: ${{ steps.plan.outputs.plan_sha256 }}
+      scope_sha256: ${{ steps.plan.outputs.scope_sha256 }}
+    environment: rag-cloud-codeonly-azure-647
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      PROOF_CONFIG_JSON: ${{ secrets.AZURE_PROOF_CONFIG_JSON }}
+      PROOF_CONFIG_SHA256: ${{ vars.AZURE_PROOF_CONFIG_SHA256 }}
+      PROOF_EXPECTED_SHA: ${{ vars.AZURE_PROOF_EXPECTED_SHA }}
+      PROOF_PARENT_SHA: ${{ vars.AZURE_PROOF_PARENT_SHA }}
+      GH_TOKEN: ${{ github.token }}
+      AZURE_CORE_OUTPUT: none
+      AZURE_LOG_LEVEL: warning
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONOPTIMIZE: ""
+      TF_IN_AUTOMATION: "1"
+    steps:
+      - name: Require exact owner-approved commit before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PROOF_EXPECTED_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$PROOF_PARENT_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$GITHUB_SHA" == "$PROOF_EXPECTED_SHA" &&
+             "$GITHUB_WORKFLOW_SHA" == "$PROOF_EXPECTED_SHA" &&
+             "${RUNNER_DEBUG:-0}" != 1 ]] || exit 1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm exact direct parent and protected real OIDC claims
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$PROOF_EXPECTED_SHA $PROOF_PARENT_SHA" ]] || exit 1
+          python3 proof-pipeline/azure/pipeline.py context
+      - name: Install exact verified Terraform
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d "$RUNNER_TEMP/rag-tf.XXXXXXXX")"
+          curl --fail --silent --show-error --proto '=https' --tlsv1.2 https://releases.hashicorp.com/terraform/1.11.4/terraform_1.11.4_linux_amd64.zip -o "$dir/tf.zip"
+          printf '%s  %s\n' 1ce994251c00281d6845f0f268637ba50c0005657eb3cf096b92f753b42ef4dc "$dir/tf.zip" | sha256sum -c
+          unzip -q "$dir/tf.zip" terraform -d "$dir"
+          "$dir/terraform" version -json | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin)["terraform_version"] != "1.11.4")'
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Federated Azure login for plan only
+        uses: Azure/login@f5d393ae46f8fde4be8b75f32e3fc50e654ad0ca # v3.0.1
+        with:
+          client-id: ${{ secrets.AZURE_PROOF_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_PROOF_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_PROOF_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Build payload from exact private Git refs, validate actual guard, save exact plan privately
+        id: plan
+        run: python3 proof-pipeline/azure/pipeline.py plan
+  apply-test-clean:
+    needs: [guard, plan]
+    timeout-minutes: 180
+    environment: rag-cloud-codeonly-azure-647
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      PROOF_CONFIG_JSON: ${{ secrets.AZURE_PROOF_CONFIG_JSON }}
+      PROOF_CONFIG_SHA256: ${{ vars.AZURE_PROOF_CONFIG_SHA256 }}
+      PROOF_EXPECTED_SHA: ${{ vars.AZURE_PROOF_EXPECTED_SHA }}
+      PROOF_PARENT_SHA: ${{ vars.AZURE_PROOF_PARENT_SHA }}
+      GH_TOKEN: ${{ github.token }}
+      AZURE_CORE_OUTPUT: none
+      AZURE_LOG_LEVEL: warning
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONOPTIMIZE: ""
+      TF_IN_AUTOMATION: "1"
+      OWNER_APPROVED_PLAN_SHA256: ${{ vars.AZURE_PROOF_APPROVED_PLAN_SHA256 }}
+      OWNER_APPROVED_SCOPE_SHA256: ${{ vars.AZURE_PROOF_APPROVED_SCOPE_SHA256 }}
+      PLANNED_SHA256: ${{ needs.plan.outputs.plan_sha256 }}
+      PLANNED_SCOPE_SHA256: ${{ needs.plan.outputs.scope_sha256 }}
+    steps:
+      - name: Require exact owner-approved commit before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PROOF_EXPECTED_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$PROOF_PARENT_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$GITHUB_SHA" == "$PROOF_EXPECTED_SHA" &&
+             "$GITHUB_WORKFLOW_SHA" == "$PROOF_EXPECTED_SHA" &&
+             "${RUNNER_DEBUG:-0}" != 1 ]] || exit 1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm exact direct parent and protected real OIDC claims
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$PROOF_EXPECTED_SHA $PROOF_PARENT_SHA" ]] || exit 1
+          python3 proof-pipeline/azure/pipeline.py context
+      - name: Install exact verified Terraform
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d "$RUNNER_TEMP/rag-tf.XXXXXXXX")"
+          curl --fail --silent --show-error --proto '=https' --tlsv1.2 https://releases.hashicorp.com/terraform/1.11.4/terraform_1.11.4_linux_amd64.zip -o "$dir/tf.zip"
+          printf '%s  %s\n' 1ce994251c00281d6845f0f268637ba50c0005657eb3cf096b92f753b42ef4dc "$dir/tf.zip" | sha256sum -c
+          unzip -q "$dir/tf.zip" terraform -d "$dir"
+          "$dir/terraform" version -json | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin)["terraform_version"] != "1.11.4")'
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Require independent owner approval of exact plan AND scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PLANNED_SHA256" =~ ^[0-9a-f]{64}$ &&
+             "$PLANNED_SCOPE_SHA256" =~ ^[0-9a-f]{64}$ &&
+             "$OWNER_APPROVED_PLAN_SHA256" == "$PLANNED_SHA256" &&
+             "$OWNER_APPROVED_SCOPE_SHA256" == "$PLANNED_SCOPE_SHA256" ]] || exit 1
+      - name: Federated Azure login immediately before paid operation
+        uses: Azure/login@f5d393ae46f8fde4be8b75f32e3fc50e654ad0ca # v3.0.1
+        with:
+          client-id: ${{ secrets.AZURE_PROOF_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_PROOF_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_PROOF_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Apply only exact owner-approved binary plan
+        id: apply
+        run: python3 proof-pipeline/azure/pipeline.py apply
+      - name: Refresh short-lived Azure OIDC session before poll 1
+        if: success()
+        uses: Azure/login@f5d393ae46f8fde4be8b75f32e3fc50e654ad0ca # v3.0.1
+        with:
+          client-id: ${{ secrets.AZURE_PROOF_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_PROOF_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_PROOF_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Bounded private guest evidence poll 1
+        id: poll1
+        if: success()
+        run: python3 proof-pipeline/azure/pipeline.py poll
+      - name: Refresh short-lived Azure OIDC session before poll 2
+        if: success() && steps.poll1.outputs.ready != 'true'
+        uses: Azure/login@f5d393ae46f8fde4be8b75f32e3fc50e654ad0ca # v3.0.1
+        with:
+          client-id: ${{ secrets.AZURE_PROOF_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_PROOF_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_PROOF_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Bounded private guest evidence poll 2
+        id: poll2
+        if: success() && steps.poll1.outputs.ready != 'true'
+        run: python3 proof-pipeline/azure/pipeline.py poll
+      - name: Refresh short-lived Azure OIDC session before poll 3
+        if: success() && steps.poll1.outputs.ready != 'true' && steps.poll2.outputs.ready != 'true'
+        uses: Azure/login@f5d393ae46f8fde4be8b75f32e3fc50e654ad0ca # v3.0.1
+        with:
+          client-id: ${{ secrets.AZURE_PROOF_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_PROOF_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_PROOF_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Bounded private guest evidence poll 3
+        id: poll3
+        if: success() && steps.poll1.outputs.ready != 'true' && steps.poll2.outputs.ready != 'true'
+        run: python3 proof-pipeline/azure/pipeline.py poll
+      - name: Refresh short-lived Azure OIDC session before poll 4
+        if: success() && steps.poll1.outputs.ready != 'true' && steps.poll2.outputs.ready != 'true' && steps.poll3.outputs.ready != 'true'
+        uses: Azure/login@f5d393ae46f8fde4be8b75f32e3fc50e654ad0ca # v3.0.1
+        with:
+          client-id: ${{ secrets.AZURE_PROOF_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_PROOF_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_PROOF_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Bounded private guest evidence poll 4
+        id: poll4
+        if: success() && steps.poll1.outputs.ready != 'true' && steps.poll2.outputs.ready != 'true' && steps.poll3.outputs.ready != 'true'
+        run: python3 proof-pipeline/azure/pipeline.py poll
+      - name: Refresh short-lived Azure OIDC session before poll 5
+        if: success() && steps.poll1.outputs.ready != 'true' && steps.poll2.outputs.ready != 'true' && steps.poll3.outputs.ready != 'true' && steps.poll4.outputs.ready != 'true'
+        uses: Azure/login@f5d393ae46f8fde4be8b75f32e3fc50e654ad0ca # v3.0.1
+        with:
+          client-id: ${{ secrets.AZURE_PROOF_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_PROOF_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_PROOF_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Bounded private guest evidence poll 5
+        id: poll5
+        if: success() && steps.poll1.outputs.ready != 'true' && steps.poll2.outputs.ready != 'true' && steps.poll3.outputs.ready != 'true' && steps.poll4.outputs.ready != 'true'
+        run: python3 proof-pipeline/azure/pipeline.py poll
+      - name: Refresh short-lived Azure OIDC session before poll 6
+        if: success() && steps.poll1.outputs.ready != 'true' && steps.poll2.outputs.ready != 'true' && steps.poll3.outputs.ready != 'true' && steps.poll4.outputs.ready != 'true' && steps.poll5.outputs.ready != 'true'
+        uses: Azure/login@f5d393ae46f8fde4be8b75f32e3fc50e654ad0ca # v3.0.1
+        with:
+          client-id: ${{ secrets.AZURE_PROOF_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_PROOF_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_PROOF_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Bounded private guest evidence poll 6
+        id: poll6
+        if: success() && steps.poll1.outputs.ready != 'true' && steps.poll2.outputs.ready != 'true' && steps.poll3.outputs.ready != 'true' && steps.poll4.outputs.ready != 'true' && steps.poll5.outputs.ready != 'true'
+        run: python3 proof-pipeline/azure/pipeline.py poll
+      - name: Require actual browser/storage evidence, fail closed
+        run: python3 proof-pipeline/azure/pipeline.py result
+      - name: Refresh OIDC for exact primary cleanup regardless of acceptance
+        if: always() && (steps.apply.outcome == 'success' || steps.apply.outcome == 'failure')
+        uses: Azure/login@f5d393ae46f8fde4be8b75f32e3fc50e654ad0ca # v3.0.1
+        with:
+          client-id: ${{ secrets.AZURE_PROOF_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_PROOF_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_PROOF_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+      - name: Primary exact tagged resource cleanup, independent TTL remains armed
+        if: always() && (steps.apply.outcome == 'success' || steps.apply.outcome == 'failure')
+        shell: bash
+        run: python3 proof-pipeline/azure/pipeline.py cleanup

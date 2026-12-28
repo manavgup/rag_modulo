@@ -1,0 +1,174 @@
+# Local draft for one NEW disposable VM. Not a production deployment.
+# Merge after exact product tree's docker-compose-infra.yml and
+# docker-compose-infra.codespaces.yml (managed volumes only; do not set CODESPACES).
+services:
+  postgres:
+    image: ${RAG_POSTGRES_IMAGE:?pin canonical Postgres digest}
+    ports: !override ["127.0.0.1:5432:5432"]
+  minio:
+    ports: !override ["127.0.0.1:9001:9001"]
+  milvus-etcd:
+    image: ${RAG_ETCD_IMAGE:?pin canonical etcd digest}
+  milvus-standalone:
+    image: ${RAG_MILVUS_IMAGE:?pin canonical Milvus digest}
+    ports: !override ["127.0.0.1:19530:19530"]
+  mlflow-server:
+    image: ${RAG_MLFLOW_IMAGE:?pin canonical MLflow digest}
+    ports: !override ["127.0.0.1:5001:5000"]
+  redis:
+    ports: !reset []
+  mcp-context-forge:
+    ports: !reset []
+
+  embedding-server:
+    image: ${RAG_BACKEND_IMAGE:?build exact local product image}
+    pull_policy: never
+    command: ["python", "/proof/serve-qwen.py"]
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      HF_HOME: /tmp/qwen-hf
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    volumes:
+      - ${RAG_MODEL_ASSETS:?verified model asset directory}/qwen-0.6b:/opt/atlas-qwen:ro
+      - ${RAG_EMBEDDING_PROOF_SCRIPT:?exact pinned endpoint code}:/proof/serve-qwen.py:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5).status == 200"]
+      interval: 10s
+      timeout: 7s
+      retries: 12
+      start_period: 90s
+    networks: [app-network]
+
+  generation-server:
+    image: ${RAG_GENERATION_IMAGE:?build exact local generation runtime image}
+    pull_policy: never
+    command:
+      - /opt/llama/llama-b13735/llama-server
+      - --model
+      - /opt/qwen-generation/Qwen3-1.7B-Q8_0.gguf
+      - --alias
+      - Qwen/Qwen3-1.7B
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8081"
+      - --ctx-size
+      - "16384"
+      - --parallel
+      - "1"
+      - --threads
+      - "${RAG_GENERATION_THREADS:-2}"
+      - --threads-batch
+      - "${RAG_GENERATION_BATCH_THREADS:-2}"
+      - --n-gpu-layers
+      - "0"
+      - --reasoning
+      - "off"
+      - --chat-template-kwargs
+      - '{"enable_thinking":false}'
+    environment:
+      OMP_NUM_THREADS: "${RAG_GENERATION_THREADS:-2}"
+      LD_LIBRARY_PATH: /opt/llama/llama-b13735
+    volumes:
+      - ${RAG_MODEL_ASSETS:?verified model asset directory}/llama-cpu:/opt/llama:ro
+      - ${RAG_MODEL_ASSETS:?verified model asset directory}/qwen-1.7b:/opt/qwen-generation:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=5).status == 200"]
+      interval: 10s
+      timeout: 7s
+      retries: 12
+      start_period: 90s
+    networks:
+      app-network:
+        aliases: [generation-server.rag-staging.test]
+
+  backend:
+    image: ${RAG_BACKEND_IMAGE:?build exact local product image}
+    pull_policy: never
+    ports: ["127.0.0.1:8000:8000"]
+    env_file: ${RAG_STAGING_ENV:?owner-controlled private env file}
+    environment:
+      # Never inherit proof fixtures or development auth bypass.
+      SKIP_AUTH: "false"
+      TESTING: "false"
+      DEVELOPMENT_MODE: "false"
+      E2E_MODE: "false"
+      RAG_SMOKE_FIXTURE: "0"
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?configure private staging JWT signing secret}
+      OIDC_DISCOVERY_ENDPOINT: ${OIDC_DISCOVERY_ENDPOINT:?configure real staging OIDC}
+      OIDC_AUTH_URL: ${OIDC_AUTH_URL:?configure real staging OIDC}
+      OIDC_TOKEN_URL: ${OIDC_TOKEN_URL:?configure real staging OIDC}
+      OIDC_USERINFO_ENDPOINT: ${OIDC_USERINFO_ENDPOINT:?configure real staging OIDC}
+      IBM_CLIENT_ID: ${IBM_CLIENT_ID:?configure real staging OIDC client}
+      IBM_CLIENT_SECRET: ${IBM_CLIENT_SECRET:?configure real staging OIDC client secret}
+      FRONTEND_URL: http://localhost:3000
+      COLLECTIONDB_HOST: postgres
+      COLLECTIONDB_PORT: "5432"
+      COLLECTIONDB_NAME: ${COLLECTIONDB_NAME:?configure disposable DB}
+      COLLECTIONDB_USER: ${COLLECTIONDB_USER:?configure disposable DB identity}
+      COLLECTIONDB_PASS: ${COLLECTIONDB_PASS:?configure disposable DB secret}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?configure disposable S3 identity}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?configure disposable S3 secret}
+      MILVUS_HOST: milvus-standalone
+      MILVUS_PORT: "19530"
+      MLFLOW_TRACKING_URI: http://mlflow-server:5000
+      MLFLOW_TRACKING_USERNAME: ${MLFLOW_TRACKING_USERNAME:?configure disposable MLflow identity}
+      MLFLOW_TRACKING_PASSWORD: ${MLFLOW_TRACKING_PASSWORD:?configure disposable MLflow secret}
+      VECTOR_DB: milvus
+      EMBEDDING_PROVIDER: openai-compatible
+      EMBEDDING_BASE_URL: http://embedding-server:8080/v1
+      EMBEDDING_MODEL: Qwen/Qwen3-Embedding-0.6B
+      EMBEDDING_DIM: "1024"
+      ENABLE_DOCLING: "true"
+      USE_DOCLING_CHUNKER: "true"
+      DOCLING_FALLBACK_ENABLED: "false"
+      CHUNKING_TOKENIZER_MODEL: /opt/atlas-docling/tokenizer
+      DOCLING_ARTIFACTS_PATH: /opt/atlas-docling/models
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      HF_HOME: /data/.hf
+      DATA_DIR: /data
+      FILE_STORAGE_PATH: /data
+      MAX_NEW_TOKENS: "384"
+      MAX_CONTEXT_LENGTH: "4096"
+      LLM_CONCURRENCY: "2"
+      RUNTIME_EVAL: "false"
+      # No paid LLM keys: configure the local generation endpoint through the
+      # normal authenticated application admin path, not the proof seed.
+      WATSONX_APIKEY: ""
+      WATSONX_INSTANCE_ID: ""
+      OPENAI_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+    volumes:
+      - backend_data:/data
+      - ${RAG_MODEL_ASSETS:?}/tokenizer:/opt/atlas-docling/tokenizer:ro
+      - ${RAG_MODEL_ASSETS:?}/models:/opt/atlas-docling/models:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      minio: {condition: service_healthy}
+      milvus-standalone: {condition: service_healthy}
+      createbuckets: {condition: service_completed_successfully}
+      mlflow-server: {condition: service_started}
+      embedding-server: {condition: service_healthy}
+      generation-server: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "healthcheck.py"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 5
+    networks: [app-network]
+
+  frontend:
+    image: ${RAG_FRONTEND_IMAGE:?build exact local frontend image}
+    pull_policy: never
+    ports: ["127.0.0.1:3000:8080"]
+    depends_on:
+      backend: {condition: service_healthy}
+    networks: [app-network]
+
+volumes:
+  backend_data: {}

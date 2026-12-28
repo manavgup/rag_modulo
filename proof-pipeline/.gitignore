@@ -1,0 +1,11 @@
+# Generated owner control/receipt files and private state must never be committed.
+*.private.json
+*.tfplan
+*.tfstate
+*.tfstate.*
+*.tar.gz
+*.bundle
+__pycache__/
+.terraform/
+owner-control-review/
+owner-control-actual/

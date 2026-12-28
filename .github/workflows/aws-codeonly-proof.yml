@@ -1,0 +1,153 @@
+name: AWS code-only disposable proof
+on:
+  push:
+    branches: ['proof/code-only-aws-647']
+permissions: {}
+concurrency:
+  group: aws-codeonly-proof-single-run
+  cancel-in-progress: false
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    env:
+      PUSH_FORCED: ${{ github.event.forced }}
+      PUSH_CREATED: ${{ github.event.created }}
+      PUSH_DELETED: ${{ github.event.deleted }}
+    steps:
+      - name: Reject unauthorized event before any OIDC permissions
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/proof/code-only-aws-647 &&
+             "$GITHUB_REF_TYPE" == branch &&
+             "$GITHUB_EVENT_NAME" == push &&
+             "$GITHUB_RUN_ATTEMPT" == 1 &&
+             "$PUSH_FORCED" == false &&
+             "$PUSH_CREATED" == false &&
+             "$PUSH_DELETED" == false &&
+             "${RUNNER_DEBUG:-0}" != 1 ]] || exit 1
+          echo 'Exact push event guard passed.'
+  plan:
+    needs: guard
+    if: github.run_attempt == 1 && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    environment: rag-cloud-codeonly-aws-647
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    timeout-minutes: 30
+    env:
+      AWS_SCOPE_JSON: ${{ secrets.AWS_SCOPE_JSON }}
+      AWS_APPROVED_SCOPE_SHA256: ${{ vars.AWS_APPROVED_SCOPE_SHA256 }}
+      AWS_PAGER: ''
+      AWS_CLI_AUTO_PROMPT: 'off'
+      PYTHONOPTIMIZE: ''
+    steps:
+      - name: Require owner-approved scope and commit before checkout or AWS authentication
+        run: |
+          python3 -B - <<'PY_SCOPE'
+          import hashlib,json,os,re
+          try:
+              c=json.loads(os.environ['AWS_SCOPE_JSON'])
+              digest=hashlib.sha256(json.dumps(c,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+              valid=(re.fullmatch('[0-9a-f]{64}',os.environ.get('AWS_APPROVED_SCOPE_SHA256',''))
+                     and digest==os.environ['AWS_APPROVED_SCOPE_SHA256']
+                     and re.fullmatch('[0-9a-f]{40}',c['source_commit'])
+                     and c['source_commit']==os.environ['GITHUB_SHA']==os.environ['GITHUB_WORKFLOW_SHA']
+                     and os.environ.get('RUNNER_DEBUG','0')!='1')
+          except (KeyError,ValueError,TypeError):
+              valid=False
+          if not valid:raise SystemExit('Unconfigured or unapproved exact source scope; stop before checkout.')
+          PY_SCOPE
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact reviewed source and actual owner gate/claims
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B proof-pipeline/aws/pipeline.py claims
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ca-central-1
+          role-session-name: rag-code647-${{ github.run_id }}
+          role-duration-seconds: 3600
+          allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
+          mask-aws-account-id: true
+      - name: Pinned Terraform 1.11.4
+        run: |
+          set -euo pipefail
+          umask 077
+          curl --fail --silent --show-error --max-time 120 https://releases.hashicorp.com/terraform/1.11.4/terraform_1.11.4_linux_amd64.zip -o "$RUNNER_TEMP/tf.zip"
+          echo "1ce994251c00281d6845f0f268637ba50c0005657eb3cf096b92f753b42ef4dc  $RUNNER_TEMP/tf.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/tf.zip" terraform -d "$RUNNER_TEMP"
+          echo "TERRAFORM=$RUNNER_TEMP/terraform" >> "$GITHUB_ENV"
+      - name: Build exact Git payload; reviewed plan only, no VM
+        run: python3 -B proof-pipeline/aws/pipeline.py plan
+  apply:
+    needs: plan
+    if: github.run_attempt == 1 && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    environment: rag-cloud-codeonly-aws-647
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    timeout-minutes: 175
+    env:
+      AWS_SCOPE_JSON: ${{ secrets.AWS_SCOPE_JSON }}
+      AWS_APPROVED_SCOPE_SHA256: ${{ vars.AWS_APPROVED_SCOPE_SHA256 }}
+      AWS_APPROVED_PLAN_SHA256: ${{ vars.AWS_APPROVED_PLAN_SHA256 }}
+      AWS_PAGER: ''
+      AWS_CLI_AUTO_PROMPT: 'off'
+      PYTHONOPTIMIZE: ''
+    steps:
+      - name: Require owner-approved scope and commit before checkout or AWS authentication
+        run: |
+          python3 -B - <<'PY_SCOPE'
+          import hashlib,json,os,re
+          try:
+              c=json.loads(os.environ['AWS_SCOPE_JSON'])
+              digest=hashlib.sha256(json.dumps(c,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+              valid=(re.fullmatch('[0-9a-f]{64}',os.environ.get('AWS_APPROVED_SCOPE_SHA256',''))
+                     and digest==os.environ['AWS_APPROVED_SCOPE_SHA256']
+                     and re.fullmatch('[0-9a-f]{40}',c['source_commit'])
+                     and c['source_commit']==os.environ['GITHUB_SHA']==os.environ['GITHUB_WORKFLOW_SHA']
+                     and os.environ.get('RUNNER_DEBUG','0')!='1')
+          except (KeyError,ValueError,TypeError):
+              valid=False
+          if not valid:raise SystemExit('Unconfigured or unapproved exact source scope; stop before checkout.')
+          PY_SCOPE
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact plan approval before AWS authentication
+        run: '[[ "$AWS_APPROVED_PLAN_SHA256" =~ ^[0-9a-f]{64}$ ]]'
+      - name: Verify exact reviewed source and actual owner gate/claims again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B proof-pipeline/aws/pipeline.py claims
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ca-central-1
+          role-session-name: rag-code647-${{ github.run_id }}
+          role-duration-seconds: 10800
+          allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
+          mask-aws-account-id: true
+      - name: Pinned Terraform 1.11.4
+        run: |
+          set -euo pipefail
+          umask 077
+          curl --fail --silent --show-error --max-time 120 https://releases.hashicorp.com/terraform/1.11.4/terraform_1.11.4_linux_amd64.zip -o "$RUNNER_TEMP/tf.zip"
+          echo "1ce994251c00281d6845f0f268637ba50c0005657eb3cf096b92f753b42ef4dc  $RUNNER_TEMP/tf.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/tf.zip" terraform -d "$RUNNER_TEMP"
+          echo "TERRAFORM=$RUNNER_TEMP/terraform" >> "$GITHUB_ENV"
+      - name: Apply saved reviewed plan, actual UI/storage/citations; destroy and verify
+        run: python3 -B proof-pipeline/aws/pipeline.py apply

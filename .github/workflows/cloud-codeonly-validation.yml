@@ -1,0 +1,90 @@
+# Credential-free PR validation; never authenticates, plans or provisions.
+name: Code-only cloud contract validation
+on:
+  pull_request:
+    paths:
+      - 'proof-pipeline/**'
+      - 'test_combined_layout.py'
+      - '.github/workflows/*codeonly*.yml'
+  push:
+    branches: [proof/code-only-schema-647]
+    paths:
+      - 'proof-pipeline/**'
+      - 'test_combined_layout.py'
+      - '.github/workflows/*codeonly*.yml'
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Offline contract and synthetic Git integration tests (no cloud)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+          export PYTHONDONTWRITEBYTECODE=1
+          export PYTHONPATH="$PWD/proof-pipeline"
+          python3 -B -m unittest discover -s proof-pipeline/aws -p 'test_*.py' -v
+          python3 -B -m unittest discover -s proof-pipeline/azure -p 'test_*.py' -v
+          python3 -B -m unittest discover -s proof-pipeline -p 'test_annual_evidence.py' -v
+          PYTHONOPTIMIZE=1 python3 -B test_combined_layout.py -v
+          find proof-pipeline -type f -name '*.sh' -print0 | xargs -0 -r -n1 bash -n
+          find proof-pipeline -type f -name '*.cjs' -print0 | xargs -0 -r -n1 node --check
+      - name: Pinned actionlint syntax for all code-only workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --fail --silent --show-error --proto '=https' --tlsv1.2 --max-time 120 \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$dir/actionlint.tar.gz"
+          printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$dir/actionlint.tar.gz" | sha256sum -c
+          tar -xzf "$dir/actionlint.tar.gz" -C "$dir" actionlint
+          "$dir/actionlint" -shellcheck= .github/workflows/aws-codeonly-proof.yml \
+            .github/workflows/azure-codeonly-proof.yml .github/workflows/cloud-codeonly-validation.yml
+  schema:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [aws, azure]
+    name: Terraform schema (${{ matrix.provider }})
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify pinned Terraform binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --fail --silent --show-error --proto '=https' --tlsv1.2 --max-time 120 https://releases.hashicorp.com/terraform/1.11.4/terraform_1.11.4_linux_amd64.zip -o "$dir/tf.zip"
+          printf '%s  %s\n' 1ce994251c00281d6845f0f268637ba50c0005657eb3cf096b92f753b42ef4dc "$dir/tf.zip" | sha256sum -c
+          unzip -q "$dir/tf.zip" terraform -d "$dir"
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Resolve exact provider and validate schema (backend disabled)
+        shell: bash
+        env:
+          PROVIDER: ${{ matrix.provider }}
+          TF_IN_AUTOMATION: '1'
+        run: |
+          set -euo pipefail
+          if [[ "$PROVIDER" == aws ]]; then
+            root=proof-pipeline/aws/terraform
+          else
+            root="$RUNNER_TEMP/azure-codeonly-tf"
+            python3 proof-pipeline/azure/make_terraform.py proof-pipeline/azure/terraform-base "$root"
+          fi
+          before=$(sha256sum "$root/.terraform.lock.hcl")
+          terraform -chdir="$root" version
+          terraform -chdir="$root" fmt -check
+          terraform -chdir="$root" init -backend=false -lockfile=readonly -input=false
+          terraform -chdir="$root" validate -no-color
+          [[ "$(sha256sum "$root/.terraform.lock.hcl")" == "$before" ]]

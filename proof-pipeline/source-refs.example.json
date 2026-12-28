@@ -1,0 +1,5 @@
+{
+  "product": {"ref":"private-artifact-product", "commit":"<approved-public-merged-product-commit>", "tree":"<actual-product-tree>"},
+  "proof": {"ref":"private-artifact-proof", "commit":"<approved-public-merged-proof-commit>", "tree":"<actual-proof-tree>"},
+  "harness": {"ref":"private-artifact-harness", "commit":"<approved-public-merged-harness-commit>", "tree":"<actual-harness-tree>"}
+}
