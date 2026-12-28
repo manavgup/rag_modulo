@@ -3,9 +3,6 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from './contexts/AuthContext';
 import { NotificationProvider } from './contexts/NotificationContext';
-import { AgentProvider } from './contexts/AgentContext';
-import { WorkflowProvider } from './contexts/WorkflowContext';
-import { WebSocketProvider } from './contexts/WebSocketContext';
 import LightweightErrorBoundary from './components/errors/LightweightErrorBoundary';
 
 // Lightweight Components Only
@@ -43,71 +40,65 @@ const App: React.FC = () => {
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <NotificationProvider>
-            <WebSocketProvider>
-              <AgentProvider>
-                <WorkflowProvider>
-                  <div className="lightweight-app">
-                    <LightweightLayout>
-                      <Routes>
-                        {/* Auth Routes */}
-                        <Route path="/login" element={<LightweightLoginPage />} />
+            <div className="lightweight-app">
+              <LightweightLayout>
+                <Routes>
+                  {/* Auth Routes */}
+                  <Route path="/login" element={<LightweightLoginPage />} />
 
-                        {/* Main Application Routes */}
-                        <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                        <Route path="/dashboard" element={<LightweightDashboard />} />
-                        <Route path="/search" element={<LightweightSearchInterface />} />
-                        <Route path="/agents" element={<LightweightAgentOrchestration />} />
-                        <Route path="/workflows" element={<LightweightWorkflowDesigner />} />
-                        <Route path="/workflows/:id" element={<LightweightWorkflowDesigner />} />
+                  {/* Main Application Routes */}
+                  <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                  <Route path="/dashboard" element={<LightweightDashboard />} />
+                  <Route path="/search" element={<LightweightSearchInterface />} />
+                  <Route path="/agents" element={<LightweightAgentOrchestration />} />
+                  <Route path="/workflows" element={<LightweightWorkflowDesigner />} />
+                  <Route path="/workflows/:id" element={<LightweightWorkflowDesigner />} />
 
-                        {/* Collections Routes */}
-                        <Route path="/collections" element={<LightweightCollections />} />
-                        <Route path="/collections/:id" element={<LightweightCollectionDetail />} />
-                        <Route path="/documents" element={<Navigate to="/collections" replace />} />
+                  {/* Collections Routes */}
+                  <Route path="/collections" element={<LightweightCollections />} />
+                  <Route path="/collections/:id" element={<LightweightCollectionDetail />} />
+                  <Route path="/documents" element={<Navigate to="/collections" replace />} />
 
-                        {/* Podcast Routes */}
-                        <Route path="/podcasts" element={<LightweightPodcasts />} />
-                        <Route path="/podcasts/:id" element={<LightweightPodcastDetail />} />
-                        <Route path="/voices" element={<VoiceManagement />} />
+                  {/* Podcast Routes */}
+                  <Route path="/podcasts" element={<LightweightPodcasts />} />
+                  <Route path="/podcasts/:id" element={<LightweightPodcastDetail />} />
+                  <Route path="/voices" element={<VoiceManagement />} />
 
-                        {/* Configuration Routes */}
-                        <Route path="/configuration" element={<LightweightSystemConfiguration />} />
+                  {/* Configuration Routes */}
+                  <Route path="/configuration" element={<LightweightSystemConfiguration />} />
 
-                        {/* User Routes */}
-                        <Route
-                          path="/profile"
-                          element={
-                            <LightweightErrorBoundary>
-                              <LightweightUserProfile />
-                            </LightweightErrorBoundary>
-                          }
-                        />
-                        <Route
-                          path="/settings"
-                          element={
-                            <LightweightErrorBoundary>
-                              <LightweightUserProfile />
-                            </LightweightErrorBoundary>
-                          }
-                        />
+                  {/* User Routes */}
+                  <Route
+                    path="/profile"
+                    element={
+                      <LightweightErrorBoundary>
+                        <LightweightUserProfile />
+                      </LightweightErrorBoundary>
+                    }
+                  />
+                  <Route
+                    path="/settings"
+                    element={
+                      <LightweightErrorBoundary>
+                        <LightweightUserProfile />
+                      </LightweightErrorBoundary>
+                    }
+                  />
 
-                        {/* Admin Routes */}
-                        <Route path="/admin" element={<LightweightSystemConfiguration />} />
-                        <Route path="/analytics" element={<LightweightAnalyticsDashboard />} />
+                  {/* Admin Routes */}
+                  <Route path="/admin" element={<LightweightSystemConfiguration />} />
+                  <Route path="/analytics" element={<LightweightAnalyticsDashboard />} />
 
-                        {/* Help Routes */}
-                        <Route path="/help" element={<LightweightHelpCenter />} />
-                        <Route path="/support" element={<LightweightHelpCenter />} />
+                  {/* Help Routes */}
+                  <Route path="/help" element={<LightweightHelpCenter />} />
+                  <Route path="/support" element={<LightweightHelpCenter />} />
 
-                        {/* 404 Route */}
-                        <Route path="/404" element={<LightweightNotFound />} />
-                        <Route path="*" element={<LightweightNotFound />} />
-                      </Routes>
-                    </LightweightLayout>
-                  </div>
-                </WorkflowProvider>
-              </AgentProvider>
-            </WebSocketProvider>
+                  {/* 404 Route */}
+                  <Route path="/404" element={<LightweightNotFound />} />
+                  <Route path="*" element={<LightweightNotFound />} />
+                </Routes>
+              </LightweightLayout>
+            </div>
           </NotificationProvider>
         </AuthProvider>
       </QueryClientProvider>
