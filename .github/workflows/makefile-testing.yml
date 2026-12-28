@@ -34,7 +34,7 @@ jobs:
           poetry install --with test
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Test Makefile targets directly
         run: |
