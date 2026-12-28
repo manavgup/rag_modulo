@@ -1,0 +1,36 @@
+#cloud-config
+package_update: true
+package_upgrade: false
+packages:
+  - docker.io
+  - docker-compose-v2
+  - git
+  - curl
+  - jq
+  - poppler-utils
+
+write_files:
+  - path: /opt/rag-e2e/run-info.json
+    permissions: '0644'
+    content: |
+      {
+        "run_id": "${run_id}",
+        "github_sha": "${github_sha}",
+        "cloud_provider": "aws",
+        "created_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      }
+
+runcmd:
+  - systemctl enable docker
+  - systemctl start docker
+  - usermod -aG docker ubuntu
+  - mkdir -p /opt/rag-e2e/evidence /opt/rag-e2e/reports
+  - chown -R ubuntu:ubuntu /opt/rag-e2e
+  - chmod 700 /opt/rag-e2e/evidence
+  - |
+    cat > /opt/rag-e2e/ready.flag <<EOF
+    RAG_E2E_READY=true
+    CLOUD_INIT_COMPLETED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    EOF
+
+final_message: "RAG Modulo E2E instance ready after $UPTIME seconds"

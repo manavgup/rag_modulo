@@ -48,6 +48,7 @@ my_chroma_data/
 # Ignore logs and shell scripts
 *.log
 *.sh
+!cloud-e2e/scripts/*.sh
 backend/logs/
 logs/
 
