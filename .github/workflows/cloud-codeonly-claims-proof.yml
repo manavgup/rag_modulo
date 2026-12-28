@@ -1,0 +1,154 @@
+# Temporary claims-only proof. Do not merge this workflow into main.
+name: Code-only cloud protected claims proof (no provider access)
+on:
+  push:
+    branches:
+      - proof/code-only-aws-647
+      - proof/code-only-azure-647
+    paths:
+      - .github/workflows/cloud-codeonly-claims-proof.yml
+permissions: {}
+concurrency:
+  group: code-only-claims-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    env:
+      PUSH_BEFORE: ${{ github.event.before }}
+      PUSH_AFTER: ${{ github.event.after }}
+      PUSH_FORCED: ${{ github.event.forced }}
+      PUSH_CREATED: ${{ github.event.created }}
+      PUSH_DELETED: ${{ github.event.deleted }}
+    steps:
+      - name: Require non-forced existing-branch update from exact original PR head
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == manavgup/rag_modulo &&
+             "$GITHUB_REPOSITORY_ID" == 796125713 &&
+             "$GITHUB_REPOSITORY_OWNER_ID" == 22166641 &&
+             ( "$GITHUB_REF" == refs/heads/proof/code-only-aws-647 ||
+               "$GITHUB_REF" == refs/heads/proof/code-only-azure-647 ) &&
+             "$GITHUB_REF_TYPE" == branch &&
+             "$GITHUB_EVENT_NAME" == push &&
+             "$GITHUB_RUN_ATTEMPT" == 1 &&
+             "$PUSH_BEFORE" == 330dba480fc60446bfc991aa1ed2afab2eb76941 &&
+             "$PUSH_AFTER" == "$GITHUB_SHA" &&
+             "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$PUSH_FORCED" == false &&
+             "$PUSH_CREATED" == false &&
+             "$PUSH_DELETED" == false &&
+             "${RUNNER_DEBUG:-0}" != 1 ]] || {
+            echo "Unsupported event; no OIDC request authorized."
+            exit 1
+          }
+          echo "Exact existing-branch push validated. No OIDC token requested."
+  aws:
+    needs: guard
+    if: >-
+      github.repository == 'manavgup/rag_modulo' && github.repository_id == '796125713' &&
+      github.repository_owner_id == '22166641' &&
+      github.ref == 'refs/heads/proof/code-only-aws-647' &&
+      github.event_name == 'push' && github.run_attempt == 1 &&
+      !github.event.created && !github.event.forced && !github.event.deleted
+    environment: rag-cloud-codeonly-aws-647
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROVIDER: aws
+      EXPECTED_SHA: ${{ vars.RAG_CLOUD_CODEONLY_CLAIMS_EXPECTED_SHA }}
+      PUSH_BEFORE: ${{ github.event.before }}
+      PUSH_AFTER: ${{ github.event.after }}
+      PUSH_FORCED: ${{ github.event.forced }}
+      PUSH_CREATED: ${{ github.event.created }}
+      PUSH_DELETED: ${{ github.event.deleted }}
+    steps:
+      - name: Require exact reviewed commit after protected owner approval
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$GITHUB_SHA" == "$EXPECTED_SHA" &&
+             "$GITHUB_WORKFLOW_SHA" == "$EXPECTED_SHA" ]] || {
+            echo "Missing or different exact reviewed commit. No OIDC token requested."
+            exit 1
+          }
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify original direct parent and only three exact added proof files
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=330dba480fc60446bfc991aa1ed2afab2eb76941
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" &&
+             "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $base" ]]
+          git diff --name-status "$base" HEAD > "$RUNNER_TEMP/proof-changes"
+          printf 'A\t%s\n' \
+            .github/workflows/cloud-codeonly-claims-proof.yml \
+            scripts/cloud_codeonly_claims.py \
+            tests/unit/test_cloud_codeonly_claims.py | diff - "$RUNNER_TEMP/proof-changes"
+          echo "Exact original #855 unchanged; claims-only additions verified."
+      - name: Inspect real protected claims without cloud authentication
+        run: python3 scripts/cloud_codeonly_claims.py
+  azure:
+    needs: guard
+    if: >-
+      github.repository == 'manavgup/rag_modulo' && github.repository_id == '796125713' &&
+      github.repository_owner_id == '22166641' &&
+      github.ref == 'refs/heads/proof/code-only-azure-647' &&
+      github.event_name == 'push' && github.run_attempt == 1 &&
+      !github.event.created && !github.event.forced && !github.event.deleted
+    environment: rag-cloud-codeonly-azure-647
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROVIDER: azure
+      EXPECTED_SHA: ${{ vars.RAG_CLOUD_CODEONLY_CLAIMS_EXPECTED_SHA }}
+      PUSH_BEFORE: ${{ github.event.before }}
+      PUSH_AFTER: ${{ github.event.after }}
+      PUSH_FORCED: ${{ github.event.forced }}
+      PUSH_CREATED: ${{ github.event.created }}
+      PUSH_DELETED: ${{ github.event.deleted }}
+    steps:
+      - name: Require exact reviewed commit after protected owner approval
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$GITHUB_SHA" == "$EXPECTED_SHA" &&
+             "$GITHUB_WORKFLOW_SHA" == "$EXPECTED_SHA" ]] || {
+            echo "Missing or different exact reviewed commit. No OIDC token requested."
+            exit 1
+          }
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify original direct parent and only three exact added proof files
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=330dba480fc60446bfc991aa1ed2afab2eb76941
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" &&
+             "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA $base" ]]
+          git diff --name-status "$base" HEAD > "$RUNNER_TEMP/proof-changes"
+          printf 'A\t%s\n' \
+            .github/workflows/cloud-codeonly-claims-proof.yml \
+            scripts/cloud_codeonly_claims.py \
+            tests/unit/test_cloud_codeonly_claims.py | diff - "$RUNNER_TEMP/proof-changes"
+          echo "Exact original #855 unchanged; claims-only additions verified."
+      - name: Inspect real protected claims without cloud authentication
+        run: python3 scripts/cloud_codeonly_claims.py
