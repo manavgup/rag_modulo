@@ -8,7 +8,9 @@ def prepare(product,state):
     state=secure_dir(state)
     source("product",product)
     pins=json.loads((ROOT/"runtime-image-pins.json").read_text())
-    check(pins["platform"]=="linux/amd64" and re.fullmatch("[0-9a-f]{64}",pins["KEYCLOAK_DIGEST"]),"Exact runtime digest required")
+    check(pins["platform"]=="linux/amd64" and re.fullmatch("sha256:[0-9a-f]{64}",pins["KEYCLOAK_DIGEST"]),"Exact runtime digest required")
+    # Existing guest/Compose interfaces consume the bare hex portion only.
+    pins["KEYCLOAK_DIGEST"]=pins["KEYCLOAK_DIGEST"].removeprefix("sha256:")
     for k in ("RAG_POSTGRES_IMAGE","RAG_ETCD_IMAGE","RAG_MILVUS_IMAGE","RAG_MLFLOW_IMAGE"):
         check(re.search("@sha256:[0-9a-f]{64}$",pins[k]) is not None,"Unpinned actual infra image")
     # Generated values contain only URL/Compose-safe hex; keep them private.

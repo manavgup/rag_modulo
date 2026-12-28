@@ -1,0 +1,4 @@
+# Exact historical false positive only: public Keycloak 26.8.4 linux/amd64 manifest digest.
+# Verified against quay.io/v2/keycloak/keycloak/manifests/26.8.4 and manifest bytes.
+# Current file uses the explicit sha256: algorithm prefix; no rule/path-wide exclusions.
+4091948ac228e2866c7ede20f8c99af82fd88495:proof-pipeline/runtime-image-pins.json:generic-api-key:4
