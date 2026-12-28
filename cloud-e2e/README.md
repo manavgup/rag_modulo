@@ -54,8 +54,11 @@ cloud-e2e/
 ├── annual-reports.json  # Report URLs, hashes, and expected facts
 ├── docker-compose.yml   # Stack deployed on each VM
 ├── scripts/
+│   ├── provision.sh            # VM size selection and budget-bounded provisioning
 │   ├── run-acceptance.sh       # Main acceptance test runner
+│   ├── fetch-models.sh         # Pinned local Qwen models and llama.cpp runtime
 │   ├── capture-screenshots.mjs # Browser-driven acceptance and screenshots
+│   ├── verify-storage.py       # Docling chunk, Milvus vector, and citation checks
 │   ├── generate-evidence.sh    # Per-provider evidence generator
 │   └── generate-evidence-locker.js  # HTML evidence locker generator
 └── README.md
@@ -68,10 +71,17 @@ cloud-e2e/
 - **Guaranteed cleanup:** `terraform destroy` runs in `if: always()` step
 - **Verification:** Post-teardown verification checks for residual resources
 
-## Secrets
+## Local Models
 
-The `rag-cloud-e2e` environment or repository must provide `WATSONX_APIKEY` and `WATSONX_INSTANCE_ID`.
-The runner selects generation and embedding models that the WatsonX region currently serves.
+No LLM secrets are required. Each VM runs Qwen3-Embedding-0.6B (1024 dimensions) and Qwen3-1.7B
+with llama.cpp on CPU. Model files are pinned by revision and verified by SHA256.
+Documents are ingested with Docling, and the workflow fails unless every report has Docling chunks,
+matching Milvus vectors, and a correct answer cited from that report.
+
+## Budget
+
+`provision.sh` picks the largest VM size the account can launch and limits the acceptance run so the
+estimated spend stays within US$5 per cloud.
 
 ## Annual Reports
 
@@ -87,7 +97,9 @@ The acceptance tests use publisher-original annual reports (never committed to g
 ## Evidence Locker
 
 The pipeline generates a self-contained HTML evidence locker (`evidence-locker.html`) containing:
-- Provisioning status for both clouds
+- Workflow run and commit references, step timings, and logs for each cloud
+- Provisioning status and estimated cost for both clouds
+- Docling chunk and Milvus vector counts per report
 - Document verification results
 - Collection creation status
 - Search/RAG answers and citations for every report

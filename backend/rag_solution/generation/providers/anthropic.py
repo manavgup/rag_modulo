@@ -13,6 +13,7 @@ from core.custom_exceptions import LLMProviderError, NotFoundError, ValidationEr
 from core.logging_utils import get_logger
 from rag_solution.schemas.llm_model_schema import ModelType
 from rag_solution.schemas.llm_usage_schema import LLMUsage, ServiceType
+from rag_solution.schemas.prompt_template_schema import PromptTemplateType
 from rag_solution.schemas.structured_output_schema import (
     StructuredAnswer,
     StructuredOutputConfig,
@@ -126,6 +127,9 @@ class AnthropicLLM(LLMBase):
         if template:
             vars_dict = dict(variables or {})
             vars_dict["prompt"] = prompt
+            if template.template_type == PromptTemplateType.QUESTION_GENERATION:
+                # Each batch item is the source context unless the caller supplied an explicit one.
+                vars_dict.setdefault("context", prompt)
             return self.prompt_template_service.format_prompt_with_template(template, vars_dict)
         return prompt
 
@@ -347,7 +351,7 @@ class AnthropicLLM(LLMBase):
                 completion_tokens=response.usage.output_tokens if response.usage else 0,
                 total_tokens=(response.usage.input_tokens + response.usage.output_tokens) if response.usage else 0,
                 model_name=model_id,
-                service_type=ServiceType.GENERATION,
+                service_type=ServiceType.SEARCH,
                 timestamp=datetime.now(),
                 user_id=str(user_id),
             )

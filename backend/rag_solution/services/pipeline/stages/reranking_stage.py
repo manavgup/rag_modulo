@@ -155,5 +155,9 @@ class RerankingStage(BaseStage):  # pylint: disable=too-few-public-methods
             logger.debug("Using top_k_rerank=%s from config_metadata", top_k)
             return top_k
 
+        settings = getattr(self.pipeline_service, "settings", None)
+        if getattr(settings, "reranker_limit_results", False) is True:
+            return settings.reranker_top_k  # type: ignore[union-attr]
+
         # Use None to let reranker decide (default behavior)
         return None

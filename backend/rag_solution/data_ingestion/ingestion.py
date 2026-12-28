@@ -12,9 +12,8 @@ from core.config import Settings, get_settings
 from core.custom_exceptions import DocumentStorageError
 from core.identity_service import IdentityService
 from rag_solution.data_ingestion.document_processor import DocumentProcessor
-from rag_solution.file_management.database import create_session_factory
-from rag_solution.generation.providers.factory import LLMProviderFactory
 from vectordbs.data_types import Document
+from vectordbs.utils.embeddings import get_embeddings_for_vector_store
 from vectordbs.vector_store import VectorStore
 
 # Configure logging
@@ -40,41 +39,6 @@ class DocumentStore:
         self.vector_store = vector_store
         self.collection_name = collection_name
         self.documents: list[Document] = []
-        self._embedding_provider = None  # Cache provider instance
-
-    def _get_embedding_provider(self):
-        """Get or create cached embedding provider instance."""
-        if self._embedding_provider is None:
-            logger.info("Creating new embedding provider instance")
-            session_factory = create_session_factory()
-            db = session_factory()
-            try:
-                from core.config import get_settings
-
-                settings = get_settings()
-                factory = LLMProviderFactory(db, settings)
-                logger.info("LLMProviderFactory created")
-
-                self._embedding_provider = factory.get_provider("watsonx")
-                logger.info("Created cached embedding provider instance: %s", type(self._embedding_provider))
-
-                # Test if the provider has an embeddings client
-                if hasattr(self._embedding_provider, "embeddings_client"):
-                    logger.info(
-                        "Provider has embeddings_client: %s", self._embedding_provider.embeddings_client is not None
-                    )
-                else:
-                    logger.warning("Provider does not have embeddings_client attribute")
-
-            except Exception as e:
-                logger.error("Error creating embedding provider: %s", e, exc_info=True)
-                raise
-            finally:
-                db.close()
-        else:
-            logger.info("Using cached embedding provider instance")
-
-        return self._embedding_provider
 
     def _embed_documents_batch(self, documents: list[Document]) -> list[Document]:
         """Embed all chunks from all documents in a single batch operation."""
@@ -94,10 +58,11 @@ class DocumentStore:
         if all_texts:
             logger.info("Generating embeddings for %d chunks across %d documents", len(all_texts), len(documents))
             try:
-                provider = self._get_embedding_provider()
-                logger.info("Provider retrieved: %s", type(provider))
-
-                all_embeddings = provider.get_embeddings(all_texts)
+                # Reject incompatible indexes before spending an embedding call.
+                self.vector_store.validate_embedding_profile(self.collection_name)
+                # Indexing and search must share the same embedding provider and
+                # deployment profile. Do not hard-code the generation provider.
+                all_embeddings = get_embeddings_for_vector_store(all_texts, self.settings)
 
                 logger.info("Received %d embeddings from provider", len(all_embeddings))
 

@@ -81,6 +81,89 @@ services:
       retries: 20
       start_period: 60s
 
+  embedding-server:
+    image: rag-modulo-cloud-e2e-backend:local
+    pull_policy: never
+    command:
+      - /models/llama/llama-b13735/llama-server
+      - --model
+      - /models/Qwen3-Embedding-0.6B-Q8_0.gguf
+      - --alias
+      - Qwen/Qwen3-Embedding-0.6B
+      - --embedding
+      - --pooling
+      - last
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - "4096"
+      - --batch-size
+      - "4096"
+      - --ubatch-size
+      - "4096"
+      - --parallel
+      - "1"
+      - --threads
+      - "${MODEL_THREADS:?}"
+      - --threads-batch
+      - "${MODEL_THREADS:?}"
+      - --cache-ram
+      - "0"
+    environment:
+      LD_LIBRARY_PATH: /models/llama/llama-b13735
+    volumes:
+      - ./models:/models:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5)"]
+      interval: 5s
+      timeout: 8s
+      retries: 30
+      start_period: 30s
+
+  generation-server:
+    image: rag-modulo-cloud-e2e-backend:local
+    pull_policy: never
+    command:
+      - /models/llama/llama-b13735/llama-server
+      - --model
+      - /models/Qwen3-1.7B-Q8_0.gguf
+      - --alias
+      - Qwen/Qwen3-1.7B
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8081"
+      - --ctx-size
+      - "16384"
+      - --parallel
+      - "1"
+      - --threads
+      - "${MODEL_THREADS:?}"
+      - --threads-batch
+      - "${MODEL_THREADS:?}"
+      - --cache-ram
+      - "0"
+      - --reasoning
+      - "off"
+      - --chat-template-kwargs
+      - '{"enable_thinking":false}'
+    environment:
+      LD_LIBRARY_PATH: /models/llama/llama-b13735
+    volumes:
+      - ./models:/models:ro
+    networks:
+      default:
+        aliases:
+          - generation.rag-e2e.internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=5)"]
+      interval: 5s
+      timeout: 8s
+      retries: 30
+      start_period: 30s
+
   backend:
     # Published dependencies plus the backend source from this commit.
     image: rag-modulo-cloud-e2e-backend:local
@@ -89,6 +172,9 @@ services:
       context: ./backend
       dockerfile_inline: |
         FROM ${BACKEND_IMAGE:?}
+        USER root
+        RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+        USER backend
         COPY --chown=10001:10001 main.py healthcheck.py /app/
         COPY --chown=10001:10001 rag_solution /app/rag_solution
         COPY --chown=10001:10001 auth /app/auth
@@ -106,6 +192,7 @@ services:
       VECTOR_DB: milvus
       MILVUS_HOST: milvus
       MILVUS_PORT: 19530
+      MILVUS_SEARCH_PARAMS: '{"metric_type":"COSINE","params":{"nprobe":1024}}'
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?}
       ENVIRONMENT: development
       SKIP_AUTH: "true"
@@ -117,31 +204,60 @@ services:
       HOME: /data
       HF_HOME: /data/.hf
       XDG_CACHE_HOME: /data/.cache
+      EASYOCR_MODULE_PATH: /data/.easyocr
       MCP_ENABLED: "false"
-      LLM_PROVIDER: watsonx
-      WATSONX_APIKEY: ${WATSONX_APIKEY:?}
-      WATSONX_INSTANCE_ID: ${WATSONX_INSTANCE_ID:?}
-      WATSONX_URL: ${WATSONX_URL:?}
-      RAG_LLM: ${RAG_LLM:?}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:?}
-      EMBEDDING_DIM: ${EMBEDDING_DIM:?}
-      ENABLE_DOCLING: "false"
-      CHUNKING_STRATEGY: sentence
-      MIN_CHUNK_SIZE: 200
-      MAX_CHUNK_SIZE: 700
-      CHUNK_OVERLAP: 100
-      EMBEDDING_REQUEST_DELAY: 0.1
-      MAX_NEW_TOKENS: 512
+      LLM_PROVIDER: openai
+      OPENAI_BASE_URL: http://generation.rag-e2e.internal:8081/v1
+      RAG_LLM: Qwen/Qwen3-1.7B
+      EMBEDDING_PROVIDER: openai-compatible
+      EMBEDDING_BASE_URL: http://embedding-server:8080/v1
+      EMBEDDING_MODEL: Qwen/Qwen3-Embedding-0.6B
+      EMBEDDING_DIM: 1024
+      EMBEDDING_BATCH_SIZE: 8
+      ENABLE_DOCLING: "true"
+      USE_DOCLING_CHUNKER: "true"
+      DOCLING_FALLBACK_ENABLED: "false"
+      DOCLING_DO_OCR: "false"
+      DOCLING_TABLE_MODE: fast
+      DOCLING_NUM_THREADS: ${MODEL_THREADS:?}
+      DOCLING_CONTEXTUALIZE_CHUNKS: "true"
+      CHUNKING_TOKENIZER_MODEL: /models/tokenizer
+      MAX_CHUNK_SIZE: 256
+      CHUNKING_MAX_TOKENS: 256
+      MAX_NEW_TOKENS: 256
       MAX_CONTEXT_LENGTH: 4096
-      TEMPERATURE: 0.1
-      NUMBER_OF_RESULTS: 12
+      LLM_CONCURRENCY: 1
+      MAX_CHUNKS_FOR_QUESTIONS: 3
+      TEMPERATURE: 0.0
+      NUMBER_OF_RESULTS: 40
       RERANKER_TYPE: cross-encoder
-      GENERATION_TOP_K: 12
+      RERANKER_LIMIT_RESULTS: "true"
+      RERANKER_TOP_K: 8
+      GENERATION_TOP_K: 8
+      SOURCE_EXCERPT_LENGTH: 4000
+      RAG_PROMPT_TEMPLATE: |
+        Answer the question using only the context below. Each passage begins with the name of the report it comes from.
+        Use the figure for the year and metric named in the question, and quote that figure exactly as it appears in the context.
+        Reply in one or two plain sentences.
+
+        Context:
+        {context}
+
+        Question: {question}
+        Answer:
       FRONTEND_URL: http://localhost:3000
+    volumes:
+      - ./models:/models:ro
+      - ./verify-storage.py:/app/verify_storage.py:ro
+      - backend_data:/data
     depends_on:
       postgres:
         condition: service_healthy
       milvus:
+        condition: service_healthy
+      embedding-server:
+        condition: service_healthy
+      generation-server:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "healthcheck.py"]
@@ -170,3 +286,4 @@ volumes:
   rustfs_data:
   etcd_data:
   milvus_data:
+  backend_data:

@@ -22,7 +22,7 @@ const {
   CLOUD_PROVIDER,
   RUN_ID,
 } = process.env;
-const INGESTION_TIMEOUT_MS = Number(process.env.INGESTION_TIMEOUT || 1500) * 1000;
+const INGESTION_TIMEOUT_MS = Number(process.env.INGESTION_TIMEOUT || 7200) * 1000;
 const AUTH = { Authorization: 'Bearer dev-bypass-auth' };
 const COMPANIES = ['IBM', 'RBC'];
 
@@ -44,10 +44,13 @@ function save() {
   fs.renameSync(`${RESULTS_FILE}.tmp`, RESULTS_FILE);
 }
 
-function stepDone(name) {
-  results.steps.push({ name, status: 'PASSED', at: new Date().toISOString() });
+let stepStarted = Date.now();
+function stepDone(name, status = 'PASSED') {
+  const seconds = Math.round((Date.now() - stepStarted) / 1000);
+  stepStarted = Date.now();
+  results.steps.push({ name, status, at: new Date().toISOString(), seconds });
   save();
-  log(`PASS: ${name}`);
+  log(`${status === 'PASSED' ? 'PASS' : 'FAIL'}: ${name} (${seconds}s)`);
 }
 
 async function api(pathname, timeout = 120000) {
@@ -105,18 +108,20 @@ function citationsFrom(data, files) {
   const byId = new Map(files.map((f) => [f.document_id, f.filename]));
   const raw = data.sources?.length
     ? data.sources.map((s) => ({
+      chunk_id: s.metadata?.chunk_id,
       document_id: s.metadata?.document_id,
       page_number: s.metadata?.page_number,
       score: s.metadata?.score,
       excerpt: s.content,
     }))
     : (data.query_results || []).filter((r) => r.chunk).map((r) => ({
+      chunk_id: r.chunk.chunk_id,
       document_id: r.chunk.document_id,
       page_number: r.chunk.metadata?.page_number,
       score: r.score ?? r.chunk.score,
       excerpt: r.chunk.text,
     }));
-  return raw.map((c) => ({ ...c, filename: byId.get(c.document_id) || null, excerpt: String(c.excerpt || '').slice(0, 1000) }));
+  return raw.map((c) => ({ ...c, filename: byId.get(c.document_id) || null, excerpt: String(c.excerpt || '') }));
 }
 
 async function createCollection(company) {
@@ -170,6 +175,8 @@ async function waitForIngestion(record) {
   stage = `${record.company}-ingestion`;
   const started = Date.now();
   let current;
+  let lastProgress = '';
+  let lastLogged = 0;
   while (Date.now() - started < INGESTION_TIMEOUT_MS) {
     await sleep(15000);
     try {
@@ -185,7 +192,12 @@ async function waitForIngestion(record) {
       file.chunk_count = row?.chunk_count || 0;
     }
     save();
-    log(`${record.company} ingestion: ${record.status} ${record.files.map((f) => `${f.filename}=${f.chunk_count}`).join(' ')}`);
+    const progress = `${record.status} ${record.files.map((f) => `${f.filename}=${f.chunk_count}`).join(' ')}`;
+    if (progress !== lastProgress || Date.now() - lastLogged > 300000) {
+      log(`${record.company} ingestion: ${progress}`);
+      lastProgress = progress;
+      lastLogged = Date.now();
+    }
     if (['completed', 'error', 'failed'].includes(record.status)) break;
   }
   record.ingestion_seconds = Math.round((Date.now() - started) / 1000);
@@ -228,6 +240,7 @@ async function askQuestion(record, doc) {
   save();
 
   let problems = [];
+  let sessionId = null;
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     search.attempts = attempt;
     await page.goto(`${APP_URL}/collections/${record.id}`, { waitUntil: 'domcontentloaded' });
@@ -240,7 +253,17 @@ async function askQuestion(record, doc) {
     const answered = waitForApi('POST', /^\/api\/(search|conversations\/[0-9a-f-]{36}\/messages)$/i, 180000);
     const started = Date.now();
     await input.press('Enter');
-    const data = await jsonOf(answered, 'Search');
+    let data;
+    try {
+      data = await jsonOf(answered, 'Search');
+      sessionId = new URL((await answered).url()).pathname.split('/')[3] || null;
+    } catch (error) {
+      problems = [error.message.slice(0, 500)];
+      search.problems = problems;
+      save();
+      log(`${doc.company} ${doc.year} search attempt ${attempt}: ${problems[0]}`);
+      continue;
+    }
     search.seconds = Math.round((Date.now() - started) / 100) / 10;
     search.answer = String(data.content ?? data.answer ?? '').trim();
     search.citations = citationsFrom(data, record.files);
@@ -253,12 +276,19 @@ async function askQuestion(record, doc) {
     if (search.citations.some((c) => !Number.isInteger(c.page_number) || c.page_number < 1 || !c.excerpt.trim())) {
       problems.push('citation missing page number or excerpt');
     }
-    const supporting = search.citations.find((c) => hasAmount(c.excerpt, doc.fact.amount));
-    if (!supporting) problems.push(`no citation contains ${doc.fact.amount}`);
-    if (!search.citations.some((c) => c.document_id === target.document_id) && !supporting) {
-      problems.push(`no citation from ${doc.filename}`);
+    if (search.citations.some((c) => !c.chunk_id)) problems.push('citation missing chunk_id');
+    const fromTarget = search.citations.filter((c) => c.document_id === target.document_id);
+    if (!fromTarget.length) problems.push(`no citation from ${doc.filename}`);
+    else if (fromTarget.length * 2 < search.citations.length) {
+      problems.push(`only ${fromTarget.length} of ${search.citations.length} citations come from ${doc.filename}`);
     }
-    search.supporting_citation = supporting ? { filename: supporting.filename, page_number: supporting.page_number } : null;
+    const onFactPage = (c) => doc.fact.pages.some((p) => p >= c.page_number && p <= c.page_number + 2);
+    const supporting = fromTarget.find((c) => hasAmount(c.excerpt, doc.fact.amount) && onFactPage(c));
+    if (!supporting) problems.push(`no citation from ${doc.filename} on a fact page contains ${doc.fact.amount}`);
+    search.supporting_citation = supporting
+      ? { chunk_id: supporting.chunk_id, filename: supporting.filename, page_number: supporting.page_number }
+      : null;
+    search.target_citations = fromTarget.length;
     search.passed = problems.length === 0;
     search.problems = problems;
     save();
@@ -266,10 +296,21 @@ async function askQuestion(record, doc) {
     if (search.passed) break;
   }
 
+  if (sessionId && search.citations.length) {
+    // The chat page reloads the session while the answer is pending, which can drop messages.
+    // Reopen the stored conversation so the question and answer are both shown.
+    await page.goto(`${APP_URL}/search?session=${sessionId}`, { waitUntil: 'domcontentloaded' });
+    await page.getByText(query, { exact: true }).first().waitFor();
+  }
   const sourcesButton = page.getByRole('button', { name: /View \d+ sources?$/ }).last();
   if (search.citations.length) {
     await sourcesButton.waitFor();
+    if (search.passed && search.answer.includes(doc.fact.amount)) {
+      await page.getByText(doc.fact.amount).first().waitFor();
+    }
     await sourcesButton.scrollIntoViewIfNeeded();
+    const asked = page.getByText(query, { exact: true }).last();
+    if (await asked.count()) await asked.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
   }
   search.screenshot = await screenshot(`${doc.company.toLowerCase()}-${doc.year}-answer`, `${doc.company} ${doc.year} search answer`);
   if (search.citations.length) {
@@ -279,13 +320,13 @@ async function askQuestion(record, doc) {
     const titles = await accordion.locator('.source-card-title').allInnerTexts();
     assert.deepEqual(titles.map((t) => t.trim()), search.citations.map((c) => `${c.filename} - Page ${c.page_number}`),
       'UI citations do not match the cited documents');
-    await accordion.scrollIntoViewIfNeeded();
+    const supportIndex = search.citations.findIndex((c) => c.chunk_id === search.supporting_citation?.chunk_id);
+    await accordion.locator('.source-card').nth(Math.max(supportIndex, 0)).scrollIntoViewIfNeeded();
     search.citations_screenshot = await screenshot(`${doc.company.toLowerCase()}-${doc.year}-citations`, `${doc.company} ${doc.year} citations`);
   }
   fs.writeFileSync(path.join(EVIDENCE_DIR, 'searches', `${doc.company.toLowerCase()}-${doc.year}.json`), JSON.stringify(search, null, 2));
   save();
-  assert.ok(search.passed, `${doc.company} ${doc.year} search failed: ${problems.join('; ')}`);
-  stepDone(stage);
+  stepDone(stage, search.passed ? 'PASSED' : 'FAILED');
 }
 
 async function main() {
@@ -318,6 +359,11 @@ async function main() {
     for (const record of results.collections) await page.getByRole('heading', { name: record.name }).waitFor();
     await screenshot('collections-overview', 'IBM and RBC collections');
     stepDone(stage);
+
+    stage = 'search-verification';
+    const failed = results.searches.filter((s) => !s.passed);
+    assert.equal(results.searches.length, 4, 'Expected four searches');
+    assert.equal(failed.length, 0, failed.map((s) => `${s.company} ${s.year}: ${s.problems.join('; ')}`).join(' | '));
   } catch (error) {
     results.failed_stage = stage;
     results.failure_reason = `${stage}: ${error.message}`.slice(0, 2000);

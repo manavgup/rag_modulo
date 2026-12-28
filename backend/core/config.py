@@ -4,9 +4,9 @@ import os
 import tempfile
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic.fields import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     wx_api_key: Annotated[str, Field(default="", alias="WATSONX_APIKEY")]
     wx_url: Annotated[str, Field(default="https://us-south.ml.cloud.ibm.com", alias="WATSONX_URL")]
     openai_api_key: Annotated[str | None, Field(default=None, alias="OPENAI_API_KEY")]
+    # Set to serve generation from a self-hosted OpenAI-compatible endpoint (e.g. llama.cpp).
+    # When set, that endpoint becomes the default provider and RAG_LLM its generation model.
+    openai_base_url: Annotated[str | None, Field(default=None, alias="OPENAI_BASE_URL")]
     anthropic_api_key: Annotated[str | None, Field(default=None, alias="ANTHROPIC_API_KEY")]
 
     # Chunking settings
@@ -98,11 +101,26 @@ class Settings(BaseSettings):
     # Default 400 tokens provides safety margin (78% of IBM Slate's 512 token limit)
     # Allows 112 tokens for metadata and special tokens
     chunking_max_tokens: Annotated[int, Field(default=400, alias="CHUNKING_MAX_TOKENS")]
+    # Docling PDF pipeline tuning. Defaults keep Docling's own behaviour.
+    docling_do_ocr: Annotated[bool, Field(default=True, alias="DOCLING_DO_OCR")]
+    docling_table_mode: Annotated[Literal["accurate", "fast"], Field(default="accurate", alias="DOCLING_TABLE_MODE")]
+    docling_num_threads: Annotated[int | None, Field(default=None, alias="DOCLING_NUM_THREADS")]
+    # Prefix each chunk with its document name and section headings.
+    docling_contextualize_chunks: Annotated[bool, Field(default=False, alias="DOCLING_CONTEXTUALIZE_CHUNKS")]
 
     # Chain of Thought (CoT) settings
     cot_max_reasoning_depth: Annotated[int, Field(default=3, alias="COT_MAX_REASONING_DEPTH")]
     cot_reasoning_strategy: Annotated[str, Field(default="decomposition", alias="COT_REASONING_STRATEGY")]
     cot_token_budget_multiplier: Annotated[float, Field(default=2.0, alias="COT_TOKEN_BUDGET_MULTIPLIER")]
+
+    # Embedding selection is independent of LLM_PROVIDER (answer generation).
+    # None preserves the legacy database-backed provider selection.
+    embedding_provider: Annotated[
+        Literal["watsonx", "openai", "openai-compatible"] | None,
+        Field(default=None, alias="EMBEDDING_PROVIDER"),
+    ]
+    embedding_base_url: Annotated[str | None, Field(default=None, alias="EMBEDDING_BASE_URL")]
+    embedding_api_key: Annotated[SecretStr | None, Field(default=None, alias="EMBEDDING_API_KEY")]
 
     # Embedding settings
     embedding_model: Annotated[
@@ -115,6 +133,8 @@ class Settings(BaseSettings):
 
     # Embedding configuration - using WatsonX SDK native parameters
     embedding_batch_size: Annotated[int, Field(default=5, alias="EMBEDDING_BATCH_SIZE")]  # Reduced from 10 to 5
+    # Conservative encoded JSON body budget for the explicitly selected local provider only.
+    embedding_local_max_request_bytes: Annotated[int, Field(default=65536, alias="EMBEDDING_LOCAL_MAX_REQUEST_BYTES")]
     embedding_concurrency_limit: Annotated[int, Field(default=1, alias="EMBEDDING_CONCURRENCY_LIMIT")]
     embedding_max_retries: Annotated[int, Field(default=10, alias="EMBEDDING_MAX_RETRIES")]
     embedding_delay_time: Annotated[
@@ -153,6 +173,9 @@ class Settings(BaseSettings):
 
     # Generation settings
     generation_top_k: Annotated[int, Field(default=5, alias="GENERATION_TOP_K")]  # Number of sources to display
+    source_excerpt_length: Annotated[int, Field(default=1000, alias="SOURCE_EXCERPT_LENGTH")]
+    # Optional RAG prompt with {context} and {question} placeholders, used instead of the stored template.
+    rag_prompt_template: Annotated[str | None, Field(default=None, alias="RAG_PROMPT_TEMPLATE")]
 
     # Reranking settings
     enable_reranking: Annotated[bool, Field(default=True, alias="ENABLE_RERANKING")]
@@ -160,6 +183,8 @@ class Settings(BaseSettings):
     reranker_top_k: Annotated[
         int | None, Field(default=5, alias="RERANKER_TOP_K")
     ]  # Number of top results to return after reranking
+    # When True, the search pipeline keeps only RERANKER_TOP_K results after reranking.
+    reranker_limit_results: Annotated[bool, Field(default=False, alias="RERANKER_LIMIT_RESULTS")]
     reranker_batch_size: Annotated[int, Field(default=10, alias="RERANKER_BATCH_SIZE")]
     reranker_score_scale: Annotated[int, Field(default=10, alias="RERANKER_SCORE_SCALE")]  # 0-10 scoring scale
     reranker_prompt_template_name: Annotated[
@@ -245,6 +270,7 @@ class Settings(BaseSettings):
 
     # Question suggestion settings
     question_suggestion_num: Annotated[int, Field(default=5, alias="QUESTION_SUGGESTION_NUM")]
+    max_chunks_for_questions: Annotated[int, Field(default=8, alias="MAX_CHUNKS_FOR_QUESTIONS")]
     question_min_length: Annotated[int, Field(default=15, alias="QUESTION_MIN_LENGTH")]
     question_max_length: Annotated[int, Field(default=150, alias="QUESTION_MAX_LENGTH")]
     question_temperature: Annotated[float, Field(default=0.7, alias="QUESTION_TEMPERATURE")]

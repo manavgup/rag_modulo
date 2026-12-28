@@ -22,14 +22,13 @@ PLAYWRIGHT_DIR="${PLAYWRIGHT_DIR:-/tmp/cloud-e2e-playwright}"
 
 BACKEND_IMAGE="${BACKEND_IMAGE:-ghcr.io/manavgup/rag_modulo/backend:latest}"
 FRONTEND_IMAGE="${FRONTEND_IMAGE:-ghcr.io/manavgup/rag_modulo/frontend:latest}"
-WATSONX_APIKEY="${WATSONX_APIKEY:-}"
-WATSONX_INSTANCE_ID="${WATSONX_INSTANCE_ID:-${WATSONX_PROJECT_ID:-}}"
-WATSONX_URL="${WATSONX_URL:-https://us-south.ml.cloud.ibm.com}"
-WATSONX_URL="${WATSONX_URL%/}"
+GENERATION_MODEL="Qwen/Qwen3-1.7B"
+EMBEDDING_MODEL="Qwen/Qwen3-Embedding-0.6B"
+EMBEDDING_DIM=1024
 
 CLOUD_INIT_TIMEOUT="${CLOUD_INIT_TIMEOUT:-600}"
 APP_HEALTH_TIMEOUT="${APP_HEALTH_TIMEOUT:-900}"
-INGESTION_TIMEOUT="${INGESTION_TIMEOUT:-1500}"
+INGESTION_TIMEOUT="${INGESTION_TIMEOUT:-7200}"
 
 MANIFEST_FILE="${CLOUD_E2E_DIR}/annual-reports.json"
 RESULTS_FILE="${EVIDENCE_DIR}/acceptance-results.json"
@@ -38,6 +37,7 @@ STAGE="preflight"
 FAILURE_REASON=""
 TUNNEL_PID=""
 DEPLOYED=0
+MODELS_PID=""
 
 mkdir -p "${EVIDENCE_DIR}/screenshots" "${EVIDENCE_DIR}/searches" "${EVIDENCE_DIR}/logs" "${WORK_DIR}/pdfs"
 
@@ -62,36 +62,36 @@ SSH_OPTS=(-i "${SSH_KEY_FILE}" -o StrictHostKeyChecking=no -o UserKnownHostsFile
 remote() { ssh -n "${SSH_OPTS[@]}" "${SSH_USER}@${VM_IP}" "$@"; }
 remote_stdin() { ssh "${SSH_OPTS[@]}" "${SSH_USER}@${VM_IP}" "$@"; }
 
-redact() {
-    python3 -c '
-import os, sys
-secrets = [os.environ.get(k, "") for k in ("WATSONX_APIKEY", "WATSONX_INSTANCE_ID")]
-secrets = [s for s in secrets if s]
-for line in sys.stdin:
-    if "sqlalchemy.engine" in line or "api_key" in line:
-        continue
-    for s in secrets:
-        line = line.replace(s, "***")
-    sys.stdout.write(line)
-'
+retry() {
+    local attempts="$1" attempt
+    shift
+    for ((attempt = 1; attempt <= attempts; attempt++)); do
+        if "$@"; then return 0; fi
+        log "Attempt ${attempt}/${attempts} failed"
+        if [ "${attempt}" -lt "${attempts}" ]; then sleep $((attempt * 10)); fi
+    done
+    return 1
 }
 
 capture_stack_logs() {
     [ "${DEPLOYED}" = 1 ] || return 0
-    timeout 60 ssh -n "${SSH_OPTS[@]}" "${SSH_USER}@${VM_IP}" \
-        "cd ~/rag-e2e && sudo docker compose ps -a && sudo docker compose logs --no-color --tail 400 backend milvus frontend" \
-        2>&1 | redact > "${EVIDENCE_DIR}/logs/stack.log" || true
+    timeout 90 ssh -n "${SSH_OPTS[@]}" "${SSH_USER}@${VM_IP}" \
+        'cd ~/rag-e2e && sudo docker compose ps -a
+         sudo docker compose logs --no-color backend 2>&1 | awk "/sqlalchemy/ {sql=1; next} /[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}|INFO:|ERROR:|WARNING:/ {sql=0} !sql" | grep -Ev "api_key|WatsonX not configured - skipping|file_management.database - INFO|core.mock_auth - INFO|core.authentication_middleware - INFO|websocket_router - INFO|docling_core.types.doc.document - INFO|Local embedding request completed|GET /api/health|GET /api/collections/[0-9a-f-]+ HTTP" | tail -n 1500
+         sudo docker compose logs --no-color --tail 60 embedding-server generation-server milvus frontend' \
+        > "${EVIDENCE_DIR}/logs/stack.log" 2>&1 || true
 }
 
 on_exit() {
     local code=$?
     set +e
     [ -n "${TUNNEL_PID}" ] && kill "${TUNNEL_PID}" 2>/dev/null
+    [ -n "${MODELS_PID}" ] && kill "${MODELS_PID}" 2>/dev/null
+    capture_stack_logs
     local status
     status="$(jq -r '.overall_status // "FAILED"' "${RESULTS_FILE}" 2>/dev/null || echo FAILED)"
     if [ "${code}" -ne 0 ] || [ "${status}" != "PASSED" ]; then
         [ "${code}" -eq 0 ] && code=1
-        capture_stack_logs
         update_results --arg reason "${FAILURE_REASON:-Stage ${STAGE} failed (exit ${code})}" \
             --arg stage "${STAGE}" --arg at "$(now)" \
             '.overall_status = "FAILED"
@@ -112,59 +112,26 @@ trap on_exit EXIT
 trap 'FAILURE_REASON="Acceptance run was terminated during ${STAGE}"; exit 143' TERM INT
 trap 'FAILURE_REASON="${FAILURE_REASON:-Command failed at line ${LINENO}: ${BASH_COMMAND}}"' ERR
 
+STEP_STARTED=${SECONDS}
 step_done() {
-    update_results --arg s "$1" --arg at "$(now)" '.steps += [{name: $s, status: "PASSED", at: $at}]'
-    log "PASS: $1"
+    local seconds=$((SECONDS - STEP_STARTED))
+    STEP_STARTED=${SECONDS}
+    update_results --arg s "$1" --arg at "$(now)" --argjson secs "${seconds}" \
+        '.steps += [{name: $s, status: "PASSED", at: $at, seconds: $secs}]'
+    log "PASS: $1 (${seconds}s)"
 }
-
-export WATSONX_APIKEY WATSONX_INSTANCE_ID
 
 # -----------------------------------------------------------------------------
 log "Starting ${CLOUD_PROVIDER} acceptance for run ${RUN_ID} on ${VM_IP:-<unset>}"
 [ -n "${VM_IP}" ] || fail "VM_IP is not set"
 [ -n "${SSH_USER}" ] || fail "SSH_USER is not set"
 [ -s "${SSH_KEY_FILE}" ] || fail "SSH key file is missing"
-[ -n "${WATSONX_APIKEY}" ] || fail "WATSONX_APIKEY secret is not set"
-[ -n "${WATSONX_INSTANCE_ID}" ] || fail "WATSONX_INSTANCE_ID secret is not set"
 [ -d "${PLAYWRIGHT_DIR}/node_modules/playwright" ] || fail "Playwright is not installed in ${PLAYWRIGHT_DIR}"
 
 jq -e '[.documents[] | "\(.company):\(.year)"] | sort == ["IBM:2024","IBM:2025","RBC:2024","RBC:2025"]' \
     "${MANIFEST_FILE}" > /dev/null || fail "Manifest must list IBM and RBC 2024 and 2025 reports"
 
-# Pick models that the WatsonX region currently serves.
-STAGE="model-selection"
-curl -fsS --retry 3 --max-time 60 \
-    "${WATSONX_URL}/ml/v1/foundation_model_specs?version=2024-05-01&limit=200" > "${WORK_DIR}/models.json" \
-    || fail "Could not read the WatsonX model catalog at ${WATSONX_URL}"
-
-pick_model() {
-    local function="$1"; shift
-    local candidate
-    for candidate in "$@"; do
-        if jq -e --arg id "${candidate}" --arg fn "${function}" '
-            any(.resources[]; .model_id == $id
-                and any(.functions[]; .id == $fn)
-                and ((.lifecycle // []) | map(.id) | (index("withdrawn") or index("deprecated")) | not))' \
-            "${WORK_DIR}/models.json" > /dev/null; then
-            echo "${candidate}"
-            return 0
-        fi
-    done
-    return 1
-}
-
-RAG_LLM="${RAG_LLM:-$(pick_model text_generation \
-    meta-llama/llama-3-3-70b-instruct \
-    meta-llama/llama-4-maverick-17b-128e-instruct-fp8 \
-    mistralai/mistral-small-3-1-24b-instruct-2503 \
-    ibm/granite-4-h-small)}" || fail "No supported WatsonX generation model is available"
-EMBEDDING_MODEL="${EMBEDDING_MODEL:-$(pick_model embedding \
-    ibm/granite-embedding-278m-multilingual \
-    intfloat/multilingual-e5-large)}" || fail "No supported WatsonX embedding model is available"
-EMBEDDING_DIM="$(jq -r --arg id "${EMBEDDING_MODEL}" \
-    '.resources[] | select(.model_id == $id) | .embedding_dimension' "${WORK_DIR}/models.json")"
-[[ "${EMBEDDING_DIM}" =~ ^[0-9]+$ ]] || fail "Unknown embedding dimension for ${EMBEDDING_MODEL}"
-log "Using generation model ${RAG_LLM} and embedding model ${EMBEDDING_MODEL} (${EMBEDDING_DIM} dims)"
+log "Using local generation model ${GENERATION_MODEL} and embedding model ${EMBEDDING_MODEL} (${EMBEDDING_DIM} dims)"
 step_done "preflight"
 
 # -----------------------------------------------------------------------------
@@ -227,13 +194,22 @@ while :; do
     sleep 10
 done
 remote 'cat ~/e2e/cloud-init-ready.json' > "${EVIDENCE_DIR}/cloud-init-ready.json"
+jq -e --arg run "${RUN_ID}" --arg sha "${GITHUB_SHA}" '.run_id == $run and .github_sha == $sha and .ready' \
+    "${EVIDENCE_DIR}/cloud-init-ready.json" > /dev/null || fail "Cloud-init marker does not match this run"
+remote 'cloud-init status --long; sudo tail -n 100 /var/log/cloud-init-output.log' \
+    > "${EVIDENCE_DIR}/logs/cloud-init.log" 2>&1 || true
 step_done "cloud-init"
 
 # -----------------------------------------------------------------------------
 STAGE="deploy"
 log "Deploying RAG Modulo stack"
+MODEL_THREADS="$(remote nproc)"
+[[ "${MODEL_THREADS}" =~ ^[0-9]+$ ]] || fail "Could not read the VM CPU count"
+log "VM has ${MODEL_THREADS} vCPUs"
 mkdir -p "${WORK_DIR}/stack"
 cp "${CLOUD_E2E_DIR}/docker-compose.yml" "${WORK_DIR}/stack/docker-compose.yml"
+cp "${SCRIPT_DIR}/fetch-models.sh" "${SCRIPT_DIR}/verify-storage.py" "${WORK_DIR}/stack/"
+chmod 644 "${WORK_DIR}/stack/verify-storage.py"
 mkdir -p "${WORK_DIR}/stack/backend"
 (cd "${REPO_ROOT}/backend" && tar --exclude='__pycache__' -cf - main.py healthcheck.py rag_solution auth core cli vectordbs) \
     | tar -C "${WORK_DIR}/stack/backend" -xf -
@@ -250,28 +226,40 @@ FRONTEND_IMAGE=${FRONTEND_IMAGE}
 COLLECTIONDB_PASS=$(openssl rand -hex 16)
 MINIO_ROOT_PASSWORD=$(openssl rand -hex 16)
 JWT_SECRET_KEY=$(openssl rand -hex 32)
-WATSONX_APIKEY=${WATSONX_APIKEY}
-WATSONX_INSTANCE_ID=${WATSONX_INSTANCE_ID}
-WATSONX_URL=${WATSONX_URL}
-RAG_LLM=${RAG_LLM}
-EMBEDDING_MODEL=${EMBEDDING_MODEL}
-EMBEDDING_DIM=${EMBEDDING_DIM}
+MODEL_THREADS=${MODEL_THREADS}
 EOF
 )
 tar -C "${WORK_DIR}/stack" -cf - . | remote_stdin 'mkdir -p ~/rag-e2e && tar -C ~/rag-e2e -xf - && chmod 600 ~/rag-e2e/.env'
 rm -f "${WORK_DIR}/stack/.env"
 DEPLOYED=1
 
-for attempt in 1 2 3; do
-    if remote "sudo docker pull --quiet '${BACKEND_IMAGE}' && cd ~/rag-e2e && sudo docker compose pull --quiet --ignore-buildable"; then break; fi
-    [ "${attempt}" -lt 3 ] || fail "Docker image pull failed"
-    sleep 15
-done
+# Fetch the local models while the container images download.
+remote 'cd ~/rag-e2e && bash fetch-models.sh models' > "${WORK_DIR}/models.log" 2>&1 &
+MODELS_PID=$!
+retry 3 remote "sudo docker pull --quiet '${BACKEND_IMAGE}' && cd ~/rag-e2e && sudo docker compose pull --quiet --ignore-buildable" \
+    || fail "Docker image pull failed"
+models_code=0
+wait "${MODELS_PID}" || models_code=$?
+MODELS_PID=""
+cat "${WORK_DIR}/models.log"
+[ "${models_code}" -eq 0 ] || fail "Local model download failed"
+step_done "image-and-model-download"
 image_lock="$(remote "sudo docker run --rm --entrypoint sha256sum '${BACKEND_IMAGE}' /app/poetry.lock" | cut -d' ' -f1)"
 [ "${image_lock}" = "$(sha256sum "${REPO_ROOT}/poetry.lock" | cut -d' ' -f1)" ] \
     || fail "${BACKEND_IMAGE} was built from a different poetry.lock than this commit"
-remote 'cd ~/rag-e2e && sudo docker compose build --quiet backend' || fail "Backend image build failed"
-remote 'cd ~/rag-e2e && sudo docker compose up -d' || fail "docker compose up failed"
+retry 3 remote 'cd ~/rag-e2e && sudo docker compose build --quiet backend' || fail "Backend image build failed"
+# Cache the Docling and reranker models before the backend starts serving.
+retry 3 remote 'cd ~/rag-e2e && sudo docker compose run --rm --no-deps -T backend python -c "
+from core.config import get_settings
+from docling.datamodel.base_models import InputFormat
+from rag_solution.data_ingestion.docling_processor import DoclingProcessor
+from sentence_transformers import CrossEncoder
+s = get_settings()
+DoclingProcessor(s).converter.initialize_pipeline(InputFormat.PDF)
+CrossEncoder(s.cross_encoder_model)
+print(\"Docling and reranker models ready\")
+"' || fail "Could not prepare Docling and reranker models"
+retry 3 remote 'cd ~/rag-e2e && sudo docker compose up -d' || fail "docker compose up failed"
 step_done "deploy"
 
 # -----------------------------------------------------------------------------
@@ -294,7 +282,7 @@ while :; do
         break
     fi
     if [ "${SECONDS}" -ge "${deadline}" ]; then
-        detail="$(head -c 400 "${WORK_DIR}/health.json" 2>/dev/null | redact || true)"
+        detail="$(head -c 400 "${WORK_DIR}/health.json" 2>/dev/null || true)"
         fail "App not healthy within ${APP_HEALTH_TIMEOUT}s (backend=${backend_code}, frontend=${frontend_code}, proxy=${proxy_code}) ${detail}"
     fi
     log "Waiting for app health (backend=${backend_code}, frontend=${frontend_code}, proxy=${proxy_code})"
@@ -303,10 +291,26 @@ done
 
 SERVICES="$(remote 'cd ~/rag-e2e && sudo docker compose ps --format json' | jq -s '[.[] | {service: .Service, image: .Image, state: .State, health: .Health}]')"
 DIGESTS="$(remote "sudo docker image inspect --format '{{index .RepoDigests 0}}' '${BACKEND_IMAGE}' '${FRONTEND_IMAGE}'" | jq -R . | jq -s .)"
+MODELS="$(remote 'cd ~/rag-e2e && sudo docker compose exec -T backend python -c "
+import json
+from openai import OpenAI
+from core.config import get_settings
+from vectordbs.utils.embeddings import get_embeddings_for_vector_store
+s = get_settings()
+vector = get_embeddings_for_vector_store(\"model check\", s)[0]
+client = OpenAI(base_url=s.openai_base_url, api_key=\"local-generation\", timeout=120)
+reply = client.chat.completions.create(model=s.rag_llm, messages=[{\"role\": \"user\", \"content\": \"Reply with OK.\"}], max_tokens=8, temperature=0)
+print(\"MODELS=\" + json.dumps({\"embedding_dim\": len(vector), \"generation_model\": reply.model, \"reply\": reply.choices[0].message.content}))
+"' | sed -n 's/^MODELS=//p')" || fail "Local model check failed"
+jq -e --arg llm "${GENERATION_MODEL}" --argjson dim "${EMBEDDING_DIM}" \
+    '.embedding_dim == $dim and .generation_model == $llm and (.reply | length) > 0' <<< "${MODELS}" > /dev/null \
+    || fail "Local model check returned unexpected output: ${MODELS}"
 update_results --slurpfile health "${WORK_DIR}/health.json" --argjson services "${SERVICES}" \
-    --argjson digests "${DIGESTS}" --arg llm "${RAG_LLM}" --arg emb "${EMBEDDING_MODEL}" --argjson dim "${EMBEDDING_DIM}" \
+    --argjson digests "${DIGESTS}" --arg llm "${GENERATION_MODEL}" --arg emb "${EMBEDDING_MODEL}" --argjson dim "${EMBEDDING_DIM}" \
+    --argjson threads "${MODEL_THREADS}" \
     '.deployment = {status: "PASSED", backend_health: $health[0], frontend_status: 200, services: $services,
-                    image_digests: $digests, generation_model: $llm, embedding_model: $emb, embedding_dim: $dim}'
+                    image_digests: $digests, generation_model: $llm, embedding_model: $emb, embedding_dim: $dim,
+                    model_runtime: "llama.cpp b13735 (local CPU)", vcpus: $threads}'
 step_done "health"
 
 # -----------------------------------------------------------------------------
@@ -317,6 +321,20 @@ EVIDENCE_DIR="${EVIDENCE_DIR}" RESULTS_FILE="${RESULTS_FILE}" \
 MANIFEST_FILE="${MANIFEST_FILE}" PDF_DIR="${WORK_DIR}/pdfs" \
 CLOUD_PROVIDER="${CLOUD_PROVIDER}" RUN_ID="${RUN_ID}" INGESTION_TIMEOUT="${INGESTION_TIMEOUT}" \
     node "${SCRIPT_DIR}/capture-screenshots.mjs" < /dev/null || fail "Browser acceptance failed"
+STEP_STARTED=${SECONDS}
+
+# -----------------------------------------------------------------------------
+STAGE="storage-verification"
+log "Verifying Docling chunks, Milvus vectors, and citations"
+jq -n --slurpfile m "${MANIFEST_FILE}" --slurpfile r "${RESULTS_FILE}" '{manifest: $m[0], results: $r[0]}' > "${WORK_DIR}/verify.json"
+verify_code=0
+remote_stdin 'cd ~/rag-e2e && sudo docker compose exec -T backend python /app/verify_storage.py' \
+    < "${WORK_DIR}/verify.json" > "${WORK_DIR}/storage.json" 2> "${WORK_DIR}/storage.err" || verify_code=$?
+jq -e . "${WORK_DIR}/storage.json" > /dev/null 2>&1 \
+    || fail "Storage verification produced no result: $(tail -n 5 "${WORK_DIR}/storage.err" | tr '\n' ' ')"
+update_results --slurpfile v "${WORK_DIR}/storage.json" '.storage_verification = $v[0]'
+[ "${verify_code}" -eq 0 ] || fail "Storage verification failed: $(jq -r '.error // "unknown"' "${WORK_DIR}/storage.json")"
+step_done "storage-verification"
 
 # -----------------------------------------------------------------------------
 STAGE="final-verification"
@@ -325,12 +343,20 @@ jq -e '
     and ([.collections[].files[]] | length) == 4
     and all(.collections[].files[]; .chunk_count > 0)
     and (.searches | length) == 4
-    and all(.searches[]; .passed and (.citations | length) > 0)
-    and (.screenshots | length) >= 8
+    and all(.searches[]; .passed and (.citations | length) > 0 and .supporting_citation.filename == .filename
+        and .screenshot and .citations_screenshot)
+    and .storage_verification.status == "PASSED"
+    and (.storage_verification.collections | length) == 2
+    and ([.storage_verification.collections[].files[]] | length) == 4
+    and all(.storage_verification.collections[].files[];
+        .producer == "IBM Docling" and .docling_chunks > 0 and .docling_chunks == .milvus_vectors)
+    and (.screenshots | length) >= 16
+    and all(.steps[]; .status == "PASSED")
 ' "${RESULTS_FILE}" > /dev/null || fail "Acceptance evidence is incomplete"
 while IFS= read -r shot; do
     [ -s "${EVIDENCE_DIR}/screenshots/${shot}" ] || fail "Screenshot ${shot} is missing"
 done < <(jq -r '.screenshots[].file' "${RESULTS_FILE}")
 
+step_done "final-verification"
 update_results --arg at "$(now)" '.overall_status = "PASSED" | .metadata.completed_at = $at'
 log "${CLOUD_PROVIDER} acceptance PASSED"

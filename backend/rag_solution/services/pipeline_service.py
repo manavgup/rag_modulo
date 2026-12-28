@@ -821,6 +821,15 @@ class PipelineService:
             LLMProviderError: If generation fails
         """
         try:
+            override = getattr(self.settings, "rag_prompt_template", None)
+            if isinstance(override, str) and override.strip():
+                answer = provider.generate_text(
+                    user_id=user_id,
+                    prompt=override.format(context=context, question=query),
+                    model_parameters=llm_params,
+                )
+                return answer[0] if isinstance(answer, list) else str(answer)
+
             # Let provider handle prompt formatting and generation
             answer = provider.generate_text(
                 user_id=user_id,

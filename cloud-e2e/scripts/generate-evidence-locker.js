@@ -126,7 +126,7 @@ function renderScreenshot(shot, caption) {
 function renderSearch(r, shots) {
     const citations = r.citations || [];
     const rows = citations.map((c, i) => {
-        const supporting = r.supporting_citation && c.filename === r.supporting_citation.filename && c.page_number === r.supporting_citation.page_number;
+        const supporting = r.supporting_citation && (r.supporting_citation.chunk_id ? c.chunk_id === r.supporting_citation.chunk_id : c.filename === r.supporting_citation.filename && c.page_number === r.supporting_citation.page_number);
         return `<tr class="${supporting ? 'supporting' : ''}">
             <td>${i + 1}</td>
             <td><code>${escapeHtml(c.filename || c.document_id)}</code></td>
@@ -143,6 +143,7 @@ function renderSearch(r, shots) {
         ${r.problems?.length ? `<div class="alert alert-warning">${escapeHtml(r.problems.join('; '))}</div>` : ''}
         <p><strong>Answer:</strong></p>
         <pre class="answer">${escapeHtml(r.answer || '(no answer)')}</pre>
+        <p><strong>Year-specific retrieval:</strong> ${citations.filter((c) => c.filename === r.filename).length} of ${citations.length} citations from <code>${escapeHtml(r.filename)}</code></p>
         <p><strong>Citations (${citations.length}):</strong>
            ${r.supporting_citation ? `supporting evidence on page ${escapeHtml(r.supporting_citation.page_number)} of <code>${escapeHtml(r.supporting_citation.filename)}</code>` : ''}</p>
         <table class="grid citations">
@@ -171,6 +172,11 @@ function renderTeardown(teardown) {
     return html;
 }
 
+function formatSeconds(seconds) {
+    const s = Math.round(Number(seconds) || 0);
+    return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
+}
+
 function generateProviderSection(p) {
     const { provider, evidence, acceptance, screenshots, searches, log, stackLog } = p;
     const providerUpper = provider.toUpperCase();
@@ -182,10 +188,13 @@ function generateProviderSection(p) {
         html += `<div class="alert alert-warning"><strong>Failure:</strong> ${escapeHtml(acceptance.failure_reason)}</div>`;
     }
 
-    const meta = acceptance?.metadata || evidence?.metadata || {};
+    const meta = { ...(evidence?.metadata || {}), ...(acceptance?.metadata || {}) };
+    const link = (url, label) => (url ? `<a href="${escapeHtml(url)}"><code>${escapeHtml(label)}</code></a>` : `<code>${escapeHtml(label || 'N/A')}</code>`);
     html += `<h3>Run Metadata</h3><table>
-        <tr><th>Run ID</th><td><code>${escapeHtml(meta.run_id || 'N/A')}</code></td></tr>
-        <tr><th>Commit SHA</th><td><code>${escapeHtml(meta.github_sha || 'N/A')}</code></td></tr>
+        <tr><th>Workflow</th><td>${escapeHtml(meta.workflow || 'N/A')} / ${escapeHtml(meta.job || 'N/A')}</td></tr>
+        <tr><th>Workflow run</th><td>${link(meta.workflow_run_url, `${meta.workflow_run_id || meta.run_id || 'N/A'} (attempt ${meta.workflow_run_attempt || '?'})`)}</td></tr>
+        <tr><th>Commit SHA</th><td>${link(meta.commit_url, meta.github_sha)}</td></tr>
+        <tr><th>Ref</th><td><code>${escapeHtml(meta.ref || GITHUB_REF)}</code></td></tr>
         <tr><th>Started</th><td>${escapeHtml(meta.started_at || 'N/A')}</td></tr>
         <tr><th>Completed</th><td>${escapeHtml(meta.completed_at || 'N/A')}</td></tr>
     </table>`;
@@ -195,13 +204,25 @@ function generateProviderSection(p) {
         for (const [key, value] of Object.entries(evidence.provisioning.resources || {})) {
             html += `<tr><th>${escapeHtml(key)}</th><td><code>${escapeHtml(value || 'N/A')}</code></td></tr>`;
         }
+        if (evidence.cost) {
+            const c = evidence.cost;
+            html += `<tr><th>Estimated cost</th><td>US$${escapeHtml(c.estimated_usd)} of US$${escapeHtml(c.budget_usd)} (${escapeHtml(c.hours)} h at US$${escapeHtml(c.hourly_usd)}/h) ${mark(c.within_budget)}</td></tr>`;
+        }
         html += `</table>`;
     }
 
     if (acceptance?.steps?.length) {
-        html += `<h3>Completed Steps</h3><ol class="steps">`;
-        for (const s of acceptance.steps) html += `<li>${mark(s.status === 'PASSED')} ${escapeHtml(s.name)} <small>${escapeHtml(s.at)}</small></li>`;
-        html += `</ol>`;
+        html += `<h3>Step Timings</h3><table class="grid"><thead><tr><th>Step</th><th>Status</th><th>Finished</th><th>Duration</th></tr></thead><tbody>`;
+        let previous = Date.parse(meta.started_at);
+        for (const s of acceptance.steps) {
+            const at = Date.parse(s.at);
+            const seconds = typeof s.seconds === 'number' ? s.seconds : Math.max(0, Math.round((at - previous) / 1000));
+            previous = at;
+            html += `<tr><td>${escapeHtml(s.name)}</td><td>${mark(s.status === 'PASSED')} ${escapeHtml(s.status)}</td><td>${escapeHtml(s.at)}</td><td>${escapeHtml(formatSeconds(seconds))}</td></tr>`;
+        }
+        const total = (Date.parse(meta.completed_at) - Date.parse(meta.started_at)) / 1000;
+        if (Number.isFinite(total)) html += `<tr><th colspan="3">Total</th><th>${escapeHtml(formatSeconds(total))}</th></tr>`;
+        html += `</tbody></table>`;
     }
 
     const dep = acceptance?.deployment;
@@ -210,6 +231,7 @@ function generateProviderSection(p) {
             <tr><th>Status</th><td>${statusBadge(dep.status)}</td></tr>
             <tr><th>Generation model</th><td><code>${escapeHtml(dep.generation_model)}</code></td></tr>
             <tr><th>Embedding model</th><td><code>${escapeHtml(dep.embedding_model)}</code> (${escapeHtml(dep.embedding_dim)} dims)</td></tr>
+            <tr><th>Model runtime</th><td>${escapeHtml(dep.model_runtime || 'N/A')} on ${escapeHtml(dep.vcpus ?? '?')} vCPUs</td></tr>
             <tr><th>Images</th><td>${(dep.image_digests || []).map((d) => `<code>${escapeHtml(d)}</code>`).join('<br>')}</td></tr>
             <tr><th>Backend health</th><td><pre class="log">${escapeHtml(JSON.stringify(dep.backend_health, null, 2))}</pre></td></tr>
         </table>`;
@@ -237,12 +259,22 @@ function generateProviderSection(p) {
     for (const c of collections) {
         html += `<div class="search-card"><h4>${escapeHtml(c.name)} ${statusBadge(c.status)}</h4>
             <p>ID <code>${escapeHtml(c.id)}</code> · vector store <code>${escapeHtml(c.vector_db_name)}</code> · ingestion ${escapeHtml(c.ingestion_seconds ?? '?')}s</p>
-            <table class="grid"><thead><tr><th>Report</th><th>Document ID</th><th>Bytes</th><th>Indexed chunks</th></tr></thead><tbody>`;
+            <table class="grid"><thead><tr><th>Report</th><th>Document ID</th><th>Bytes</th><th>Processor</th><th>Docling chunks</th><th>Milvus vectors</th><th>UI chunks</th><th>Match</th></tr></thead><tbody>`;
+        const stored = (acceptance?.storage_verification?.collections || []).find((v) => v.company === c.company);
         for (const f of c.files || []) {
-            html += `<tr><td>${escapeHtml(f.filename)}</td><td><code>${escapeHtml(f.document_id)}</code></td><td>${escapeHtml(f.bytes)}</td><td>${escapeHtml(f.chunk_count)}</td></tr>`;
+            const v = (stored?.files || []).find((x) => x.document_id === f.document_id);
+            const ok = v && v.docling_chunks > 0 && v.docling_chunks === v.milvus_vectors && v.milvus_vectors === f.chunk_count;
+            html += `<tr><td>${escapeHtml(f.filename)}</td><td><code>${escapeHtml(f.document_id)}</code></td><td>${escapeHtml(f.bytes)}</td><td>${escapeHtml(v?.producer || 'unverified')}</td><td>${escapeHtml(v?.docling_chunks ?? 'N/A')}</td><td>${escapeHtml(v?.milvus_vectors ?? 'N/A')}</td><td>${escapeHtml(f.chunk_count)}</td><td>${mark(ok)}</td></tr>`;
         }
-        html += `</tbody></table></div>`;
+        html += `</tbody></table>`;
+        if (stored) html += `<p>Collection total: ${escapeHtml(stored.docling_chunks)} Docling chunks, ${escapeHtml(stored.milvus_vectors)} Milvus vectors (${escapeHtml(stored.dimensions)} dims)</p>`;
+        html += `</div>`;
     }
+
+    const sv = acceptance?.storage_verification;
+    html += `<h3>Storage Verification ${statusBadge(sv?.status || 'not_run')}</h3>`;
+    if (sv?.error) html += `<div class="alert alert-warning">${escapeHtml(sv.error)}</div>`;
+    if (sv?.status === 'PASSED') html += `<p>${escapeHtml(sv.citations_verified)} citations matched their stored Milvus chunks.</p>`;
 
     const shots = new Map(screenshots.map((s) => [s.name, s]));
     const searchList = acceptance?.searches?.length ? acceptance.searches : searches.map((s) => s.data);
@@ -258,8 +290,11 @@ function generateProviderSection(p) {
     for (const s of gallery) html += renderScreenshot(s, captions.get(s.name));
 
     html += `<h3>Teardown Verification</h3>${renderTeardown(evidence?.teardown)}`;
-    if (log) html += `<details><summary>Acceptance log</summary><pre class="log">${escapeHtml(log)}</pre></details>`;
+    html += `<h3>Logs</h3>`;
+    if (log) html += `<details open><summary>Acceptance log</summary><pre class="log">${escapeHtml(log)}</pre></details>`;
     if (stackLog) html += `<details><summary>Stack log</summary><pre class="log">${escapeHtml(stackLog)}</pre></details>`;
+    if (p.cloudInitLog) html += `<details><summary>Cloud-init log</summary><pre class="log">${escapeHtml(p.cloudInitLog)}</pre></details>`;
+    if (!log && !stackLog) html += `<div class="alert alert-warning">No logs captured.</div>`;
     return html + `</div>`;
 }
 
@@ -267,15 +302,16 @@ function loadProvider(provider, jobStatus) {
     const dir = `evidence/${provider}`;
     const evidence = loadJson(`${dir}/evidence.json`);
     const acceptance = loadJson(`${dir}/acceptance-results.json`) || evidence?.acceptance_details || null;
-    const passed = jobStatus === 'success' && acceptance?.overall_status === 'PASSED' && evidence?.teardown?.status === 'verified_clean';
+    const passed = jobStatus === 'success' && acceptance?.overall_status === 'PASSED' && evidence?.acceptance?.overall_status === 'PASSED' && evidence?.teardown?.status === 'verified_clean';
     return {
         provider,
         evidence,
         acceptance,
         screenshots: findScreenshots(`${dir}/screenshots`),
         searches: loadSearchResults(`${dir}/searches`),
-        log: loadLog(`${dir}/acceptance.log`, 400),
-        stackLog: loadLog(`${dir}/logs/stack.log`, 400),
+        log: loadLog(`${dir}/acceptance.log`, 1500),
+        stackLog: loadLog(`${dir}/logs/stack.log`, 2000),
+        cloudInitLog: loadLog(`${dir}/logs/cloud-init.log`, 200),
         status: passed ? 'PASSED' : (jobStatus === 'skipped' && !evidence ? 'SKIPPED' : 'FAILED'),
     };
 }
@@ -363,8 +399,9 @@ const html = `<!DOCTYPE html>
             <tbody>${summaryRows}</tbody>
         </table>
         <div class="alert alert-info">
-            A pass requires the deployed app, IBM and RBC collections with the 2024 and 2025 reports indexed,
-            a correct search answer with citations for every report, browser screenshots, and verified teardown.
+            A pass requires the deployed app running local Qwen3-Embedding-0.6B and Qwen3-1.7B, IBM and RBC collections
+            with the FY2024 and FY2025 reports indexed by Docling, matching Milvus vector counts, a correct year-specific
+            answer with source and page citations for every report, browser screenshots, and verified teardown.
         </div>
     </div>
 

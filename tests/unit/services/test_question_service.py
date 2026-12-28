@@ -1395,3 +1395,14 @@ class TestQuestionServiceUnit:
         assert "general topics" in prompt
         assert "3" in prompt
         assert "Tell me more" in prompt
+
+
+@pytest.mark.unit
+def test_extract_questions_strips_markdown_emphasis():
+    """Questions wrapped in Markdown bold are extracted."""
+    service = QuestionService.__new__(QuestionService)
+    response = "1. **What was total revenue in 2024?**  \n   - See the revenue table.\n2. Who is the CEO?"
+    assert service._extract_questions_from_responses([response]) == [
+        "1. What was total revenue in 2024?",
+        "2. Who is the CEO?",
+    ]

@@ -746,7 +746,7 @@ Provide a detailed answer with citations from the context documents."""
                 completion_tokens=self._estimate_tokens(result_text),
                 total_tokens=self._estimate_tokens(user_message + result_text),
                 model_name=str(model_id),
-                service_type=ServiceType.GENERATION,
+                service_type=ServiceType.SEARCH,
                 timestamp=datetime.now(),
                 user_id=str(user_id),
             )

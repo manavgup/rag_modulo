@@ -35,13 +35,14 @@ env:
   AZURE_LOCATION: canadacentral
   BACKEND_IMAGE: ghcr.io/manavgup/rag_modulo/backend:latest
   FRONTEND_IMAGE: ghcr.io/manavgup/rag_modulo/frontend:latest
+  BUDGET_USD: "5"
 
 jobs:
   aws-e2e:
     name: AWS E2E
     if: ${{ !inputs.skip_aws }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 300
     environment: rag-cloud-e2e
     permissions:
       id-token: write
@@ -50,10 +51,6 @@ jobs:
       AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID || '963649716063' }}
       AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN || 'arn:aws:iam::963649716063:role/rag-modulo-github-e2e' }}
       AWS_TFSTATE_BUCKET: ${{ vars.AWS_TFSTATE_BUCKET || 'rag-modulo-tfstate-963649716063' }}
-      WATSONX_APIKEY: ${{ secrets.WATSONX_APIKEY }}
-      WATSONX_URL: ${{ secrets.WATSONX_URL || 'https://us-south.ml.cloud.ibm.com' }}
-      WATSONX_INSTANCE_ID: ${{ secrets.WATSONX_INSTANCE_ID }}
-      WATSONX_PROJECT_ID: ${{ secrets.WATSONX_PROJECT_ID }}
     outputs:
       status: ${{ steps.summary.outputs.status }}
       evidence_artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -96,11 +93,11 @@ jobs:
         run: |
           RUNNER_IP=$(curl -fsS --retry 3 https://checkip.amazonaws.com | tr -d '[:space:]')
           [[ "$RUNNER_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          terraform apply -auto-approve \
+          bash ../../scripts/provision.sh aws \
             -var="runner_cidr=${RUNNER_IP}/32" \
             -var="run_id=${{ steps.runid.outputs.run_id }}" \
             -var="github_sha=${{ github.sha }}" \
-            -var="ttl_hours=3" \
+            -var="ttl_hours=5" \
             -var="disk_size_gb=80"
 
           echo "instance_id=$(terraform output -raw instance_id)" >> $GITHUB_OUTPUT
@@ -139,7 +136,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p evidence/aws
-          timeout 95m bash cloud-e2e/scripts/run-acceptance.sh 2>&1 | tee evidence/aws/acceptance.log
+          timeout --kill-after=3m "${{ steps.apply.outputs.acceptance_minutes }}m" bash cloud-e2e/scripts/run-acceptance.sh 2>&1 | tee evidence/aws/acceptance.log
           test "$(jq -r .overall_status evidence/aws/acceptance-results.json)" = "PASSED"
         continue-on-error: true
 
@@ -157,11 +154,18 @@ jobs:
         if: always()
         working-directory: cloud-e2e/terraform/aws
         run: |
-          terraform destroy -auto-approve \
-            -var="run_id=${{ steps.runid.outputs.run_id }}" \
-            -var="github_sha=${{ github.sha }}" \
-            -var="ttl_hours=3" \
-            -var="disk_size_gb=80"
+          for attempt in 1 2 3; do
+            if terraform destroy -auto-approve \
+              -var="run_id=${{ steps.runid.outputs.run_id }}" \
+              -var="github_sha=${{ github.sha }}" \
+              -var="ttl_hours=5" \
+              -var="disk_size_gb=80"; then
+              exit 0
+            fi
+            echo "Destroy attempt ${attempt} failed"
+            sleep 20
+          done
+          exit 1
 
       - name: Verify teardown
         if: always()
@@ -200,6 +204,8 @@ jobs:
           TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
           DESTROY_OUTCOME: ${{ steps.destroy.outcome }}
           PROVISION_OUTCOME: ${{ steps.apply.outcome }}
+          VM_SIZE: ${{ steps.apply.outputs.vm_size }}
+          HOURLY_USD: ${{ steps.apply.outputs.hourly_usd }}
         run: bash cloud-e2e/scripts/generate-evidence.sh aws
 
       - name: Upload AWS evidence
@@ -209,7 +215,8 @@ jobs:
         with:
           name: aws-e2e-evidence-${{ github.run_id }}
           path: evidence/aws/
-          if-no-files-found: warn
+          if-no-files-found: error
+          overwrite: true
           retention-days: 30
 
       - name: Set job summary
@@ -218,7 +225,8 @@ jobs:
         run: |
           rm -f /tmp/aws-e2e-ssh.pem
           RESULT=$(jq -r '.overall_status // "missing"' evidence/aws/acceptance-results.json 2>/dev/null || echo missing)
-          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
+          BUDGET=$(jq -r '.cost.within_budget // false' evidence/aws/evidence.json 2>/dev/null || echo false)
+          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "$BUDGET" == "true" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
             echo "status=success" >> $GITHUB_OUTPUT
           else
             echo "status=failure" >> $GITHUB_OUTPUT
@@ -229,7 +237,7 @@ jobs:
     name: Azure E2E
     if: ${{ !inputs.skip_azure }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 300
     environment: rag-cloud-e2e
     permissions:
       id-token: write
@@ -239,10 +247,6 @@ jobs:
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID || '6b71a7df-7655-46e1-a5f0-fd3cd1c0345c' }}
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || '8b3465af-1607-466c-b085-1dc92c291e0c' }}
       AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rag-modulo-e2e-rg' }}
-      WATSONX_APIKEY: ${{ secrets.WATSONX_APIKEY }}
-      WATSONX_URL: ${{ secrets.WATSONX_URL || 'https://us-south.ml.cloud.ibm.com' }}
-      WATSONX_INSTANCE_ID: ${{ secrets.WATSONX_INSTANCE_ID }}
-      WATSONX_PROJECT_ID: ${{ secrets.WATSONX_PROJECT_ID }}
     outputs:
       status: ${{ steps.summary.outputs.status }}
       evidence_artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -330,13 +334,13 @@ jobs:
         run: |
           RUNNER_IP=$(curl -fsS --retry 3 https://checkip.amazonaws.com | tr -d '[:space:]')
           [[ "$RUNNER_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          terraform apply -auto-approve \
+          bash ../../scripts/provision.sh azure \
             -var="runner_cidr=${RUNNER_IP}/32" \
             -var="subscription_id=${{ env.AZURE_SUBSCRIPTION_ID }}" \
             -var="resource_group_name=${{ env.AZURE_RESOURCE_GROUP }}" \
             -var="run_id=${{ steps.runid.outputs.run_id }}" \
             -var="github_sha=${{ github.sha }}" \
-            -var="ttl_hours=3" \
+            -var="ttl_hours=5" \
             -var="disk_size_gb=80"
 
           echo "vm_id=$(terraform output -raw vm_id)" >> $GITHUB_OUTPUT
@@ -386,7 +390,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p evidence/azure
-          timeout 95m bash cloud-e2e/scripts/run-acceptance.sh 2>&1 | tee evidence/azure/acceptance.log
+          timeout --kill-after=3m "${{ steps.apply.outputs.acceptance_minutes }}m" bash cloud-e2e/scripts/run-acceptance.sh 2>&1 | tee evidence/azure/acceptance.log
           test "$(jq -r .overall_status evidence/azure/acceptance-results.json)" = "PASSED"
         continue-on-error: true
 
@@ -408,13 +412,20 @@ jobs:
           ARM_SUBSCRIPTION_ID: ${{ env.AZURE_SUBSCRIPTION_ID }}
           ARM_USE_OIDC: "true"
         run: |
-          terraform destroy -auto-approve \
-            -var="subscription_id=${{ env.AZURE_SUBSCRIPTION_ID }}" \
-            -var="resource_group_name=${{ env.AZURE_RESOURCE_GROUP }}" \
-            -var="run_id=${{ steps.runid.outputs.run_id }}" \
-            -var="github_sha=${{ github.sha }}" \
-            -var="ttl_hours=3" \
-            -var="disk_size_gb=80"
+          for attempt in 1 2 3; do
+            if terraform destroy -auto-approve \
+              -var="subscription_id=${{ env.AZURE_SUBSCRIPTION_ID }}" \
+              -var="resource_group_name=${{ env.AZURE_RESOURCE_GROUP }}" \
+              -var="run_id=${{ steps.runid.outputs.run_id }}" \
+              -var="github_sha=${{ github.sha }}" \
+              -var="ttl_hours=5" \
+              -var="disk_size_gb=80"; then
+              exit 0
+            fi
+            echo "Destroy attempt ${attempt} failed"
+            sleep 20
+          done
+          exit 1
 
       - name: Verify teardown
         if: always()
@@ -456,6 +467,8 @@ jobs:
           TEARDOWN_VERIFIED: ${{ steps.verify.outputs.teardown_verified }}
           DESTROY_OUTCOME: ${{ steps.destroy.outcome }}
           PROVISION_OUTCOME: ${{ steps.apply.outcome }}
+          VM_SIZE: ${{ steps.apply.outputs.vm_size }}
+          HOURLY_USD: ${{ steps.apply.outputs.hourly_usd }}
         run: bash cloud-e2e/scripts/generate-evidence.sh azure
 
       - name: Upload Azure evidence
@@ -465,16 +478,18 @@ jobs:
         with:
           name: azure-e2e-evidence-${{ github.run_id }}
           path: evidence/azure/
-          if-no-files-found: warn
+          if-no-files-found: error
+          overwrite: true
           retention-days: 30
 
       - name: Set job summary
         id: summary
         if: always()
         run: |
-          rm -f /tmp/aws-e2e-ssh.pem
-          RESULT=$(jq -r '.overall_status // "missing"' evidence/aws/acceptance-results.json 2>/dev/null || echo missing)
-          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
+          rm -f /tmp/azure-e2e-ssh.pem
+          RESULT=$(jq -r '.overall_status // "missing"' evidence/azure/acceptance-results.json 2>/dev/null || echo missing)
+          BUDGET=$(jq -r '.cost.within_budget // false' evidence/azure/evidence.json 2>/dev/null || echo false)
+          if [ "${{ steps.acceptance.outcome }}" == "success" ] && [ "$RESULT" == "PASSED" ] && [ "$BUDGET" == "true" ] && [ "${{ steps.destroy.outcome }}" == "success" ] && [ "${{ steps.verify.outputs.teardown_verified }}" == "true" ]; then
             echo "status=success" >> $GITHUB_OUTPUT
           else
             echo "status=failure" >> $GITHUB_OUTPUT
@@ -525,6 +540,8 @@ jobs:
         with:
           name: cloud-e2e-evidence-locker
           path: evidence/evidence-locker.html
+          if-no-files-found: error
+          overwrite: true
           retention-days: 90
 
       - name: Fail if acceptance did not fully pass
@@ -535,14 +552,39 @@ jobs:
           FAILED=0
           for CLOUD in aws azure; do
             FILE="evidence/${CLOUD}/evidence.json"
-            RESULT=$(jq -r '.acceptance.overall_status // "missing"' "$FILE" 2>/dev/null || echo missing)
-            DETAILS=$(jq -r '.acceptance_details.overall_status // "missing"' "$FILE" 2>/dev/null || echo missing)
-            TEARDOWN=$(jq -r '.teardown.status // "missing"' "$FILE" 2>/dev/null || echo missing)
-            echo "${CLOUD}: acceptance=${RESULT} details=${DETAILS} teardown=${TEARDOWN}"
-            if [ "$RESULT" != "PASSED" ] || [ "$DETAILS" != "PASSED" ] || [ "$TEARDOWN" != "verified_clean" ]; then
+            jq -c '{acceptance: .acceptance.overall_status, storage: .acceptance_details.storage_verification.status,
+                    teardown: .teardown.status, cost: .cost.estimated_usd, reason: .acceptance_details.failure_reason}' "$FILE" 2>/dev/null \
+              || echo "${CLOUD}: evidence.json missing"
+            if ! jq -e --arg run "${{ github.run_id }}" --arg sha "${{ github.sha }}" '
+                .metadata.workflow_run_id == $run and .metadata.github_sha == $sha
+                and .acceptance.overall_status == "PASSED"
+                and .acceptance_details.overall_status == "PASSED"
+                and .acceptance_details.deployment.generation_model == "Qwen/Qwen3-1.7B"
+                and .acceptance_details.deployment.embedding_model == "Qwen/Qwen3-Embedding-0.6B"
+                and .acceptance_details.deployment.embedding_dim == 1024
+                and .acceptance_details.storage_verification.status == "PASSED"
+                and ([.acceptance_details.storage_verification.collections[].files[]] | length) == 4
+                and all(.acceptance_details.storage_verification.collections[].files[];
+                        .docling_chunks > 0 and .docling_chunks == .milvus_vectors)
+                and (.acceptance_details.searches | length) == 4
+                and all(.acceptance_details.searches[]; .passed and .supporting_citation.filename == .filename)
+                and (.acceptance_details.screenshots | length) >= 16
+                and .cost.within_budget == true
+                and .teardown.status == "verified_clean"' "$FILE" > /dev/null 2>&1; then
+              echo "${CLOUD}: acceptance requirements not met"
               FAILED=1
             fi
+            for LOG in acceptance.log logs/stack.log logs/cloud-init.log; do
+              test -s "evidence/${CLOUD}/${LOG}" || { echo "${CLOUD}: ${LOG} missing"; FAILED=1; }
+            done
+            while read -r SHOT; do
+              test -s "evidence/${CLOUD}/screenshots/${SHOT}" || { echo "${CLOUD}: ${SHOT} missing"; FAILED=1; }
+            done < <(jq -r '.acceptance_details.screenshots[]?.file' "$FILE" 2>/dev/null || true)
           done
+          test -s evidence/evidence-locker.html || FAILED=1
+          grep -q "actions/runs/${{ github.run_id }}" evidence/evidence-locker.html || FAILED=1
+          grep -q "commit/${{ github.sha }}" evidence/evidence-locker.html || FAILED=1
+          test "$(grep -o 'data:image/jpeg;base64,' evidence/evidence-locker.html | wc -l)" -ge 32 || FAILED=1
           if [ "$AWS_STATUS" != "success" ] || [ "$AZURE_STATUS" != "success" ] || [ "$FAILED" != "0" ]; then
             echo "Cloud E2E acceptance did not fully pass on both providers"
             exit 1

@@ -8,6 +8,7 @@ layout analysis, and reading order detection.
 # Standard library imports
 import logging
 import os
+import re
 from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Any
@@ -24,6 +25,9 @@ from rag_solution.data_ingestion.base_processor import BaseProcessor
 from vectordbs.data_types import Document, DocumentChunk, DocumentChunkMetadata, DocumentMetadata
 
 logger = logging.getLogger(__name__)
+
+# docling-parse emits this placeholder for glyphs that have no Unicode mapping.
+_UNMAPPED_GLYPH = re.compile(r"GLYPH<c=\d+,font=")
 
 
 class DoclingProcessor(BaseProcessor):
@@ -52,7 +56,7 @@ class DoclingProcessor(BaseProcessor):
 
         # Initialize Docling converter
         try:
-            self.converter = DocumentConverter()
+            self.converter = self._create_converter(settings)
 
             # IBM Slate/Granite embeddings have 512 token limit
             # Use configurable max_tokens (default 400 = 78% of 512) to provide safety margin:
@@ -105,6 +109,28 @@ class DoclingProcessor(BaseProcessor):
             self.chunker = None
             self.tokenizer = None
 
+    @staticmethod
+    def _create_converter(settings: Settings) -> DocumentConverter:
+        """Build a Docling converter, applying optional PDF pipeline settings."""
+        do_ocr = getattr(settings, "docling_do_ocr", True) is not False
+        table_mode = getattr(settings, "docling_table_mode", "accurate")
+        threads = getattr(settings, "docling_num_threads", None)
+        threads = threads if isinstance(threads, int) and threads > 0 else None
+        if do_ocr and table_mode != "fast" and threads is None:
+            return DocumentConverter()
+
+        from docling.datamodel.accelerator_options import AcceleratorOptions
+        from docling.datamodel.base_models import InputFormat
+        from docling.datamodel.pipeline_options import PdfPipelineOptions, TableFormerMode
+        from docling.document_converter import PdfFormatOption
+
+        options = PdfPipelineOptions(do_ocr=do_ocr)
+        if table_mode == "fast":
+            options.table_structure_options.mode = TableFormerMode.FAST
+        if threads is not None:
+            options.accelerator_options = AcceleratorOptions(num_threads=threads)
+        return DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
+
     async def process(self, file_path: str, document_id: str) -> AsyncIterator[Document]:
         """Process document using Docling.
 
@@ -127,6 +153,8 @@ class DoclingProcessor(BaseProcessor):
             # Convert document using Docling
             result = self.converter.convert(file_path)
 
+            self._drop_unmapped_glyphs(result.document)
+
             # Extract metadata
             metadata = self._extract_docling_metadata(result.document, file_path)
 
@@ -135,6 +163,9 @@ class DoclingProcessor(BaseProcessor):
 
             # Update total chunks in metadata
             metadata.total_chunks = len(chunks)
+            logger.info(
+                "Docling produced %d chunks for document %s (%s)", len(chunks), document_id, os.path.basename(file_path)
+            )
 
             # Yield single Document with all chunks
             yield Document(
@@ -148,6 +179,21 @@ class DoclingProcessor(BaseProcessor):
         except Exception as e:
             logger.error("Docling processing failed for %s: %s", file_path, e, exc_info=True)
             raise
+
+    @staticmethod
+    def _drop_unmapped_glyphs(docling_doc: Any) -> None:
+        """Remove items whose text is made of unmapped font glyphs."""
+        texts = getattr(docling_doc, "texts", None)
+        tables = getattr(docling_doc, "tables", None)
+        if not isinstance(texts, list) or not isinstance(tables, list):
+            return
+        unreadable = [item for item in texts if isinstance(item.text, str) and _UNMAPPED_GLYPH.search(item.text)]
+        unreadable += [
+            table for table in tables if any(_UNMAPPED_GLYPH.search(cell.text or "") for cell in table.data.table_cells)
+        ]
+        if unreadable:
+            logger.warning("Dropping %d Docling items with unmapped font glyphs", len(unreadable))
+            docling_doc.delete_items(node_items=unreadable)
 
     def _extract_docling_metadata(self, docling_doc: Any, file_path: str) -> DocumentMetadata:
         """Extract metadata from DoclingDocument.
@@ -231,6 +277,11 @@ class DoclingProcessor(BaseProcessor):
         for chunk_idx, docling_chunk in enumerate(docling_chunks):
             # Extract text from DoclingChunk
             chunk_text = docling_chunk.text
+            if getattr(self.settings, "docling_contextualize_chunks", False) is True:
+                chunk_text = self.chunker.contextualize(chunk=docling_chunk)
+                doc_name = getattr(docling_doc, "name", None)
+                if isinstance(doc_name, str) and doc_name:
+                    chunk_text = f"{doc_name}\n{chunk_text}"
 
             # Count tokens using IBM Granite tokenizer for accurate statistics
             # This matches the token counting used during chunking

@@ -405,6 +405,9 @@ class ConversationService:  # pylint: disable=too-many-instance-attributes,too-m
 
                 # Limit to generation_top_k (default 5) for frontend display
                 generation_top_k = settings.generation_top_k
+                excerpt_length = getattr(settings, "source_excerpt_length", 1000)
+                if not isinstance(excerpt_length, int) or excerpt_length <= 0:
+                    excerpt_length = 1000
                 limited_results = query_results[:generation_top_k]
 
                 logger.info(
@@ -435,7 +438,9 @@ class ConversationService:  # pylint: disable=too-many-instance-attributes,too-m
 
                     # Get page number from chunk metadata
                     page_number = None
-                    chunk_id = None
+                    chunk_id = getattr(result.chunk, "chunk_id", None)
+                    if not isinstance(chunk_id, str):
+                        chunk_id = None
                     if result.chunk.metadata:
                         if hasattr(result.chunk.metadata, "page_number"):
                             page_number = result.chunk.metadata.page_number
@@ -451,7 +456,7 @@ class ConversationService:  # pylint: disable=too-many-instance-attributes,too-m
                     # Create source entry for this chunk
                     source_dict = {
                         "document_name": display_name,
-                        "content": content[:1000],  # Limit to 1000 chars for UI display
+                        "content": content[:excerpt_length],  # Limit length for UI display
                         "metadata": {
                             "score": score if score is not None else 0.0,  # Relevance score
                             "page_number": page_number,
