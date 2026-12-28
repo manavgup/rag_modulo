@@ -21,7 +21,7 @@ dependencies = [
     "SQLAlchemy>=2.0.31",
     "psycopg2-binary>=2.9.9",
     "python-multipart",
-    "pandas>=2.1.4",
+    "pandas>=2.2.3",
     "elasticsearch>=8.14.0",
     "PyMuPDF>=1.24.8",
     "chromadb>=0.5.16",
