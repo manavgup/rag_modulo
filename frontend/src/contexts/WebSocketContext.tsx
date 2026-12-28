@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { useAuth } from './AuthContext';
 import { useNotification } from './NotificationContext';
+import { resolveWebSocketUrl } from '../services/websocketUrl';
 
 interface WebSocketMessage {
   type: string;
@@ -57,11 +58,10 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({ children }
   const connectionStartRef = useRef<Date | null>(null);
   const pingIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
-  // WebSocket URL configuration
+  // WebSocket URL configuration (same-origin /ws via Nginx unless REACT_APP_WS_URL is set)
   const getWebSocketUrl = useCallback(() => {
-    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsHost = process.env.REACT_APP_WS_URL || `${wsProtocol}//${window.location.hostname}:8000`;
-    return `${wsHost}/ws?token=${user?.token || ''}`;
+    const baseUrl = resolveWebSocketUrl();
+    return `${baseUrl}?token=${user?.token || ''}`;
   }, [user]);
 
   // Initialize WebSocket connection
