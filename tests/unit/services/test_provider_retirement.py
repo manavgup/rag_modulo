@@ -52,7 +52,10 @@ def test_existing_preference_requires_explicit_reconfiguration() -> None:
 
 
 @pytest.mark.unit
-def test_unconfigured_embedding_endpoint_cannot_fall_back_to_remote(tmp_path) -> None:
+def test_unconfigured_embedding_endpoint_cannot_fall_back_to_remote(tmp_path, monkeypatch) -> None:
+    # This asserts model defaults, not the CI runner's explicitly overridden profile.
+    for name in ("EMBEDDING_PROVIDER", "EMBEDDING_MODEL", "EMBEDDING_DIM", "VECTOR_DB"):
+        monkeypatch.delenv(name, raising=False)
     settings = Settings(_env_file=None, FILE_STORAGE_PATH=str(tmp_path), EMBEDDING_BASE_URL=None)
     assert settings.embedding_provider == "openai-compatible"
     assert settings.embedding_model == "Qwen/Qwen3-Embedding-0.6B"
