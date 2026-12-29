@@ -105,47 +105,6 @@ export async function createTestPromptTemplate(
 }
 
 /**
- * Create a test runtime config override.
- */
-export async function createTestOverride(
-  page: Page,
-  configKey: string,
-  value: any = true,
-  valueType: 'str' | 'int' | 'float' | 'bool' | 'list' | 'dict' = 'bool',
-  scope: 'GLOBAL' | 'USER' | 'COLLECTION' = 'GLOBAL',
-  category: 'SYSTEM' | 'OVERRIDE' | 'EXPERIMENT' | 'PERFORMANCE' = 'SYSTEM'
-) {
-  // Assumes we're already on Operational Overrides page
-  await page.click('button:has-text("Create Override")');
-  await page.waitForTimeout(500);
-
-  await page.selectOption('select', { label: scope });
-  await page.selectOption('select', { label: category });
-  await page.fill('input[placeholder*="enable_new_feature" i], input[name*="key" i]', configKey);
-
-  // Select value type
-  const valueTypeLabel = valueType === 'str' ? 'String'
-    : valueType === 'int' ? 'Integer'
-    : valueType === 'float' ? 'Float'
-    : valueType === 'bool' ? 'Boolean'
-    : valueType === 'list' ? 'List'
-    : 'Dictionary';
-
-  await page.selectOption('select', { label: valueTypeLabel });
-
-  // Fill value based on type
-  if (valueType === 'bool') {
-    await page.selectOption('select', { label: value ? 'True' : 'False' });
-  } else {
-    const valueStr = typeof value === 'object' ? JSON.stringify(value) : String(value);
-    await page.fill('input[type="text"]:not([name*="key"]):not([name="scope"]):not([name="category"])', valueStr);
-  }
-
-  await page.click('button:has-text("Create Override")').last();
-  await page.waitForTimeout(1000);
-}
-
-/**
  * Delete all test data (cleanup helper).
  */
 export async function cleanupTestData(page: Page, pattern: string) {
