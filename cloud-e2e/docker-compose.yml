@@ -213,17 +213,25 @@ services:
       EMBEDDING_BASE_URL: http://embedding-server:8080/v1
       EMBEDDING_MODEL: Qwen/Qwen3-Embedding-0.6B
       EMBEDDING_DIM: 1024
-      EMBEDDING_BATCH_SIZE: 8
+      # Batch 16 stays well under the local 60s embedding timeout at measured
+      # CPU rates (~3s/request at batch 8 → ~6s at batch 16 on m6a.4xlarge).
+      EMBEDDING_BATCH_SIZE: 16
       ENABLE_DOCLING: "true"
       USE_DOCLING_CHUNKER: "true"
       DOCLING_FALLBACK_ENABLED: "false"
       DOCLING_DO_OCR: "false"
       DOCLING_TABLE_MODE: fast
-      DOCLING_NUM_THREADS: ${MODEL_THREADS:?}
+      # Thread count is partitioned across concurrent file parsers by run-acceptance.sh.
+      # Falls back to MODEL_THREADS when DOCLING_NUM_THREADS is unset (sequential/local runs).
+      DOCLING_NUM_THREADS: ${DOCLING_NUM_THREADS:-${MODEL_THREADS:?}}
       DOCLING_CONTEXTUALIZE_CHUNKS: "true"
+      # Parse both PDFs in a collection concurrently (IBM/RBC each upload a pair).
+      INGESTION_FILE_CONCURRENCY: ${INGESTION_FILE_CONCURRENCY:-2}
       CHUNKING_TOKENIZER_MODEL: /models/tokenizer
-      MAX_CHUNK_SIZE: 256
-      CHUNKING_MAX_TOKENS: 256
+      # 512-token chunks fit llama-server --ctx-size 4096 and cut chunk count vs 256.
+      # HybridChunker uses min(MAX_CHUNK_SIZE, CHUNKING_MAX_TOKENS); keep them equal.
+      MAX_CHUNK_SIZE: 512
+      CHUNKING_MAX_TOKENS: 512
       MAX_NEW_TOKENS: 256
       MAX_CONTEXT_LENGTH: 4096
       LLM_CONCURRENCY: 1

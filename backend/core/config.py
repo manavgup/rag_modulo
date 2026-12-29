@@ -109,6 +109,10 @@ class Settings(BaseSettings):
     docling_num_threads: Annotated[int | None, Field(default=None, alias="DOCLING_NUM_THREADS")]
     # Prefix each chunk with its document name and section headings.
     docling_contextualize_chunks: Annotated[bool, Field(default=False, alias="DOCLING_CONTEXTUALIZE_CHUNKS")]
+    # Max files to parse concurrently during a single ingest batch.
+    # 1 preserves the legacy sequential path. Values >1 use a bounded thread pool
+    # with an isolated DocumentProcessor per file (Docling converters are not shared).
+    ingestion_file_concurrency: Annotated[int, Field(default=1, alias="INGESTION_FILE_CONCURRENCY")]
 
     # Chain of Thought (CoT) settings
     cot_max_reasoning_depth: Annotated[int, Field(default=3, alias="COT_MAX_REASONING_DEPTH")]
@@ -134,6 +138,8 @@ class Settings(BaseSettings):
     upsert_batch_size: Annotated[int, Field(default=100, alias="UPSERT_BATCH_SIZE")]
 
     # Embedding configuration - using WatsonX SDK native parameters
+    # Local openai-compatible embeddings honor this as texts-per-request (also
+    # bounded by EMBEDDING_LOCAL_MAX_REQUEST_BYTES and the 60s request timeout).
     embedding_batch_size: Annotated[int, Field(default=5, alias="EMBEDDING_BATCH_SIZE")]  # Reduced from 10 to 5
     # Conservative encoded JSON body budget for the explicitly selected local provider only.
     embedding_local_max_request_bytes: Annotated[int, Field(default=65536, alias="EMBEDDING_LOCAL_MAX_REQUEST_BYTES")]
@@ -467,6 +473,14 @@ class Settings(BaseSettings):
             },
         ),
     ]
+
+    @field_validator("ingestion_file_concurrency")
+    @classmethod
+    def validate_ingestion_file_concurrency(cls, v: int) -> int:
+        """Require a positive concurrency bound for parallel file parsing."""
+        if v < 1:
+            raise ValueError("INGESTION_FILE_CONCURRENCY must be >= 1")
+        return v
 
     @field_validator("jwt_secret_key")
     @classmethod
