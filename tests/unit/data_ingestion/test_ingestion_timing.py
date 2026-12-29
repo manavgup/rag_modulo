@@ -14,6 +14,7 @@ from rag_solution.data_ingestion.ingestion_timing import (
     STAGE_DOCLING_CONVERT,
     STAGE_EMBEDDING,
     FileIngestionTiming,
+    IngestionTimingBatch,
     allocate_proportional,
     finalize_totals,
 )
@@ -79,7 +80,10 @@ async def test_ingest_documents_sequential_records_all_stages(caplog):
     store = DocumentStore(MagicMock(), "col", settings)
     docs = [_document("doc-1")]
 
-    async def _fake_process(_paths, _ids, _batch):
+    async def _fake_process(paths, ids, batch):
+        for file_path, document_id in zip(paths, ids or ["doc-1"], strict=True):
+            file_docs = [doc for doc in docs if doc.document_id == document_id]
+            store._record_parse_results(batch, file_path, document_id, file_docs, 1.75)
         return docs
 
     with (
@@ -179,7 +183,9 @@ async def test_ingest_documents_embedding_failure_records_failed_stage():
     store = DocumentStore(MagicMock(), "col", settings)
     docs = [_document("doc-1")]
 
-    async def _fake_process(_paths, _ids, _batch):
+    async def _fake_process(paths, ids, batch):
+        for file_path, document_id in zip(paths, ids or ["doc-1"], strict=True):
+            store._record_parse_results(batch, file_path, document_id, docs, 1.75)
         return docs
 
     def _embed_fail(_docs):
