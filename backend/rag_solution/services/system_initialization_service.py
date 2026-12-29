@@ -135,6 +135,15 @@ class SystemInitializationService:
     ) -> LLMProviderOutput | None:
         try:
             if existing_provider:
+                if config.is_default and not existing_provider.is_active:
+                    # A configured default must actually be usable. Preserve an
+                    # administrator's explicit disable decision and all historical
+                    # configuration rather than silently claiming startup success.
+                    raise LLMProviderError(
+                        name,
+                        "inactive_default_provider",
+                        "Configured default provider is disabled; explicitly enable it or select another supported default before restarting",
+                    )
                 logger.info(f"Updating provider: {name}")
                 provider = self.llm_provider_service.update_provider(
                     existing_provider.id, LLMProviderUpdate(**config.model_dump(exclude_unset=True))

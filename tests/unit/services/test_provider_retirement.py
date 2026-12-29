@@ -325,3 +325,72 @@ def test_fresh_database_provider_bootstrap_is_idempotent(upgrade_db, local_gener
     assert upgrade_db.query(LLMProvider).count() == 1
     assert upgrade_db.query(LLMModel).count() == 1
     assert LLMProviderService(upgrade_db).get_default_provider().id == provider_ids[0]
+
+
+@pytest.mark.unit
+def test_explicit_default_does_not_silently_reactivate_admin_disabled_provider(upgrade_db, local_generation_settings):
+    from rag_solution.models.llm_model import LLMModel
+    from rag_solution.models.llm_provider import LLMProvider
+    from rag_solution.models.pipeline import PipelineConfig
+    from rag_solution.models.user import User
+    from rag_solution.schemas.llm_model_schema import ModelType
+    from rag_solution.services.system_initialization_service import SystemInitializationService
+
+    db = upgrade_db
+    old = LLMProvider(
+        name="watsonx", base_url="https://retired.invalid", api_key="historical", is_active=True, is_default=True
+    )
+    disabled = LLMProvider(
+        name="openai",
+        base_url="https://disabled.invalid",
+        api_key="historical-disabled",
+        is_active=False,
+        is_default=False,
+    )
+    db.add_all([old, disabled])
+    db.flush()
+    disabled_model = LLMModel(
+        provider_id=disabled.id,
+        model_id="old-model",
+        default_model_id="old-model",
+        model_type=ModelType.GENERATION,
+        is_active=False,
+        is_default=True,
+    )
+    user = User(ibm_id="legacy-user", email="legacy@example.com", name="Legacy", preferred_provider_id=old.id)
+    db.add_all([disabled_model, user])
+    db.flush()
+    pipeline = PipelineConfig(
+        user_id=user.id, provider_id=old.id, name="Legacy", embedding_model="historical-model", is_default=True
+    )
+    db.add(pipeline)
+    db.commit()
+    ids = old.id, disabled.id, disabled_model.id, user.id, pipeline.id
+
+    service = SystemInitializationService(db, local_generation_settings)
+    with pytest.raises(LLMProviderError, match="default provider is disabled"):
+        service.initialize_providers(raise_on_error=True)
+    assert not service.initialize_providers(raise_on_error=False)
+
+    db.expire_all()
+    old_id, disabled_id, model_id, user_id, pipeline_id = ids
+    assert db.get(LLMProvider, old_id).is_default
+    persisted = db.get(LLMProvider, disabled_id)
+    assert not persisted.is_active and not persisted.is_default
+    assert persisted.base_url == "https://disabled.invalid"
+    assert persisted.api_key == "historical-disabled"
+    assert db.get(LLMModel, model_id).model_id == "old-model"
+    assert not db.get(LLMModel, model_id).is_active
+    assert db.query(LLMModel).count() == 1
+    assert db.get(User, user_id).preferred_provider_id == old_id
+    assert db.get(PipelineConfig, pipeline_id).provider_id == old_id
+
+    # The administrator can explicitly activate the chosen provider. Only then
+    # does startup transfer the system default and configure the local model.
+    LLMProviderService(db).update_provider(disabled_id, LLMProviderUpdate(is_active=True))
+    result = service.initialize_providers(raise_on_error=True)
+    assert result[0].id == disabled_id and result[0].is_active and result[0].is_default
+    assert db.query(LLMProvider).filter_by(is_active=True, is_default=True).count() == 1
+    assert not db.get(LLMProvider, old_id).is_default
+    assert db.get(User, user_id).preferred_provider_id == old_id
+    assert db.get(PipelineConfig, pipeline_id).provider_id == old_id

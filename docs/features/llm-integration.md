@@ -30,7 +30,11 @@ create a new collection and re-upload/reindex the original documents. Existing
 collections and files are not automatically deleted or re-embedded.
 
 Upgrade an existing installation explicitly: configure the supported endpoint
-and restart the backend. This selects the configured system default without
+and restart the backend. If the selected provider already exists but was disabled
+by an administrator, explicitly enable it through the existing provider
+administration interface before restarting (or choose another supported default).
+Startup will report a configuration error rather than reactivate a disabled provider
+or falsely report a working default. This selects the configured system default without
 changing existing user or pipeline references. Use `GET /api/llm-providers` to
 find the new provider ID, then `PUT /api/users/{user_id}/preferred/{provider_id}`
 and update each applicable pipeline via `PUT /api/users/{user_id}/pipelines/{pipeline_id}`
