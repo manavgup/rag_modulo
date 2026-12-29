@@ -1,5 +1,7 @@
 # Sequential Security Remediation Plan
 
+> Historical plan (2025-11-25). The provider-specific Dockerfile and IBM Cloud deployment instructions were retired in #918. Do not execute those archived commands; use the current canonical backend Dockerfile and active security workflows. Validate outstanding vulnerabilities against current scan results.
+
 **Repository:** <https://github.com/manavgup/rag_modulo>
 **Generated:** 2025-11-25
 **Total Alerts:** 80+

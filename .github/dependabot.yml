@@ -58,9 +58,9 @@ updates:
       - "security"
       - "ci-cd"
 
-  # Docker base images (Dockerfile.codeengine at project root)
+  # Docker base images (canonical backend Dockerfiles)
   - package-ecosystem: "docker"
-    directory: "/"
+    directory: "/backend"
     schedule:
       interval: "weekly"
       day: "monday"

@@ -983,6 +983,30 @@ class TestPipelineServiceTesting:
             assert result.success is True
             assert result.rewritten_query is not None
 
+    @pytest.mark.parametrize("retriever_type", list(RetrieverType))
+    def test_test_pipeline_builds_retriever_for_each_accepted_type(
+        self, pipeline_service, sample_pipeline_output, retriever_type
+    ):
+        """Pipeline test must construct a retriever for every RetrieverType the API accepts."""
+        pipeline_id = sample_pipeline_output.id
+        pipeline = sample_pipeline_output.model_copy(update={"retriever": retriever_type})
+        pipeline_service._pipeline_repository.get_by_id.return_value = pipeline
+
+        mock_chunk = DocumentChunk(
+            chunk_id="1",
+            text="Test",
+            vectors=[0.1],
+            metadata=DocumentChunkMetadata(source=Source.OTHER),
+        )
+        mock_results = [QueryResult(chunk=mock_chunk, score=0.9, document_id="doc-1")]
+
+        pipeline_service.document_store.get_documents = Mock(return_value=[])
+        pipeline_service.document_store.vector_store.retrieve_documents = Mock(return_value=mock_results)
+
+        result = pipeline_service.test_pipeline(pipeline_id, "test query")
+
+        assert result.success is True, result.error
+
     def test_test_pipeline_not_found(self, pipeline_service):
         """Test pipeline testing when pipeline not found"""
         pipeline_id = uuid4()

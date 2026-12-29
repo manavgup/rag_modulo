@@ -133,15 +133,11 @@ Thin wrapper with circuit breaker pattern for calling external MCP tools via Con
 - Default timeout: 30 seconds on all calls
 - Graceful degradation on failures
 
-### SearchResultEnricher
+### Search pipeline enrichment (removed)
 
-Content Enricher pattern implementation for augmenting search results with external data.
-
-**Capabilities**:
-
-- Real-time data enrichment (stock prices, weather, etc.)
-- External knowledge base queries
-- Document metadata enhancement
+`SearchResultEnricher` was an unused Content Enricher stub and was removed. MCP integration
+for operators is via `mcp_router` + `ResilientMCPGatewayClient` (health, list tools, invoke).
+There is no automatic post-retrieval MCP enrichment stage in the default search path today.
 
 ## MCP Server Components
 

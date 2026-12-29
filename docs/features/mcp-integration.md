@@ -6,9 +6,13 @@ Protocol (MCP).
 
 ## Overview
 
+> **Note:** The unused `SearchResultEnricher` hook was removed from the search pipeline (PR #908).
+> MCP remains available via the **MCP router** (`/api/mcp`) and gateway client for explicit tool
+> invoke/health checks. `MCP_ENRICHMENT_ENABLED` is no longer a settings field.
+
 The MCP integration enables:
 
-- **Tool-Based Enrichment**: Invoke external tools to enhance search results
+- **Direct tool access**: Invoke external MCP tools via the MCP API (not automatic search hooks)
 - **Non-Blocking Design**: Enrichment failures never break core search functionality
 - **Circuit Breaker Pattern**: Automatic failure detection and recovery
 - **Real-Time Health Monitoring**: Track gateway availability and performance
@@ -22,10 +26,10 @@ The MCP integration enables:
 ┌─────────────────────────────────────────────────────────────────────┐
 │                         RAG Modulo Backend                          │
 │                                                                     │
-│  ┌─────────────┐    ┌──────────────────────┐    ┌────────────────┐ │
-│  │   Search    │───▶│ SearchResultEnricher │───▶│   MCP Client   │ │
-│  │   Service   │    │   (Content Enricher) │    │ (Circuit Brkr) │ │
-│  └─────────────┘    └──────────────────────┘    └───────┬────────┘ │
+│  ┌─────────────┐                                 ┌────────────────┐ │
+│  │  MCP Router │─── direct tool invoke/health ──▶│   MCP Client   │ │
+│  │  (/api/mcp) │                                 │ (Circuit Brkr) │ │
+│  └─────────────┘                                 └───────┬────────┘ │
 │                                                         │          │
 └─────────────────────────────────────────────────────────┼──────────┘
                                                           │
@@ -56,7 +60,7 @@ The MCP integration enables:
 
 | Component | Description |
 |-----------|-------------|
-| **SearchResultEnricher** | Content enricher that applies MCP tools to search results |
+| **MCP router** | REST endpoints for health, tool list, and invoke (`/api/mcp`) |
 | **ResilientMCPGatewayClient** | HTTP client with circuit breaker pattern for reliability |
 | **MCP Context Forge** | IBM's MCP gateway providing tool discovery and invocation |
 | **Redis** | Session management and caching for MCP Context Forge |

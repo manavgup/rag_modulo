@@ -11,7 +11,6 @@ from uuid import uuid4
 import pytest
 from core.custom_exceptions import ConfigurationError, LLMProviderError, NotFoundError, ValidationError
 from rag_solution.schemas.collection_schema import CollectionStatus
-from rag_solution.schemas.llm_usage_schema import TokenWarning
 from rag_solution.schemas.search_schema import SearchInput, SearchOutput
 from rag_solution.services.pipeline_service import PipelineService
 from rag_solution.services.search_service import SearchService
@@ -1072,75 +1071,6 @@ class TestSearchServiceEdgeCases:
         tokens = search_service._estimate_token_usage(question, answer)
 
         assert tokens > 100  # Should be significantly more than minimum
-
-
-# ============================================================================
-# UNIT TESTS: Token Tracking
-# ============================================================================
-
-
-class TestSearchServiceTokenTracking:
-    """Unit tests for token usage tracking and warnings."""
-
-    @pytest.mark.asyncio
-    async def test_track_token_usage_no_warning(
-        self, search_service, test_user_id
-    ):
-        """Test token tracking when no warning threshold is exceeded."""
-        search_service.token_tracking_service.check_usage_warning = AsyncMock(return_value=None)
-
-        warning = await search_service._track_token_usage(test_user_id, 100)
-
-        assert warning is None
-
-    @pytest.mark.asyncio
-    async def test_track_token_usage_with_warning(
-        self, search_service, test_user_id
-    ):
-        """Test token tracking when warning threshold is exceeded."""
-        mock_warning = TokenWarning(
-            warning_type="approaching_limit",
-            message="Approaching token limit",
-            current_tokens=900,
-            limit_tokens=1000,
-            percentage_used=90.0,
-            severity="warning"
-        )
-        search_service.token_tracking_service.check_usage_warning = AsyncMock(return_value=mock_warning)
-
-        warning = await search_service._track_token_usage(test_user_id, 100)
-
-        assert warning is not None
-        assert warning.warning_type == "approaching_limit"
-        assert warning.percentage_used == 90.0
-
-    @pytest.mark.asyncio
-    async def test_track_token_usage_with_session_id(
-        self, search_service, test_user_id
-    ):
-        """Test token tracking with session ID."""
-        search_service.token_tracking_service.check_usage_warning = AsyncMock(return_value=None)
-
-        warning = await search_service._track_token_usage(
-            test_user_id, 100, session_id="session123"
-        )
-
-        assert warning is None
-        search_service.token_tracking_service.check_usage_warning.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_track_token_usage_handles_errors(
-        self, search_service, test_user_id
-    ):
-        """Test token tracking handles errors gracefully."""
-        search_service.token_tracking_service.check_usage_warning = AsyncMock(
-            side_effect=Exception("Database error")
-        )
-
-        # Should not raise, should return None
-        warning = await search_service._track_token_usage(test_user_id, 100)
-
-        assert warning is None
 
 
 # ============================================================================
