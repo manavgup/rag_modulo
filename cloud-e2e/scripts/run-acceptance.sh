@@ -206,6 +206,16 @@ log "Deploying RAG Modulo stack"
 MODEL_THREADS="$(remote nproc)"
 [[ "${MODEL_THREADS}" =~ ^[0-9]+$ ]] || fail "Could not read the VM CPU count"
 log "VM has ${MODEL_THREADS} vCPUs"
+# Bound concurrent Docling parsers and partition CPU threads so two converts
+# do not each claim every vCPU (issue #869).
+INGESTION_FILE_CONCURRENCY="${INGESTION_FILE_CONCURRENCY:-2}"
+[[ "${INGESTION_FILE_CONCURRENCY}" =~ ^[0-9]+$ ]] && [[ "${INGESTION_FILE_CONCURRENCY}" -ge 1 ]] \
+    || fail "INGESTION_FILE_CONCURRENCY must be a positive integer"
+DOCLING_NUM_THREADS=$((MODEL_THREADS / INGESTION_FILE_CONCURRENCY))
+if [[ "${DOCLING_NUM_THREADS}" -lt 1 ]]; then
+    DOCLING_NUM_THREADS=1
+fi
+log "Docling file concurrency=${INGESTION_FILE_CONCURRENCY}, threads per converter=${DOCLING_NUM_THREADS}"
 mkdir -p "${WORK_DIR}/stack"
 cp "${CLOUD_E2E_DIR}/docker-compose.yml" "${WORK_DIR}/stack/docker-compose.yml"
 cp "${SCRIPT_DIR}/fetch-models.sh" "${SCRIPT_DIR}/verify-storage.py" "${WORK_DIR}/stack/"
@@ -229,6 +239,8 @@ COLLECTIONDB_PASS=$(openssl rand -hex 16)
 MINIO_ROOT_PASSWORD=$(openssl rand -hex 16)
 JWT_SECRET_KEY=$(openssl rand -hex 32)
 MODEL_THREADS=${MODEL_THREADS}
+INGESTION_FILE_CONCURRENCY=${INGESTION_FILE_CONCURRENCY}
+DOCLING_NUM_THREADS=${DOCLING_NUM_THREADS}
 EOF
 )
 tar -C "${WORK_DIR}/stack" -cf - . | remote_stdin 'mkdir -p ~/rag-e2e && tar -C ~/rag-e2e -xf - && chmod 600 ~/rag-e2e/.env'
