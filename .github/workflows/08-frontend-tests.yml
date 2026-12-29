@@ -45,6 +45,9 @@ jobs:
 
       - name: Build production frontend
         run: npm run build
+        env:
+          # CRA promotes ESLint warnings to errors when CI=true; lint is gated in 07-frontend-lint.yml.
+          CI: false
 
       - name: Upload test and coverage reports
         if: always()
