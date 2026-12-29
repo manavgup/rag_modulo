@@ -329,8 +329,6 @@ class Settings(BaseSettings):
     ]
     # JWT token for MCP gateway authentication
     mcp_jwt_token: Annotated[str | None, Field(default=None, alias="MCP_JWT_TOKEN")]
-    # Enable enrichment of search results with MCP tools
-    mcp_enrichment_enabled: Annotated[bool, Field(default=True, alias="MCP_ENRICHMENT_ENABLED")]
     # Maximum concurrent MCP tool invocations
     mcp_max_concurrent: Annotated[int, Field(default=5, ge=1, le=20, alias="MCP_MAX_CONCURRENT")]
 
