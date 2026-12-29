@@ -113,6 +113,27 @@ class DoclingProcessor(BaseProcessor):
             self.tokenizer = None
 
     @staticmethod
+    def docling_page_count(docling_doc: Any) -> int | None:
+        """Return page count from a Docling document without relying on PDF metadata dicts."""
+        pages = getattr(docling_doc, "pages", None)
+        if pages is not None:
+            try:
+                count = len(pages)
+                if count > 0:
+                    return count
+            except TypeError:
+                pass
+        num_pages = getattr(docling_doc, "num_pages", None)
+        if callable(num_pages):
+            try:
+                count = int(num_pages())
+                if count > 0:
+                    return count
+            except (TypeError, ValueError):
+                return None
+        return None
+
+    @staticmethod
     def _create_converter(settings: Settings) -> DocumentConverter:
         """Build a Docling converter, applying optional PDF pipeline settings."""
         do_ocr = getattr(settings, "docling_do_ocr", True) is not False
@@ -171,13 +192,17 @@ class DoclingProcessor(BaseProcessor):
             docling_convert_seconds=convert_seconds,
             chunking_seconds=chunking_seconds,
         )
+        page_count = self.docling_page_count(result.document)
+        timing_payload: dict[str, Any] = {"_parse_stages": parse_stages.as_dict()}
+        if page_count is not None:
+            timing_payload["_parse_page_count"] = page_count
         return Document(
             name=os.path.basename(file_path),
             document_id=document_id,
             chunks=chunks,
             path=file_path,
             metadata=metadata,
-            ingestion_timing={"_parse_stages": parse_stages.as_dict()},
+            ingestion_timing=timing_payload,
         )
 
     async def process(self, file_path: str, document_id: str) -> AsyncIterator[Document]:

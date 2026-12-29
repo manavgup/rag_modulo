@@ -62,7 +62,7 @@ async def test_process_files_sequential_uses_single_processor():
         patch("rag_solution.data_ingestion.ingestion.IdentityService.generate_document_id", return_value="d1"),
     ):
         mock_manager.return_value.__enter__.return_value = MagicMock()
-        result = await store._process_files(["/tmp/a.pdf"], None, IngestionTimingBatch())
+        result = await store._process_files(["/tmp/a.pdf"], ["d1"], IngestionTimingBatch())
 
     assert result == docs
     mock_proc.assert_called_once()

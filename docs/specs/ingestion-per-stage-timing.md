@@ -18,9 +18,10 @@ Record wall-clock timing per ingested file for each pipeline stage so cloud E2E 
 
 | Field | Meaning |
 |-------|---------|
-| `page_count` | From document metadata `total_pages` when available |
+| `page_count` | Docling page count captured at parse time (`_parse_page_count`), else metadata `total_pages` |
 | `chunk_count` | Total chunks indexed for the file |
-| `embedding_request_count` | HTTP/provider requests for the ingest batch |
+| `embedding_request_count` | Per-file share of batch HTTP embedding requests (allocated by chunk count) |
+| `embedding_request_count_batch_total` | Total embedding HTTP requests for the ingest call |
 | `embedding_batch_size` | Configured `EMBEDDING_BATCH_SIZE` for local batches |
 
 ## Persistence and logs

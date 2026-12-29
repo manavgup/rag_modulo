@@ -16,6 +16,9 @@ STAGE_CHUNKING = "chunking"
 STAGE_EMBEDDING = "embedding"
 STAGE_VECTOR_STORE = "vector_store_insert"
 
+EMBEDDING_REQUEST_COUNT_NOTE = "Per-file share of batch embedding HTTP requests, allocated by chunk count"
+EMBEDDING_REQUEST_BATCH_TOTAL_NOTE = "Total embedding HTTP requests for the entire ingest_documents call"
+
 
 @dataclass
 class ParseStageTiming:
@@ -46,6 +49,7 @@ class FileIngestionTiming:
     page_count: int | None = None
     chunk_count: int = 0
     embedding_request_count: int | None = None
+    embedding_request_count_batch_total: int | None = None
     embedding_batch_size: int | None = None
     failed_stage: str | None = None
     error: str | None = None
@@ -66,8 +70,13 @@ class FileIngestionTiming:
             payload["page_count"] = self.page_count
         if self.embedding_request_count is not None:
             payload["embedding_request_count"] = self.embedding_request_count
+        if self.embedding_request_count_batch_total is not None:
+            payload["embedding_request_count_batch_total"] = self.embedding_request_count_batch_total
         if self.embedding_batch_size is not None:
             payload["embedding_batch_size"] = self.embedding_batch_size
+        if self.embedding_request_count_batch_total is not None:
+            payload["embedding_request_count_note"] = EMBEDDING_REQUEST_COUNT_NOTE
+            payload["embedding_request_count_batch_total_note"] = EMBEDDING_REQUEST_BATCH_TOTAL_NOTE
         if self.embedding_seconds or self.vector_store_insert_seconds:
             payload["embedding_seconds_note"] = "Allocated share of batch embed wall time by chunk count"
             payload["vector_store_insert_seconds_note"] = (
@@ -105,6 +114,23 @@ class IngestionTimingBatch:
         report.error = error[:500]
 
 
+def allocate_proportional_int(total: int, weights: list[int]) -> list[int]:
+    """Split a non-negative integer across files by chunk weights; parts sum to *total*."""
+    if total <= 0 or not weights:
+        return [0 for _ in weights]
+    weight_sum = sum(weights)
+    if weight_sum <= 0:
+        return [0 for _ in weights]
+    raw = [total * weight / weight_sum for weight in weights]
+    floors = [int(part) for part in raw]
+    remainder = total - sum(floors)
+    if remainder > 0:
+        order = sorted(range(len(weights)), key=lambda index: raw[index] - floors[index], reverse=True)
+        for index in order[:remainder]:
+            floors[index] += 1
+    return floors
+
+
 def allocate_proportional(total_seconds: float, weights: list[int]) -> list[float]:
     """Split batch wall time across files by chunk counts."""
     if not weights:
@@ -129,10 +155,27 @@ def page_count_for_document(documents: list[Any], document_id: str) -> int | Non
     for document in documents:
         if getattr(document, "document_id", None) != document_id:
             continue
+        timing_page_count = _parse_page_count_from_timing(getattr(document, "ingestion_timing", None))
+        if timing_page_count is not None:
+            return timing_page_count
         metadata = getattr(document, "metadata", None)
         total_pages = getattr(metadata, "total_pages", None) if metadata is not None else None
         if isinstance(total_pages, int):
             return total_pages
+    return None
+
+
+def _parse_page_count_from_timing(raw: Any) -> int | None:
+    if not isinstance(raw, dict):
+        return None
+    page_count = raw.get("_parse_page_count")
+    if isinstance(page_count, int) and page_count > 0:
+        return page_count
+    stages = raw.get("_parse_stages")
+    if isinstance(stages, dict):
+        staged = stages.get("page_count")
+        if isinstance(staged, int) and staged > 0:
+            return staged
     return None
 
 

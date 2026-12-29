@@ -275,9 +275,10 @@ function generateProviderSection(p) {
     const timingRows = Array.isArray(acceptance?.ingestion_timing_rows) ? acceptance.ingestion_timing_rows : [];
     if (timingRows.length) {
         html += `<h3>Per-file ingestion timing (${providerUpper})</h3>
-            <p class="meta">Docling convert and chunking are per-file wall clock. Embedding and vector insert
-            seconds are <strong>allocated</strong> from the ingest batch totals in proportion to each file&rsquo;s
-            chunk count (see <code>embedding_seconds_note</code> in stored metadata).</p>
+            <p class="meta">Docling convert and chunking are per-file wall clock (processor setup excluded; same as
+            sequential path). Embedding and vector insert seconds are <strong>allocated</strong> from batch totals by
+            chunk count. <code>embedding_request_count</code> is the per-file share of batch HTTP requests;
+            <code>embedding_request_count_batch_total</code> is the batch total.</p>
             <table class="grid"><thead><tr>
                 <th>Cloud</th><th>Company</th><th>File</th><th>Pages</th><th>Chunks</th>
                 <th>Docling convert (s)</th><th>Chunking (s)</th><th>Embedding (s)</th><th>Vector insert (s)</th><th>Total (s)</th>
