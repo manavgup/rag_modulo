@@ -242,7 +242,7 @@ jobs:
 
       - name: 🚨 Create Security Issue if Vulnerabilities Found
         if: steps.analyze.outputs.create_issue == 'true'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const critical = '${{ steps.analyze.outputs.critical }}';
