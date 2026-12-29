@@ -8,6 +8,8 @@ processing.
 
 # collection_service.py
 
+from typing import Any
+
 from fastapi import BackgroundTasks, UploadFile
 from pydantic import UUID4
 from sqlalchemy.orm import Session
@@ -481,8 +483,7 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
                 file_paths, vector_db_name, document_ids, collection_id
             )
 
-            if self.settings.enable_docling is True:
-                self._record_processing_metadata(processed_documents, collection_id)
+            self._record_processing_metadata(processed_documents, collection_id)
 
             # Extract document texts for question generation
             document_texts = self._extract_document_texts(processed_documents, collection_id)
@@ -533,12 +534,12 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
             ) from e
 
     def _record_processing_metadata(self, processed_documents: list[Document], collection_id: UUID4) -> None:
-        """Persist which processor produced each document and how many chunks it created."""
+        """Persist processor, chunk counts, and per-stage ingestion timing on each file."""
         from rag_solution.models.file import File
 
         updated = False
         for doc in processed_documents:
-            if not isinstance(doc, Document) or doc.metadata is None or not doc.document_id:
+            if not isinstance(doc, Document) or not doc.document_id:
                 continue
             record = (
                 self.db.query(File)
@@ -548,11 +549,12 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
             if record is None:
                 continue
             existing = dict(record.file_metadata) if isinstance(record.file_metadata, dict) else {}
-            record.file_metadata = {  # type: ignore[assignment]
-                **existing,
-                "producer": doc.metadata.producer,
-                "total_chunks": len(doc.chunks),
-            }
+            metadata_update: dict[str, Any] = {**existing, "total_chunks": len(doc.chunks)}
+            if doc.metadata is not None and doc.metadata.producer:
+                metadata_update["producer"] = doc.metadata.producer
+            if isinstance(doc.ingestion_timing, dict) and doc.ingestion_timing:
+                metadata_update["ingestion_timing"] = doc.ingestion_timing
+            record.file_metadata = metadata_update  # type: ignore[assignment]
             updated = True
         if updated:
             self.db.commit()

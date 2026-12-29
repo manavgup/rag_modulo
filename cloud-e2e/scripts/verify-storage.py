@@ -149,18 +149,20 @@ def verify(payload: dict[str, Any]) -> dict[str, Any]:
                         max(covered, default=0) >= doc["pages"] * 0.9,
                         f"{stored.filename} chunks do not span the full report",
                     )
-                    files.append(
-                        {
-                            "filename": stored.filename,
-                            "document_id": doc_id,
-                            "producer": meta["producer"],
-                            "docling_chunks": docling_chunks,
-                            "milvus_vectors": milvus_vectors,
-                            "ui_chunk_count": ui["chunk_count"],
-                            "pages_covered": len(covered),
-                            "sha256": doc["sha256"],
-                        }
-                    )
+                    file_row = {
+                        "filename": stored.filename,
+                        "document_id": doc_id,
+                        "producer": meta["producer"],
+                        "docling_chunks": docling_chunks,
+                        "milvus_vectors": milvus_vectors,
+                        "ui_chunk_count": ui["chunk_count"],
+                        "pages_covered": len(covered),
+                        "sha256": doc["sha256"],
+                    }
+                    timing = meta.get("ingestion_timing")
+                    if isinstance(timing, dict) and timing:
+                        file_row["ingestion_timing"] = timing
+                    files.append(file_row)
 
                 expected_total = sum(f["docling_chunks"] for f in files)
                 require(len(rows) == expected_total, f"{record['company']} collection vector total mismatch")
