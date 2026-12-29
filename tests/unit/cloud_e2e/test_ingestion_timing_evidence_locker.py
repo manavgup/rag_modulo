@@ -32,7 +32,8 @@ def test_evidence_locker_renders_ingestion_timing_table(tmp_path: Path) -> None:
         "embedding_seconds": 3.1,
         "vector_store_insert_seconds": 0.4,
         "total_seconds": 15.2,
-        "embedding_request_count": 3,
+        "embedding_request_count": 1,
+        "embedding_request_count_batch_total": 3,
         "embedding_batch_size": 16,
     }
     acceptance = {
@@ -64,4 +65,5 @@ generateEvidenceLocker({{
     assert "Per-file ingestion timing" in html
     assert "ibm-2024.pdf" in html
     assert "10.5" in html
-    assert "embedding_request_count" not in html
+    assert "is the per-file share of batch http requests" in html.lower()
+    assert "is the batch total" in html.lower()
