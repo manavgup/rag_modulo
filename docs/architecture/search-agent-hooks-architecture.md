@@ -67,7 +67,7 @@ User Query: "What are the revenue projections for Q4?"
 │  │ • PII Redactor: Remove sensitive info before showing to user           │ │
 │  │                                                                        │ │
 │  │ • External Enricher: Add real-time stock prices, weather, etc.         │ │
-│  │   (This is what SearchResultEnricher does)                             │ │
+│  │   (Future extension point; no live SearchResultEnricher in pipeline)   │ │
 │  └────────────────────────────────────────────────────────────────────────┘ │
 │                                                                              │
 │  Input:  { documents: [...10 docs...], query: "..." }                       │

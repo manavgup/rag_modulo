@@ -12,6 +12,31 @@ This pipeline replaces the owner-gated ceremonial approach from PR #855 with a s
 4. **Generates an HTML evidence locker** with embedded screenshots
 5. **Tears down** all resources and verifies cleanup
 
+## Offline IaC validation (no cloud account required)
+
+The Cloud IaC Validation workflow runs format checks, provider schema validation,
+and native mocked Terraform plan tests (Terraform 1.9.0). These checks do not
+initialize remote state, use OIDC, provision resources, or prove a live deployment.
+For a local check, from the repository root:
+
+```bash
+for provider in aws azure; do
+  (
+    cd "cloud-e2e/terraform/$provider"
+    terraform fmt -check -recursive
+    terraform init -backend=false -input=false
+    terraform validate
+    terraform test
+  ) || exit
+done
+```
+
+Each native test explicitly mocks the provider and uses `command = plan`.
+The checks verify run tags, SSH CIDR constraints, and disposable/encrypted
+storage or disabled password authentication, as applicable. Provider binaries
+still need to be downloaded. The actual cloud acceptance workflow below is
+separate and should only run when authorized.
+
 ## OIDC Configuration
 
 Both clouds trust the GitHub Actions OIDC subject:
