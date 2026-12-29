@@ -28,10 +28,9 @@ def test_settings_import_without_env_vars():
         assert settings.jwt_secret_key.startswith("dev-secret-key"), (
             f"Expected dev-secret-key, got {settings.jwt_secret_key[:20]}"
         )
-        assert settings.rag_llm == "openai", f"Expected openai, got {settings.rag_llm}"
-        assert settings.wx_project_id == "", f"Expected empty string, got {settings.wx_project_id}"
-        assert settings.wx_api_key == "", f"Expected empty string, got {settings.wx_api_key}"
-        assert "us-south.ml.cloud.ibm.com" in settings.wx_url, f"Expected default URL, got {settings.wx_url}"
+        assert settings.rag_llm == "Qwen/Qwen3-1.7B"
+        assert settings.embedding_provider == "openai-compatible"
+        assert settings.embedding_dim == 1024
 
         # Test lazy initialization
         assert get_settings() is not None, "get_settings() should return Settings instance"
@@ -69,8 +68,6 @@ def test_settings_with_env_vars():
         # Validate env vars override defaults
         assert settings.jwt_secret_key == "test-secret-key"
         assert settings.rag_llm == "anthropic"
-        assert settings.wx_project_id == "test-instance"
-        assert settings.wx_api_key == "test-api-key"
         assert settings.llm_provider == "openai"
 
         print("✅ SUCCESS: Settings respect environment variables")

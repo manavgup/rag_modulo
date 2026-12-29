@@ -50,9 +50,9 @@ def integration_settings():
 
 @pytest.fixture
 def mock_test_provider():
-    """Create a mock WatsonX provider for integration tests."""
+    """Create a mock OpenAI-compatible provider for integration tests."""
     provider = Mock()
-    provider.generate_response.return_value = "Test response from WatsonX"
+    provider.generate_response.return_value = "Test response from configured provider"
     provider.embed_text.return_value = [0.1, 0.2, 0.3, 0.4, 0.5] * 100  # 500-dim vector
     provider.is_available.return_value = True
     return provider

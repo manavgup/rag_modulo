@@ -61,3 +61,20 @@ def test_unconfigured_embedding_endpoint_cannot_fall_back_to_remote(tmp_path) ->
         with pytest.raises(ValueError, match="EMBEDDING_BASE_URL"):
             get_embeddings_for_vector_store("query", settings)
     factory.assert_not_called()
+
+
+@pytest.mark.unit
+def test_legacy_default_reports_retirement_without_provider_fallback() -> None:
+    db = Mock()
+    db.query.return_value.filter.return_value.first.return_value = Mock(preferred_provider_id=None)
+    service = LLMProviderService(db)
+    service.repository = Mock()
+    provider = Mock()
+    provider.name = "Watson-X"
+    service.repository.get_default_provider.return_value = provider
+    with pytest.raises(LLMProviderError, match="retired"):
+        service.get_user_provider(uuid4())
+    with pytest.raises(LLMProviderError, match="retired"):
+        service.get_default_provider()
+    service.repository.get_all_providers.assert_not_called()
+    db.commit.assert_not_called()

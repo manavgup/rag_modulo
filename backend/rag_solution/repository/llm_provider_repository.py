@@ -1,7 +1,6 @@
 from typing import Any
 
 from pydantic import UUID4
-from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -173,11 +172,7 @@ class LLMProviderRepository:
         """
         try:
             provider = (
-                self.session.query(LLMProvider)
-                .filter(LLMProvider.is_active)
-                .filter(LLMProvider.is_default)
-                .filter(func.lower(LLMProvider.name) != "watsonx")
-                .first()
+                self.session.query(LLMProvider).filter(LLMProvider.is_active).filter(LLMProvider.is_default).first()
             )
             if not provider:
                 raise NotFoundError(resource_type="LLMProvider", identifier="default provider")

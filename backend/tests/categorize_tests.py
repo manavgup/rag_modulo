@@ -19,7 +19,6 @@ def categorize_tests() -> None:
             "unit/test_llm_parameters.py",
             "unit/test_provider_config.py",
             "unit/test_prompt_template.py",
-            "unit/test_watsonx.py",
             "data/test_data_helper.py",
             "test_postgresql_connection.py",
             "test_milvus_connection.py",

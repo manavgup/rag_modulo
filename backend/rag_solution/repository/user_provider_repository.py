@@ -1,7 +1,6 @@
 from typing import Any
 
 from pydantic import UUID4
-from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -67,6 +66,7 @@ class UserProviderRepository:
             if user and user.preferred_provider_id:
                 provider = self.db.query(LLMProvider).filter(LLMProvider.id == user.preferred_provider_id).first()
                 if provider:
+                    reject_retired_provider(provider.name)
                     return LLMProviderOutput.model_validate(provider)
 
             # Fall back to default provider
@@ -75,10 +75,11 @@ class UserProviderRepository:
                 .filter(
                     LLMProvider.is_default.is_(True),
                     LLMProvider.is_active.is_(True),
-                    func.lower(LLMProvider.name) != "watsonx",
                 )
                 .first()
             )
+            if provider:
+                reject_retired_provider(provider.name)
             return LLMProviderOutput.model_validate(provider) if provider else None
         except Exception as e:
             logger.error(f"Error fetching provider: {e!s}")
@@ -91,12 +92,12 @@ class UserProviderRepository:
                 .filter(
                     LLMProvider.is_default.is_(True),
                     LLMProvider.is_active.is_(True),
-                    func.lower(LLMProvider.name) != "watsonx",
                 )
                 .first()
             )
             if not provider:
                 raise NotFoundError(resource_type="LLMProvider", identifier="default provider")
+            reject_retired_provider(provider.name)
             return LLMProviderOutput.model_validate(provider)
         except NotFoundError:
             raise

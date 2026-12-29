@@ -145,6 +145,10 @@ class LLMProviderService:
             # Fall back to system default provider
             default_provider = self.repository.get_default_provider()
             if default_provider:
+                try:
+                    reject_retired_provider(default_provider.name)
+                except ValueError as e:
+                    raise LLMProviderError(default_provider.name, "retired_provider", str(e)) from e
                 return LLMProviderOutput.model_validate(default_provider)
 
             # Return first active provider if no default
@@ -167,7 +171,14 @@ class LLMProviderService:
         """
         try:
             default_provider = self.repository.get_default_provider()
+            if default_provider:
+                try:
+                    reject_retired_provider(default_provider.name)
+                except ValueError as e:
+                    raise LLMProviderError(default_provider.name, "retired_provider", str(e)) from e
             return LLMProviderOutput.model_validate(default_provider) if default_provider else None
+        except LLMProviderError:
+            raise
         except Exception as e:
             logger.warning(f"Error getting default provider: {e!s}")
             # An existing retired default is a migration requirement, never permission

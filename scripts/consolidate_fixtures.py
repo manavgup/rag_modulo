@@ -21,10 +21,6 @@ class FixtureConsolidator:
                 "integration/test_document_processors.py",
                 "data_ingestion/test_pdf_processor.py"
             ],
-            "mock_watsonx_imports": [
-                "evaluation/test_evaluator.py",
-                "evaluation/test_evaluation.py"
-            ],
             "base_llm_parameters": [
                 "fixtures/llm_parameter.py",
                 "fixtures/llm.py"
