@@ -320,13 +320,9 @@ class DocumentStore:
                     timing_batch.reports[doc_id] for doc_id in resolved_ids if doc_id in timing_batch.reports
                 ]
                 weights = [report.chunk_count for report in ordered_reports]
-                for report, share in zip(
-                    ordered_reports, allocate_proportional(embed_seconds, weights), strict=True
-                ):
+                for report, share in zip(ordered_reports, allocate_proportional(embed_seconds, weights), strict=True):
                     report.embedding_seconds = share
-                for report, share in zip(
-                    ordered_reports, allocate_proportional(store_seconds, weights), strict=True
-                ):
+                for report, share in zip(ordered_reports, allocate_proportional(store_seconds, weights), strict=True):
                     report.vector_store_insert_seconds = share
         except Exception as exc:
             stage = STAGE_EMBEDDING if processed_documents else STAGE_DOCLING_CONVERT

@@ -216,9 +216,7 @@ def plan_embedding_request_stats(texts: list[str], settings: Settings) -> tuple[
     profile = get_local_embedding_profile(settings)
     batch_size = max(1, int(getattr(settings, "embedding_batch_size", 1) or 1))
     if profile is not None:
-        batches = _plan_local_batches(
-            texts, profile.model, batch_size, settings.embedding_local_max_request_bytes
-        )
+        batches = _plan_local_batches(texts, profile.model, batch_size, settings.embedding_local_max_request_bytes)
         return len(batches), batch_size
     return 1, len(texts)
 
