@@ -70,7 +70,7 @@ graph TB
         PIPELINE_SVC[PipelineService<br/>Pipeline Execution]
         COT_SVC[ChainOfThoughtService<br/>Reasoning Engine]
         ANSWER_SYNTH[AnswerSynthesizer<br/>Answer Generation]
-        CITATION_SVC[CitationAttributionService<br/>Source Attribution]
+        SOURCE_ATTR_SVC[SourceAttributionService<br/>CoT source attribution]
     end
 
     subgraph "RAG Pipeline Architecture - 6 Stages"
