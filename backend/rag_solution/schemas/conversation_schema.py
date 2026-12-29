@@ -310,6 +310,10 @@ class ConversationMessageOutput(BaseModel):
         if raw_metadata and "cot_output" in raw_metadata:
             cot_output = raw_metadata["cot_output"]
 
+        chunk_provenance = None
+        if raw_metadata and "chunk_provenance" in raw_metadata:
+            chunk_provenance = raw_metadata["chunk_provenance"]
+
         data = {
             "id": message.id,
             "session_id": message.session_id,
@@ -322,6 +326,7 @@ class ConversationMessageOutput(BaseModel):
             "execution_time": message.execution_time,
             "token_analysis": token_analysis,
             "sources": sources,
+            "chunk_provenance": chunk_provenance,
             "cot_output": cot_output,
         }
 

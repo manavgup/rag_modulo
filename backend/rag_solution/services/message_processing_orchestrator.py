@@ -421,6 +421,10 @@ class MessageProcessingOrchestrator:
             f"🔢 Final token count breakdown: assistant={assistant_response_tokens}, cot={cot_token_usage}, total={assistant_response_tokens + cot_token_usage}"
         )
 
+        chunk_provenance = None
+        if search_result.metadata and isinstance(search_result.metadata, dict):
+            chunk_provenance = search_result.metadata.get("chunk_provenance")
+
         # Build serialized response
         serialized_response = {
             "answer": search_result.answer,
@@ -429,6 +433,7 @@ class MessageProcessingOrchestrator:
             "cot_steps": cot_steps,
             "cot_output": result_cot_output if (cot_used and result_cot_output) else None,
             "execution_time": search_result.execution_time,
+            "chunk_provenance": chunk_provenance,
         }
 
         return serialized_response, assistant_response_tokens
@@ -459,6 +464,7 @@ class MessageProcessingOrchestrator:
         cot_steps = serialized_response["cot_steps"]
         cot_output = serialized_response["cot_output"]
         serialized_documents = serialized_response["documents"]
+        chunk_provenance = serialized_response.get("chunk_provenance")
 
         # Calculate total token count
         cot_token_usage = 0
@@ -516,6 +522,7 @@ class MessageProcessingOrchestrator:
             },
             # Store full source data for frontend consumption
             "sources": serialized_documents if serialized_documents else None,
+            "chunk_provenance": chunk_provenance,
             # Store CoT output for frontend consumption
             "cot_output": cot_output if (cot_used and cot_output) else None,
         }
@@ -565,6 +572,10 @@ class MessageProcessingOrchestrator:
         if cot_used and cot_output:
             assistant_message_output.cot_output = cot_output
             logger.info("📊 MESSAGE ORCHESTRATOR: Added CoT output to response")
+
+        if chunk_provenance:
+            assistant_message_output.chunk_provenance = chunk_provenance
+            logger.info("📊 MESSAGE ORCHESTRATOR: Added chunk_provenance to response")
 
         return assistant_message_output
 
