@@ -26,6 +26,25 @@ def _node_eval(script: str) -> str:
     ).stdout
 
 
+def test_provenance_from_response_reads_conversation_message_body() -> None:
+    """POST /conversations/.../messages returns top-level chunk_provenance (#885)."""
+    fixture = json.loads(FIXTURE_SEARCH.read_text(encoding="utf-8"))
+    conversation_api_body = {
+        "id": "msg-uuid",
+        "content": fixture["answer"],
+        "role": "assistant",
+        "chunk_provenance": fixture["chunk_provenance"],
+    }
+    out = _node_eval(
+        f"""
+        const p = require({json.dumps(str(PROVENANCE_JS))});
+        const prov = p.provenanceFromResponse({json.dumps(conversation_api_body)});
+        console.log(JSON.stringify(prov !== null && Array.isArray(prov.prompt) && prov.prompt.length > 0));
+        """
+    )
+    assert json.loads(out.strip()) is True
+
+
 def test_validate_primary_search_passes_with_prompt_figure() -> None:
     payload = json.loads(FIXTURE_SEARCH.read_text(encoding="utf-8"))
     out = _node_eval(
