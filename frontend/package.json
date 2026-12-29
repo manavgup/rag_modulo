@@ -5,7 +5,6 @@
   "dependencies": {
     "@babel/plugin-proposal-private-property-in-object": "^7.18.6",
     "@carbon/icons-react": "^11.94.0",
-    "@headlessui/react": "^2.2.10",
     "@heroicons/react": "^2.2.0",
     "@tanstack/react-query": "^5.108.9",
     "@testing-library/jest-dom": "^6.9.1",
@@ -14,32 +13,23 @@
     "@types/dompurify": "^3.2.0",
     "autoprefixer": "^10.7.1",
     "axios": "^1.23.0",
-    "d3": "^7.9.2",
     "dompurify": "^3.5.2",
-    "jwt-decode": "^4.0.0",
-    "oidc-client": "^1.11.5",
     "react": "^18.3.1",
-    "react-dnd": "^16.0.1",
-    "react-dnd-html5-backend": "^16.0.1",
     "react-dom": "^18.3.1",
-    "react-flow-renderer": "^10.3.17",
-    "react-hook-form": "^7.94.0",
     "react-markdown": "^10.1.0",
-    "react-pdf": "^10.3.0",
     "react-router-dom": "^7.18.8",
     "react-scripts": "5.0.1",
     "remark-gfm": "^4.0.1",
-    "tailwindcss": "^3.4.17",
-    "web-vitals": "^5.1.0"
+    "tailwindcss": "^3.4.17"
   },
   "scripts": {
     "start": "react-scripts start",
-    "build": "DISABLE_ESLINT_PLUGIN=true react-scripts build",
+    "build": "react-scripts build",
     "test": "react-scripts test",
     "test:ci": "react-scripts test --watchAll=false --runInBand --coverage --coverageProvider=v8 --coverageReporters=text --coverageReporters=json-summary --coverageReporters=lcov --coverageReporters=cobertura --json --outputFile=coverage/jest-results.json && node scripts/verify-test-results.cjs",
     "eject": "react-scripts eject",
     "dev": "WDS_SOCKET_PORT=3000 CHOKIDAR_USEPOLLING=true WATCHPACK_POLLING=true FAST_REFRESH=false react-scripts start",
-    "lint": "echo 'Linting disabled in build - ESLint runs separately in CI' && exit 0",
+    "lint": "eslint \"src/**/*.{ts,tsx}\" --max-warnings 148",
     "format:check": "echo 'Prettier check disabled - using default formatting' && exit 0",
     "audit": "npm audit",
     "audit:fix": "npm audit fix",
@@ -76,7 +66,6 @@
   "devDependencies": {
     "@playwright/test": "^1.66.1",
     "sass": "^1.97.3",
-    "sass-resources-loader": "^2.2.5",
     "yaml": "^2.9.1"
   },
   "overrides": {
