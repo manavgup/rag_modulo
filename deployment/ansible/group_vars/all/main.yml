@@ -6,13 +6,9 @@
 project_name: "rag-modulo"
 default_environment: "dev"
 
-# IBM Cloud configuration
-ibm_cloud_region: "us-south"
-ibm_cloud_api_version: "v1"
-
 # Container registry configuration
-container_registry_url: "us.icr.io"
-container_registry_username: "iamapikey"
+container_registry_url: "ghcr.io"
+container_registry_username: "" # Configure explicitly when authentication is needed
 
 # Image tags (default versions)
 default_backend_image_tag: "v1.0.0"

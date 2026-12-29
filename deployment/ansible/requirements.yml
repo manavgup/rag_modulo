@@ -30,10 +30,6 @@ collections:
   - name: kubernetes.core
     version: "6.2.0"
 
-  # IBM Cloud collections
-  - name: ibm.cloudcollection
-    version: "1.71.2"
-
   # Additional useful collections
   - name: community.docker
     version: "4.8.2"

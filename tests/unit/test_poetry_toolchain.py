@@ -15,7 +15,6 @@ DOCKERFILES = (
     "backend/Dockerfile.backend",
     "backend/Dockerfile.dev",
     "backend/Dockerfile.test",
-    "Dockerfile.codeengine",
 )
 POETRY_ACTION_WORKFLOWS = (
     "04-pytest.yml",

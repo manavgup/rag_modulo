@@ -258,7 +258,7 @@ make security-check
 
 ### 🚀 Deployment
 - [Deployment Guide](deployment/index.md) - Complete deployment guide
-- [IBM Cloud Code Engine](deployment/ibm-cloud-code-engine.md) - Recommended cloud deployment
+- [AWS/Azure Cloud E2E](https://github.com/manavgup/rag_modulo/tree/main/cloud-e2e) - Verified temporary cloud acceptance deployment
 - [Production Deployment](deployment/production.md) - Production setup
 - [Cloud Deployment](deployment/cloud.md) - Cloud deployment options
 - [Kubernetes](deployment/kubernetes.md) - K8s deployment
