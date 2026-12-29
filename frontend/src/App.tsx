@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from './contexts/AuthContext';
 import { NotificationProvider } from './contexts/NotificationContext';
+import { WebSocketProvider } from './contexts/WebSocketContext';
 import LightweightErrorBoundary from './components/errors/LightweightErrorBoundary';
 
 // Lightweight Components Only
@@ -40,6 +41,7 @@ const App: React.FC = () => {
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <NotificationProvider>
+            <WebSocketProvider>
             <div className="lightweight-app">
               <LightweightLayout>
                 <Routes>
@@ -99,6 +101,7 @@ const App: React.FC = () => {
                 </Routes>
               </LightweightLayout>
             </div>
+            </WebSocketProvider>
           </NotificationProvider>
         </AuthProvider>
       </QueryClientProvider>
