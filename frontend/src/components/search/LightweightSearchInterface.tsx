@@ -474,7 +474,6 @@ const LightweightSearchInterface: React.FC = () => {
         const newConversation = await apiClient.createConversation(conversationData);
         activeConversation = newConversation;  // Use local variable
         setCurrentConversation(newConversation);
-        setConversations(prev => [newConversation, ...prev]);
         addNotification('info', 'Conversation Created', `Created new conversation for your chat.`);
       } catch (error) {
         addNotification('error', 'Conversation Error', 'Failed to create conversation. Using temporary session.');
