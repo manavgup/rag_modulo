@@ -16,6 +16,12 @@
       "rules": {
         "no-undef": "off"
       }
+    },
+    {
+      "files": ["e2e/**/*.ts"],
+      "rules": {
+        "testing-library/prefer-screen-queries": "off"
+      }
     }
   ]
 }
