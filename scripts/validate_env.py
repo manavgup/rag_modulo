@@ -35,18 +35,15 @@ REQUIRED_VARS: Dict[str, str] = {
     'OIDC_TOKEN_URL': 'OIDC token endpoint URL',
     'FRONTEND_URL': 'Frontend application URL',
 
-    # IBM Watson
+    # IBM OIDC authentication
     'IBM_CLIENT_ID': 'IBM client identifier',
     'IBM_CLIENT_SECRET': 'IBM client secret',
-    'WATSONX_APIKEY': 'Watson AI API key',
-    'WATSONX_INSTANCE_ID': 'Watson AI instance identifier',
 }
 
 # Optional variables with defaults
 OPTIONAL_VARS: Dict[str, str] = {
     'RUNTIME_EVAL': 'false',
     'PYTHON_VERSION': '3.11',
-    'WATSONX_URL': 'https://us-south.ml.cloud.ibm.com',
     'BACKEND_IMAGE': 'ghcr.io/manavgup/rag_modulo/backend:latest',
     'FRONTEND_IMAGE': 'ghcr.io/manavgup/rag_modulo/frontend:latest',
     'TEST_IMAGE': 'ghcr.io/manavgup/rag_modulo/backend:latest',

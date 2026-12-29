@@ -4,11 +4,10 @@ from typing import Any
 
 import json_repair
 import pydantic
-from dotenv import find_dotenv, load_dotenv
-from ibm_watsonx_ai.foundation_models import ModelInference
-from ibm_watsonx_ai.metanames import GenTextParamsMetaNames as GenParams
+from openai import OpenAI
 from pydantic import BaseModel
 
+from core.config import get_settings
 from core.logging_utils import get_logger
 from rag_solution.evaluation.metrics import AnswerRelevance, AnswerSimilarity, ContextRelevance, Faithfulness
 from rag_solution.evaluation.prompts import (
@@ -18,21 +17,51 @@ from rag_solution.evaluation.prompts import (
     FAITHFULNESS_PROMPT_LLAMA3,
 )
 
-# Note: Keeping legacy imports (generate_batch, generate_text, get_model) as these evaluation
-# utilities don't have user context required by LLMProviderFactory pattern. This usage is
-# acceptable for utility functions that operate outside the normal request flow.
-from vectordbs.utils.watsonx import generate_batch, generate_text, get_model
-
 logger = get_logger(__name__)
 
 BASE_LLM_PARAMETERS = {
-    GenParams.DECODING_METHOD: "greedy",
-    GenParams.RANDOM_SEED: 60,
-    GenParams.MAX_NEW_TOKENS: 200,
-    GenParams.MIN_NEW_TOKENS: 1,
-    GenParams.TEMPERATURE: 0.2,
-    GenParams.STOP_SEQUENCES: ["-------", "\n-------\n"],
+    "max_tokens": 200,
+    "temperature": 0.2,
+    "stop": ["-------", "\n-------\n"],
 }
+
+
+class ConfiguredTextClient:
+    """OpenAI-compatible client for evaluation utilities without user context.
+
+    A local endpoint takes precedence; remote access requires an explicit OpenAI API key.
+    No fallback to an alternate provider occurs.
+    """
+
+    def __init__(self, parameters: dict[str, Any], model_id: str | None = None) -> None:
+        settings = get_settings()
+        if settings.llm_provider != "openai":
+            raise ValueError("Evaluation requires an explicitly configured OpenAI-compatible generation provider")
+        if not settings.openai_base_url and not settings.openai_api_key:
+            raise ValueError("Configure OPENAI_BASE_URL for local evaluation or explicitly set OPENAI_API_KEY")
+        self.base_url = settings.openai_base_url
+        self.api_key = settings.openai_api_key or "local-generation"
+        self.model_id = model_id or settings.rag_llm
+        self.parameters = dict(parameters)
+
+    def generate_text(self, prompt: str) -> str:
+        with OpenAI(base_url=self.base_url, api_key=self.api_key, max_retries=0, timeout=60) as client:
+            response = client.chat.completions.create(
+                model=self.model_id,
+                messages=[{"role": "user", "content": prompt}],
+                **self.parameters,
+            )
+        content = response.choices[0].message.content
+        if not content or not content.strip():
+            raise ValueError("Configured generation endpoint returned no text")
+        return content.strip()
+
+    async def agenerate(self, prompt: str) -> str:
+        return await asyncio.to_thread(self.generate_text, prompt)
+
+    async def aclose_persistent_connection(self) -> None:
+        """Calls own their HTTP clients; retained evaluator lifecycle interface."""
+        return None
 
 
 def get_schema(
@@ -77,26 +106,14 @@ def get_schema(
 
 
 def init_llm(
-    parameters: dict = BASE_LLM_PARAMETERS,
-    model_id: str = "meta-llama/llama-3-3-70b-instruct",
-) -> ModelInference:
-    """
-    Initializes a language model with the given parameters.
-
-    :param parameters: A dictionary of parameters for the language model.
-    :param MODEL_ID: A string representing the model ID. Defaults to a specific model.
-    :return: An instance of a language model - BaseLanguageModel
-    """
-    try:
-        _ = load_dotenv(find_dotenv())
-        return get_model(generate_params=parameters, model_id=model_id)
-    except Exception as e:
-        logger.error(f"Failed to initialize LLM: {e}")
-        raise RuntimeError(f"Failed to initialize LLM: {e}") from e
+    parameters: dict[str, Any] | None = None,
+    model_id: str | None = None,
+) -> ConfiguredTextClient:
+    """Create the explicitly configured provider client."""
+    return ConfiguredTextClient(parameters if parameters is not None else BASE_LLM_PARAMETERS, model_id)
 
 
-def get_evaluator() -> ModelInference:
-    """Get or create the evaluator instance."""
+def get_evaluator() -> ConfiguredTextClient:
     return init_llm(parameters=BASE_LLM_PARAMETERS)
 
 
@@ -104,7 +121,7 @@ def get_evaluator() -> ModelInference:
 class BaseEvaluator:
     def __init__(
         self,
-        llm: ModelInference | None = None,
+        llm: ConfiguredTextClient | None = None,
         prompt: str | None = None,
         pydantic_model: BaseModel | type[BaseModel] | None = None,
     ) -> None:
@@ -120,19 +137,19 @@ class BaseEvaluator:
         if self.prompt is None:
             raise ValueError("prompt must be provided")
         prompt = self.prompt.format(**inputs)
-        generated_text = generate_text(prompt=prompt, wx_model=self.llm)
+        generated_text = self.llm.generate_text(prompt)
         # Ensure we have a string for json_repair
         if isinstance(generated_text, list):
             generated_text = generated_text[0] if generated_text else ""
         return json_repair.repair_json(json_str=generated_text, return_objects=True)
 
-    async def a_evaluate(self, inputs: dict[str, Any], llm: ModelInference) -> Any:
+    async def a_evaluate(self, inputs: dict[str, Any], llm: ConfiguredTextClient) -> Any:
         """
         Evaluates the provided inputs using the specified LLM.
 
         Args:
             inputs (Dict[str, Any]): The inputs to be formatted into the prompt.
-            llm (ModelInference): watsonx LLM instance with an `agenerate` async method.
+            llm: configured generation utility.
 
         Returns:
             Any: The repaired JSON object from the generated text.
@@ -146,11 +163,7 @@ class BaseEvaluator:
                 raise ValueError("prompt must be provided")
             prompt = self.prompt.format(**inputs)
 
-            response = await llm.agenerate(prompt=prompt)
-            if not response or "results" not in response or not response["results"]:
-                raise ValueError("Response is missing 'results' or is empty.")
-
-            generated_text = response["results"][0].get("generated_text", "").strip()
+            generated_text = await llm.agenerate(prompt=prompt)
             if not generated_text:
                 raise ValueError("Generated text is empty or missing.")
 
@@ -170,14 +183,7 @@ class BaseEvaluator:
             self.prompt.format(**{**prompt_inputs, "schema": get_schema(self.pydantic_model)})
             for prompt_inputs in inputs
         ]
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        llm = init_llm(parameters=BASE_LLM_PARAMETERS)
-        try:
-            result = generate_batch(prompts=prompts, wx_model=llm, concurrency_level=10)
-        finally:
-            loop.close()
-            llm.close_persistent_connection()
+        result = [self.llm.generate_text(prompt) for prompt in prompts]
 
         for generated_text in result:
             try:
@@ -207,7 +213,7 @@ class FaithfulnessEvaluator(BaseEvaluator):
             result["score"] = self.scores.get(result.get("faithfulness_rate", ""), 0)
         return result
 
-    async def a_evaluate_faithfulness(self, context: str, answer: str, llm: ModelInference) -> Any:
+    async def a_evaluate_faithfulness(self, context: str, answer: str, llm: ConfiguredTextClient) -> Any:
         """Evaluate faithfulness asynchronously with convenient parameter names."""
         result = await self.a_evaluate(inputs={"context": context, "answer": answer}, llm=llm)
         if isinstance(result, dict):
@@ -238,7 +244,7 @@ class AnswerRelevanceEvaluator(BaseEvaluator):
             result["answer_relevance_score"] = self.scores.get(result.get("answer_relevance_rate", ""), 0)
         return result
 
-    async def a_evaluate_answer_relevance(self, question: str, answer: str, llm: ModelInference) -> Any:
+    async def a_evaluate_answer_relevance(self, question: str, answer: str, llm: ConfiguredTextClient) -> Any:
         """Evaluate answer relevance asynchronously with convenient parameter names."""
         result = await self.a_evaluate(inputs={"question": question, "answer": answer}, llm=llm)
         if isinstance(result, dict):
@@ -294,7 +300,7 @@ class ContextRelevanceEvaluator(BaseEvaluator):
             result["context_relevance_score"] = self.scores.get(result.get("context_relevance_rate", ""), 0)
         return result
 
-    async def a_evaluate_context_relevance(self, context: str, question: str, llm: ModelInference) -> Any:
+    async def a_evaluate_context_relevance(self, context: str, question: str, llm: ConfiguredTextClient) -> Any:
         """Evaluate context relevance asynchronously with convenient parameter names."""
         result = await self.a_evaluate(inputs={"context": context, "question": question}, llm=llm)
         if isinstance(result, dict):

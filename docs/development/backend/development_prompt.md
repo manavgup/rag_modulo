@@ -1,7 +1,7 @@
 # RAG Solution Development Guide
 
 ## Project Overview
-This is a highly configurable RAG (Retrieval Augmented Generation) solution built with Python, focusing on IBM watsonx integration. The system follows a service-based architecture with repository pattern implementation.
+This is a highly configurable RAG (Retrieval Augmented Generation) solution built with Python, with configurable generation/embedding providers. The system follows a service-based architecture with repository pattern implementation.
 
 ## Core Development Principles
 
@@ -48,14 +48,14 @@ parameters_service = LLMParametersService(db)
 template_service = PromptTemplateService(db)
 
 # Get provider and parameters
-provider = provider_service.get_provider_by_name("watsonx")
+provider = provider_service.get_provider_by_name("openai")
 parameters = parameters_service.get_parameters(parameters_id)
 
 # Create template
 template = template_service.create_template(
     PromptTemplateInput(
         name="example-template",
-        provider="watsonx",
+        provider="openai",
         template_type=PromptTemplateType.RAG_QUERY,
         template_format="Context:\n{context}\nQuestion:{question}"
     )
@@ -72,7 +72,7 @@ from core.custom_exceptions import (
 
 try:
     # Service operations
-    provider = provider_service.get_provider_by_name("watsonx")
+    provider = provider_service.get_provider_by_name("openai")
     parameters = parameters_service.get_parameters(parameters_id)
     template = template_service.get_by_type(PromptTemplateType.RAG_QUERY)
 
@@ -394,19 +394,14 @@ class PromptTemplateService(BaseService):
 # Authentication
 JWT_SECRET_KEY=your-secure-jwt-secret-key
 
-# WatsonX.ai Credentials
-WATSONX_INSTANCE_ID=your-watsonx-instance-id
-WATSONX_APIKEY=your-watsonx-key
-WATSONX_URL=https://bam-api.res.ibm.com
 ```
 
 ### Runtime Configuration
 ```python
 # Provider Configuration
 provider_config = ProviderConfigInput(
-    provider="watsonx",
-    api_key="${WATSONX_APIKEY}",
-    project_id="${WATSONX_INSTANCE_ID}",
+    provider="openai",
+    api_key="${OPENAI_API_KEY}",
     active=True
 )
 config_service.create_provider_config(provider_config)
@@ -414,7 +409,7 @@ config_service.create_provider_config(provider_config)
 # Template Configuration
 template = PromptTemplateInput(
     name="rag-query",
-    provider="watsonx",
+    provider="openai",
     template_type=PromptTemplateType.RAG_QUERY,
     template_format="Context:\n{context}\nQuestion:{question}"
 )

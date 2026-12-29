@@ -79,7 +79,7 @@ class TestUserProviderServiceUnit:
         """Create a mock LLM provider output."""
         return LLMProviderOutput(
             id=uuid4(),
-            name="watsonx-test",
+            name="openai-test",
             base_url="https://us-south.ml.cloud.ibm.com",
             org_id="test-org",
             project_id="test-project",

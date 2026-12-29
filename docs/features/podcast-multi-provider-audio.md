@@ -1,5 +1,7 @@
 # Multi-Provider Podcast Audio Generation
 
+> Legacy provider references: WatsonX has been retired in #919; any remaining examples or measurements involving it are historical and must not be used as current instructions. See the [LLM integration guide](/features/llm-integration/) for current setup.
+
 !!! info "Feature Status"
     **Status**: ✅ Production Ready
     **Since**: October 2025
@@ -98,7 +100,7 @@ Add to your `.env` file:
 
 ```bash
 # Default audio provider for podcasts
-PODCAST_AUDIO_PROVIDER=openai  # Options: openai, elevenlabs, watsonx
+PODCAST_AUDIO_PROVIDER=openai  # Options: openai, elevenlabs
 
 # OpenAI TTS Configuration
 OPENAI_API_KEY=your-openai-api-key
@@ -129,7 +131,7 @@ from rag_solution.generation.audio.factory import AudioProviderFactory
 
 # Create provider from settings
 provider = AudioProviderFactory.create_provider(
-    provider_type="elevenlabs",  # or "openai", "watsonx"
+    provider_type="elevenlabs",  # or "openai"
     settings=settings
 )
 

@@ -2,9 +2,7 @@ import logging
 from abc import ABC, abstractmethod
 from typing import Any
 
-# Note: Keeping legacy import for generate_text as this utility doesn't have user context
-# required by LLMProviderFactory pattern. This usage is acceptable for utility functions.
-from vectordbs.utils.watsonx import generate_text
+from rag_solution.evaluation.llm_as_judge_evals import init_llm
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -65,8 +63,8 @@ class HypotheticalDocumentEmbedding(BaseQueryRewriter):
 
         try:
             # Pass parameters through the params dict
-            params = {"max_tokens": self.max_tokens, "timeout": self.timeout, "max_retries": self.max_retries}
-            hde = generate_text(prompt, params=params)
+            params = {"max_tokens": self.max_tokens}
+            hde = init_llm(params).generate_text(prompt)
             if not hde:
                 logger.warning("Failed to generate HDE, returning original query")
                 return query

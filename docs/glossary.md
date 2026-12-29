@@ -1,5 +1,7 @@
 # Glossary
 
+> Legacy provider references: WatsonX has been retired in #919; any remaining examples or measurements involving it are historical and must not be used as current instructions. See the [LLM integration guide](/features/llm-integration/) for current setup.
+
 ## A
 
 **Anthropic**

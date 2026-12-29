@@ -1,5 +1,7 @@
 # Architecture Decision Records (ADRs)
 
+> Historical record: WatsonX was retired in #919. Provider-specific observations and instructions below describe the earlier implementation; do not use them as current deployment instructions.
+
 This directory contains Architecture Decision Records for the RAG Modulo project.
 
 ## What is an ADR?

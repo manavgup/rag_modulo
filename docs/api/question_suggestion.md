@@ -1,6 +1,6 @@
 # Question Suggestion
 
-The question suggestion feature automatically generates relevant questions from document content using the RAG pipeline and WatsonX LLM.
+The question suggestion feature automatically generates relevant questions from document content using the RAG pipeline and the configured LLM.
 
 ## Quick Start
 
@@ -17,7 +17,7 @@ provider_service = LLMProviderService(db)
 template_service = PromptTemplateService(db)
 
 # Get provider and template
-provider = provider_service.get_provider_by_name("watsonx")
+provider = provider_service.get_provider_by_name("openai")
 template = template_service.get_by_type(PromptTemplateType.QUESTION_GENERATION)
 
 # Initialize question service
@@ -66,7 +66,7 @@ from rag_solution.schemas.prompt_template_schema import PromptTemplateInput, Pro
 
 template = PromptTemplateInput(
     name="question-generation",
-    provider="watsonx",
+    provider="openai",
     template_type=PromptTemplateType.QUESTION_GENERATION,
     system_prompt="You are a helpful AI assistant.",
     template_format=(
@@ -177,7 +177,7 @@ provider_service = LLMProviderService(db)
 template_service = PromptTemplateService(db)
 
 # Get provider
-provider = provider_service.get_provider_by_name("watsonx")
+provider = provider_service.get_provider_by_name("openai")
 
 # Create question service
 question_service = QuestionService(

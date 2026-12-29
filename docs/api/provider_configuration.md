@@ -26,9 +26,9 @@ from rag_solution.schemas.provider_config_schema import ProviderConfigInput
 
 # Create provider configuration
 config = ProviderConfigInput(
-    provider="watsonx",
+    provider="openai",
     api_key="your-api-key",
-    api_url="https://api.watsonx.ibm.com",
+    api_url="http://generation-server:8081/v1",
     project_id="your-project-id",
     active=True,
     parameters={
@@ -49,8 +49,8 @@ from rag_solution.schemas.llm_parameters_schema import LLMParametersInput
 
 # Create LLM parameters
 parameters = LLMParametersInput(
-    name="watsonx-default",
-    provider="watsonx",
+    name="openai-default",
+    provider="openai",
     model_id="granite-13b",
     temperature=0.7,
     top_p=0.95,
@@ -71,7 +71,7 @@ llm_parameters = parameters_service.create_parameters(parameters)
 
 ```python
 # Get provider instance
-provider = provider_service.get_provider_by_name("watsonx")
+provider = provider_service.get_provider_by_name("openai")
 
 # Generate text
 response = provider.generate_text(
@@ -217,7 +217,7 @@ from core.custom_exceptions import (
 
 try:
     # Get provider
-    provider = provider_service.get_provider_by_name("watsonx")
+    provider = provider_service.get_provider_by_name("openai")
 
     # Get parameters
     parameters = parameters_service.get_parameters(parameters_id)

@@ -160,8 +160,6 @@ DB_HOST=localhost
 DB_PORT=5432
 
 # LLM Provider Settings (choose one or more)
-WATSONX_INSTANCE_ID=your-instance-id
-WATSONX_APIKEY=your-api-key
 OPENAI_API_KEY=your-openai-key
 ANTHROPIC_API_KEY=your-anthropic-key
 

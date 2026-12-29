@@ -23,10 +23,10 @@ class TestSimplified:
         assert integration_settings is not None
         assert hasattr(integration_settings, "jwt_secret_key")
 
-    def test_mock_services(self, mock_watsonx_provider: Any) -> None:
+    def test_mock_services(self, mock_test_provider: Any) -> None:
         """Test mock services."""
-        assert mock_watsonx_provider is not None
-        assert hasattr(mock_watsonx_provider, "generate_response")
+        assert mock_test_provider is not None
+        assert hasattr(mock_test_provider, "generate_response")
 
 
 @pytest.mark.unit

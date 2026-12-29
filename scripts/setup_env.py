@@ -103,16 +103,7 @@ def guide_manual_setup() -> None:
     print("=" * 50)
 
     credentials_needed = [
-        {
-            "name": "WATSONX_APIKEY",
-            "description": "Watson AI API Key",
-            "instructions": "1. Go to IBM Cloud > Watson AI\n   2. Go to your service instance\n   3. Copy API Key from Credentials tab"
-        },
-        {
-            "name": "WATSONX_INSTANCE_ID",
-            "description": "Watson AI Instance ID",
-            "instructions": "1. Go to IBM Cloud > Watson AI\n   2. Go to your service instance\n   3. Copy Instance ID from service details"
-        },
+        # A self-hosted endpoint does not require commercial credentials.
         {
             "name": "OPENAI_API_KEY",
             "description": "OpenAI API Key",

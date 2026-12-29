@@ -1,5 +1,7 @@
 # Test Isolation Guidelines
 
+> Historical record: WatsonX was retired in #919. Provider-specific observations and instructions below describe the earlier implementation; do not use them as current deployment instructions.
+
 > **Note**: This document references legacy `vectordbs.utils.watsonx` patterns. The codebase has migrated
 > to `LLMProviderFactory`. See Issue #219 for details.
 

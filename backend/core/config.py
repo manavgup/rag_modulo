@@ -36,7 +36,7 @@ class Settings(BaseSettings):
             alias="JWT_SECRET_KEY",
         ),
     ]
-    rag_llm: Annotated[str, Field(default="ibm/granite-3-3-8b-instruct", alias="RAG_LLM")]
+    rag_llm: Annotated[str, Field(default="Qwen/Qwen3-1.7B", alias="RAG_LLM")]
 
     # Search settings
     number_of_results: Annotated[int, Field(default=10, alias="NUMBER_OF_RESULTS")]
@@ -48,10 +48,7 @@ class Settings(BaseSettings):
     collection_name: Annotated[str | None, Field(default=None, alias="COLLECTION_NAME")]
 
     # LLM Provider selection and credentials
-    llm_provider: Annotated[str, Field(default="watsonx", alias="LLM_PROVIDER")]  # Options: watsonx, openai, anthropic
-    wx_project_id: Annotated[str, Field(default="", alias="WATSONX_INSTANCE_ID")]
-    wx_api_key: Annotated[str, Field(default="", alias="WATSONX_APIKEY")]
-    wx_url: Annotated[str, Field(default="https://us-south.ml.cloud.ibm.com", alias="WATSONX_URL")]
+    llm_provider: Annotated[Literal["openai", "anthropic"], Field(default="openai", alias="LLM_PROVIDER")]
     openai_api_key: Annotated[str | None, Field(default=None, alias="OPENAI_API_KEY")]
     # Set to serve generation from a self-hosted OpenAI-compatible endpoint (e.g. llama.cpp).
     # When set, that endpoint becomes the default provider and RAG_LLM its generation model.
@@ -63,7 +60,7 @@ class Settings(BaseSettings):
     # sentence: Conservative char-to-token (2.5:1), targets 200-400 tokens, sentence boundaries, FAST
     # semantic: Embedding-based semantic boundaries (medium speed)
     # hierarchical: Parent-child structure for context (fast)
-    # token: Accurate tokenization via WatsonX API (SLOW - avoid)
+    # token: Local configured tokenizer (cached model required)
     # fixed: Simple character-based (fast but risky)
     chunking_strategy: Annotated[str, Field(default="sentence", alias="CHUNKING_STRATEGY")]
     # Values represent TOKENS for sentence/token strategies, CHARACTERS for others
@@ -95,7 +92,7 @@ class Settings(BaseSettings):
     # Tokenizer model for HybridChunker token counting
     # Should match embedding model family for accurate token counts (e.g., ibm-granite for IBM Slate)
     chunking_tokenizer_model: Annotated[
-        str, Field(default="ibm-granite/granite-embedding-english-r2", alias="CHUNKING_TOKENIZER_MODEL")
+        str, Field(default="Qwen/Qwen3-Embedding-0.6B", alias="CHUNKING_TOKENIZER_MODEL")
     ]
     # Maximum tokens per chunk for HybridChunker
     # Default 400 tokens provides safety margin (78% of IBM Slate's 512 token limit)
@@ -114,10 +111,10 @@ class Settings(BaseSettings):
     cot_token_budget_multiplier: Annotated[float, Field(default=2.0, alias="COT_TOKEN_BUDGET_MULTIPLIER")]
 
     # Embedding selection is independent of LLM_PROVIDER (answer generation).
-    # None preserves the legacy database-backed provider selection.
+    # A local profile is required unless OpenAI embeddings are explicitly selected.
     embedding_provider: Annotated[
-        Literal["watsonx", "openai", "openai-compatible"] | None,
-        Field(default=None, alias="EMBEDDING_PROVIDER"),
+        Literal["openai", "openai-compatible"],
+        Field(default="openai-compatible", alias="EMBEDDING_PROVIDER"),
     ]
     embedding_base_url: Annotated[str | None, Field(default=None, alias="EMBEDDING_BASE_URL")]
     embedding_api_key: Annotated[SecretStr | None, Field(default=None, alias="EMBEDDING_API_KEY")]
@@ -125,13 +122,13 @@ class Settings(BaseSettings):
     # Embedding settings
     embedding_model: Annotated[
         str,
-        Field(default="sentence-transformers/all-minilm-l6-v2", alias="EMBEDDING_MODEL"),
+        Field(default="Qwen/Qwen3-Embedding-0.6B", alias="EMBEDDING_MODEL"),
     ]
-    embedding_dim: Annotated[int, Field(default=384, alias="EMBEDDING_DIM")]
+    embedding_dim: Annotated[int, Field(default=1024, alias="EMBEDDING_DIM")]
     embedding_field: Annotated[str, Field(default="embedding", alias="EMBEDDING_FIELD")]
     upsert_batch_size: Annotated[int, Field(default=100, alias="UPSERT_BATCH_SIZE")]
 
-    # Embedding configuration - using WatsonX SDK native parameters
+    # Embedding configuration - provider request parameters
     embedding_batch_size: Annotated[int, Field(default=5, alias="EMBEDDING_BATCH_SIZE")]  # Reduced from 10 to 5
     # Conservative encoded JSON body budget for the explicitly selected local provider only.
     embedding_local_max_request_bytes: Annotated[int, Field(default=65536, alias="EMBEDDING_LOCAL_MAX_REQUEST_BYTES")]
@@ -144,7 +141,7 @@ class Settings(BaseSettings):
         float, Field(default=0.5, alias="EMBEDDING_REQUEST_DELAY")
     ]  # Increased from 0.2 to 0.5
 
-    # LLM configuration - using WatsonX SDK native parameters
+    # LLM configuration - provider request parameters
     llm_max_retries: Annotated[int, Field(default=10, alias="LLM_MAX_RETRIES")]
     llm_delay_time: Annotated[float, Field(default=0.5, alias="LLM_DELAY_TIME")]
 
@@ -162,7 +159,7 @@ class Settings(BaseSettings):
     # Query Rewriting settings
     use_simple_rewriter: Annotated[bool, Field(default=True, alias="USE_SIMPLE_REWRITER")]
     use_hyponym_rewriter: Annotated[bool, Field(default=False, alias="USE_HYPONYM_REWRITER")]
-    rewriter_model: Annotated[str, Field(default="ibm/granite-13b-chat-v2", alias="REWRITER_MODEL")]
+    rewriter_model: Annotated[str, Field(default="Qwen/Qwen3-1.7B", alias="REWRITER_MODEL")]
     rewriter_temperature: Annotated[float, Field(default=0.7, alias="REWRITER_TEMPERATURE")]
 
     # Retrieval settings
@@ -231,9 +228,7 @@ class Settings(BaseSettings):
     podcast_minio_region: Annotated[str, Field(default="us-east-1", alias="PODCAST_MINIO_REGION")]
 
     # Audio generation provider
-    podcast_audio_provider: Annotated[
-        str, Field(default="openai", alias="PODCAST_AUDIO_PROVIDER")
-    ]  # Options: openai, watsonx
+    podcast_audio_provider: Annotated[str, Field(default="openai", alias="PODCAST_AUDIO_PROVIDER")]  # OpenAI TTS
     podcast_fallback_audio_provider: Annotated[
         str | None, Field(default=None, alias="PODCAST_FALLBACK_AUDIO_PROVIDER")
     ]  # Optional fallback
@@ -243,17 +238,6 @@ class Settings(BaseSettings):
     openai_tts_default_voice: Annotated[
         str, Field(default="alloy", alias="OPENAI_TTS_DEFAULT_VOICE")
     ]  # alloy, echo, fable, onyx, nova, shimmer
-
-    # WatsonX TTS settings (fallback)
-    watsonx_tts_api_key: Annotated[str | None, Field(default=None, alias="WATSONX_TTS_API_KEY")]
-    watsonx_tts_url: Annotated[
-        str | None,
-        Field(
-            default="https://api.us-south.text-to-speech.watson.cloud.ibm.com",
-            alias="WATSONX_TTS_URL",
-        ),
-    ]
-    watsonx_tts_default_voice: Annotated[str, Field(default="en-US_AllisonV3Voice", alias="WATSONX_TTS_DEFAULT_VOICE")]
 
     # Podcast validation and limits
     podcast_min_documents: Annotated[int, Field(default=1, alias="PODCAST_MIN_DOCUMENTS")]
@@ -514,7 +498,7 @@ class Settings(BaseSettings):
 
         return v
 
-    @field_validator("wx_api_key", "openai_api_key", "anthropic_api_key")
+    @field_validator("openai_api_key", "anthropic_api_key")
     @classmethod
     def validate_api_keys(cls, v: str | None, info: Any) -> str | None:
         """Validate API keys for weak or placeholder values.
@@ -604,6 +588,18 @@ class Settings(BaseSettings):
 
         return str(storage_path)
 
+    @field_validator(
+        "llm_provider", "embedding_provider", "podcast_audio_provider", "podcast_fallback_audio_provider", mode="before"
+    )
+    @classmethod
+    def reject_retired_provider(cls, value: Any) -> Any:
+        """Reject retired configurations instead of selecting another provider silently."""
+        if isinstance(value, str) and value.strip().lower().replace("-", "").replace("_", "") == "watsonx":
+            raise ValueError(
+                "WatsonX is retired: configure a supported provider explicitly; reindex affected collections"
+            )
+        return value
+
     def validate_production_settings(self) -> bool:
         """Validate settings for production deployment."""
         warnings = []
@@ -611,8 +607,12 @@ class Settings(BaseSettings):
         if "dev-secret-key" in self.jwt_secret_key:
             warnings.append("Using default JWT secret key")
 
-        if not self.wx_api_key or self.wx_api_key == "":
-            warnings.append("WatsonX API key not configured")
+        if self.llm_provider == "openai" and not (self.openai_base_url or self.openai_api_key):
+            warnings.append("OpenAI-compatible endpoint or explicitly configured API key required")
+        if self.llm_provider == "anthropic" and not self.anthropic_api_key:
+            warnings.append("Anthropic API key not configured")
+        if self.embedding_provider == "openai-compatible" and not self.embedding_base_url:
+            warnings.append("Local embedding endpoint not configured")
 
         if warnings:
             try:

@@ -146,7 +146,7 @@ Confidence: High (similarity scores: 0.89, 0.85, 0.83)
   ],
   "metadata": {
     "pipeline_id": "pipe_abc123",
-    "model_used": "watsonx/granite-13b",
+    "model_used": "Qwen/Qwen3-1.7B",
     "temperature": 0.1,
     "max_tokens": 512,
     "timestamp": "2024-01-15T14:30:00Z",
@@ -482,7 +482,7 @@ $ ./rag-cli search query col_123abc "test query"
 ❌ Error: No LLM provider available for user.
    Please configure an LLM provider before searching.
 
-   Fix: ./rag-cli providers create watsonx --api-key YOUR_KEY --project-id YOUR_PROJECT
+   Fix: configure OPENAI_BASE_URL and RAG_LLM, then initialize providers
 ```
 
 **Collection Access Issues**:

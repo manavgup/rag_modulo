@@ -212,7 +212,7 @@ class TestLLMExtraction:
         # Mock LLM provider service
         mock_llm_service = MagicMock()
         mock_provider_config = MagicMock()
-        mock_provider_config.name = "watsonx"
+        mock_provider_config.name = "openai"
         mock_llm_service.get_default_provider.return_value = mock_provider_config
 
         # Mock LLM provider factory

@@ -77,7 +77,7 @@ capture_stack_logs() {
     [ "${DEPLOYED}" = 1 ] || return 0
     timeout 90 ssh -n "${SSH_OPTS[@]}" "${SSH_USER}@${VM_IP}" \
         'cd ~/rag-e2e && sudo docker compose ps -a
-         sudo docker compose logs --no-color backend 2>&1 | awk "/sqlalchemy/ {sql=1; next} /[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}|INFO:|ERROR:|WARNING:/ {sql=0} !sql" | grep -Ev "api_key|WatsonX not configured - skipping|file_management.database - INFO|core.mock_auth - INFO|core.authentication_middleware - INFO|websocket_router - INFO|docling_core.types.doc.document - INFO|Local embedding request completed|GET /api/health|GET /api/collections/[0-9a-f-]+ HTTP" | tail -n 1500
+         sudo docker compose logs --no-color backend 2>&1 | awk "/sqlalchemy/ {sql=1; next} /[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}|INFO:|ERROR:|WARNING:/ {sql=0} !sql" | grep -Ev "api_key|file_management.database - INFO|core.mock_auth - INFO|core.authentication_middleware - INFO|websocket_router - INFO|docling_core.types.doc.document - INFO|Local embedding request completed|GET /api/health|GET /api/collections/[0-9a-f-]+ HTTP" | tail -n 1500
          sudo docker compose logs --no-color --tail 60 embedding-server generation-server milvus frontend' \
         > "${EVIDENCE_DIR}/logs/stack.log" 2>&1 || true
 }

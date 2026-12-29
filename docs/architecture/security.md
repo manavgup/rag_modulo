@@ -295,7 +295,7 @@ RAG Modulo implements a **3-layer defense-in-depth** approach to prevent secret 
 - Google Cloud API Keys
 - OpenAI API Keys
 - Anthropic API Keys
-- WatsonX API Keys
+- Optional hosted-provider API keys
 - Database Passwords
 - JWT Secret Keys
 - GitHub/GitLab Tokens
@@ -357,7 +357,6 @@ git commit -m "chore: update secrets baseline"
 
 ```bash
 # .env (NEVER commit this file!)
-WATSONX_APIKEY=your_secret_key
 OPENAI_API_KEY=your_secret_key
 JWT_SECRET_KEY=your_secret_key
 COLLECTIONDB_PASS=your_db_password
@@ -368,7 +367,6 @@ COLLECTIONDB_PASS=your_db_password
 from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
-    watsonx_apikey: str
     openai_api_key: str | None = None
     jwt_secret_key: str
 

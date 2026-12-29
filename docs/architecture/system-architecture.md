@@ -1,5 +1,7 @@
 # RAG Modulo System Architecture
 
+> Legacy provider references: WatsonX has been retired in #919; any remaining examples or measurements involving it are historical and must not be used as current instructions. See the [LLM integration guide](/features/llm-integration/) for current setup.
+
 ## Repository Overview
 
 **RAG Modulo** is a production-ready Retrieval-Augmented Generation (RAG) platform that enables
@@ -13,7 +15,7 @@ accurate, context-aware answers from large document collections.
    processing via IBM Docling for tables, images, and complex layouts
 2. **Intelligent Search**: Vector similarity search with hybrid strategies, reranking, and source attribution
 3. **Chain of Thought Reasoning**: Automatic question decomposition with step-by-step reasoning for complex queries
-4. **Multi-LLM Support**: Seamless integration with WatsonX, OpenAI, and Anthropic
+4. **Multi-LLM Support**: Seamless integration with OpenAI-compatible endpoints and Anthropic
 5. **Multi-Vector Database**: Pluggable support for Milvus, Elasticsearch, Pinecone, Weaviate, and ChromaDB
 6. **Conversational Interface**: Multi-turn conversations with context preservation
 7. **Podcast Generation**: AI-powered podcast creation from document collections
@@ -108,7 +110,6 @@ graph TB
     subgraph "Generation Layer"
         LLM_FACTORY[LLMProviderFactory<br/>Provider Management]
 
-        WATSONX[WatsonX Provider<br/>IBM WatsonX AI]
         OPENAI[OpenAI Provider<br/>GPT Models]
         ANTHROPIC[Anthropic Provider<br/>Claude Models]
 
@@ -227,7 +228,6 @@ graph TB
 
     %% Generation Layer
     ANSWER_SYNTH --> LLM_FACTORY
-    LLM_FACTORY --> WATSONX
     LLM_FACTORY --> OPENAI
     LLM_FACTORY --> ANTHROPIC
     PODCAST_SVC --> LLM_FACTORY

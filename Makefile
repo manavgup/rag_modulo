@@ -729,7 +729,7 @@ test-e2e-ci: venv
 	@echo "$(YELLOW)🏗️  Starting isolated test infrastructure + backend...$(NC)"
 	@$(DOCKER_COMPOSE) -f docker-compose-e2e.yml up -d --wait
 	@echo "$(CYAN)🧪 Running E2E tests with isolated services...$(NC)"
-	@SKIP_AUTH=true E2E_MODE=ci COLLECTIONDB_PORT=5434 COLLECTIONDB_HOST=localhost MILVUS_PORT=19532 MILVUS_HOST=milvus-e2e LLM_PROVIDER=watsonx \
+	@SKIP_AUTH=true E2E_MODE=ci COLLECTIONDB_PORT=5434 COLLECTIONDB_HOST=localhost MILVUS_PORT=19532 MILVUS_HOST=milvus-e2e LLM_PROVIDER=openai \
 		cd backend && poetry run pytest ../tests/e2e/ -v -m e2e || \
 		($(DOCKER_COMPOSE) -f docker-compose-e2e.yml down -v && exit 1)
 	@echo "$(CYAN)🧹 Cleaning up E2E infrastructure...$(NC)"
@@ -741,7 +741,7 @@ test-e2e-ci-parallel: venv
 	@echo "$(YELLOW)🏗️  Starting isolated test infrastructure + backend...$(NC)"
 	@$(DOCKER_COMPOSE) -f docker-compose-e2e.yml up -d --wait
 	@echo "$(CYAN)🧪 Running E2E tests with isolated services in parallel...$(NC)"
-	@SKIP_AUTH=true E2E_MODE=ci COLLECTIONDB_PORT=5434 COLLECTIONDB_HOST=localhost MILVUS_PORT=19532 MILVUS_HOST=milvus-e2e LLM_PROVIDER=watsonx \
+	@SKIP_AUTH=true E2E_MODE=ci COLLECTIONDB_PORT=5434 COLLECTIONDB_HOST=localhost MILVUS_PORT=19532 MILVUS_HOST=milvus-e2e LLM_PROVIDER=openai \
 		cd backend && poetry run pytest ../tests/e2e/ -v -m e2e -n auto || \
 		($(DOCKER_COMPOSE) -f docker-compose-e2e.yml down -v && exit 1)
 	@echo "$(CYAN)🧹 Cleaning up E2E infrastructure...$(NC)"

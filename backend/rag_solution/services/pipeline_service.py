@@ -85,7 +85,7 @@ class PipelineService:
         # Use factory with proper dependency injection
         factory = VectorStoreFactory(self.settings)
         self.vector_store = factory.get_datastore(self.settings.vector_db)
-        # Lazy initialize evaluator to avoid WatsonX client initialization at import time
+        # Lazy initialize evaluator to avoid provider client initialization at import time
         self._evaluator: RAGEvaluator | None = None
 
         # Lazy initialized components

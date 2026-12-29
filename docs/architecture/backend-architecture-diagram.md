@@ -103,7 +103,6 @@ graph TB
         LLM_FACTORY[LLMProviderFactory]
 
         subgraph "LLM Providers"
-            WATSONX[WatsonX Provider]
             OPENAI[OpenAI Provider]
             ANTHROPIC[Anthropic Provider]
         end
@@ -229,7 +228,6 @@ graph TB
 
     %% Generation Layer
     ANSWER_SYNTH --> LLM_FACTORY
-    LLM_FACTORY --> WATSONX
     LLM_FACTORY --> OPENAI
     LLM_FACTORY --> ANTHROPIC
     PODCAST_SVC --> LLM_FACTORY
@@ -398,7 +396,6 @@ The system uses a modular, stage-based pipeline architecture:
 
 **LLMProviderFactory**: Factory for creating LLM provider instances
 
-- **WatsonX Provider**: IBM WatsonX integration
 - **OpenAI Provider**: OpenAI API integration
 - **Anthropic Provider**: Claude API integration
 

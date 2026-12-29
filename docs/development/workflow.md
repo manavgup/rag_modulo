@@ -110,7 +110,7 @@ Key features:
 Contains development-specific settings:
 - Development mode flags
 - Development JWT secret
-- Development WatsonX credentials
+- Local endpoint configuration
 - Development database configuration
 - Development-specific chunking settings
 
@@ -143,8 +143,6 @@ RUNTIME_EVAL=false
 ### Development Credentials
 ```bash
 JWT_SECRET_KEY=dev-jwt-secret-key-for-local-development-only
-WATSONX_APIKEY=your-dev-watsonx-apikey
-WATSONX_URL=https://us-south.ml.cloud.ibm.com
 ```
 
 ## Troubleshooting

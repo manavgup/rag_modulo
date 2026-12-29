@@ -174,7 +174,7 @@ const LightweightHelpCenter: React.FC = () => {
         {
           id: '4',
           question: 'Can I integrate with external APIs?',
-          answer: 'Yes, RAG Modulo supports integration with various LLM providers including OpenAI, Anthropic, and IBM WatsonX. You can configure these in the system settings.',
+          answer: 'Yes, RAG Modulo supports integration with various LLM providers including OpenAI-compatible endpoints and Anthropic. You can configure these in the system settings.',
           category: 'administration',
           helpful: 29,
         },

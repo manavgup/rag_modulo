@@ -110,9 +110,6 @@ except Exception as e:
             {
                 "JWT_SECRET_KEY": "test-secret-key-for-ci",
                 "RAG_LLM": "openai",
-                "WATSONX_INSTANCE_ID": "test-instance-id",
-                "WATSONX_APIKEY": "test-api-key",
-                "WATSONX_URL": "https://test.watsonx.com",
                 "VECTOR_DB": "milvus",
                 "EMBEDDING_MODEL": "sentence-transformers/all-minilm-l6-v2",
             }

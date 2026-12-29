@@ -24,7 +24,7 @@
 
 ## 🎯 What is RAG Modulo?
 
-RAG Modulo is a production-ready Retrieval-Augmented Generation platform that provides enterprise-grade document processing, intelligent search, and AI-powered question answering with advanced Chain of Thought (CoT) reasoning. Built with modern technologies and designed for scalability, it supports multiple vector databases (Milvus, Elasticsearch, Pinecone, Weaviate, ChromaDB), LLM providers (WatsonX, OpenAI, Anthropic), and document formats including enhanced support via IBM Docling integration.
+RAG Modulo is a production-ready Retrieval-Augmented Generation platform that provides enterprise-grade document processing, intelligent search, and AI-powered question answering with advanced Chain of Thought (CoT) reasoning. Built with modern technologies and designed for scalability, it supports multiple vector databases (Milvus, Elasticsearch, Pinecone, Weaviate, ChromaDB), LLM providers (OpenAI-compatible endpoints, OpenAI, Anthropic), and document formats including enhanced support via IBM Docling integration.
 
 ### ✨ Key Features
 
@@ -142,7 +142,7 @@ cd rag_modulo
 
 # 2. Set up environment variables
 cp .env.example .env
-# Edit .env with your API keys (WatsonX, OpenAI, Anthropic)
+# Configure local generation and embedding endpoints in .env (commercial provider keys optional)
 
 # 3. Install all dependencies (one command!)
 make local-dev-setup
@@ -170,7 +170,7 @@ make local-dev-all
 **Backend (Python/Poetry)**:
 
 - FastAPI and dependencies
-- LLM providers (WatsonX, OpenAI, Anthropic)
+- LLM providers (OpenAI-compatible endpoints, OpenAI, Anthropic)
 - Vector DB clients (Milvus, Elasticsearch, etc.)
 - Testing frameworks (pytest, coverage)
 - Code quality tools (ruff, mypy, bandit)
@@ -565,7 +565,7 @@ Available images:
 - **Chain of Thought Reasoning**: Automatic question decomposition with step-by-step reasoning, iterative context building, and transparent reasoning visualization
 - **Automatic Pipeline Resolution**: Zero-config search experience - backend automatically selects and creates pipelines based on user context
 - **Token Tracking & Monitoring**: Real-time usage tracking across all LLM interactions with detailed breakdowns
-- **Multi-LLM Support**: Seamless switching between WatsonX, OpenAI, and Anthropic with provider-specific optimizations
+- **Multi-LLM Support**: Seamless switching between local OpenAI-compatible endpoints, OpenAI, and Anthropic with provider-specific optimizations
 - **IBM Docling Integration**: Enhanced document processing for complex formats (PDF, DOCX, XLSX)
 - **Question Suggestions**: AI-generated relevant questions based on document collection content
 - **MCP Context Forge**: Tool enrichment via
@@ -776,7 +776,7 @@ RAG Modulo uses a comprehensive CI/CD pipeline with multiple stages:
 **Supported Secret Types:**
 
 - Cloud: AWS, Azure, GCP keys
-- LLM: OpenAI, Anthropic, WatsonX, Gemini API keys
+- LLM: configured local endpoints or optional OpenAI/Anthropic API keys
 - Infrastructure: PostgreSQL, MinIO, MLFlow, JWT secrets
 - Version Control: GitHub/GitLab tokens
 - Generic: High-entropy strings, private keys
@@ -905,7 +905,7 @@ We welcome contributions! Please see our [Contributing Guide](docs/development/c
 
 - [x] Service-based architecture with 26+ services
 - [x] Comprehensive test infrastructure (947 tests)
-- [x] Multi-LLM provider support (WatsonX, OpenAI, Anthropic)
+- [x] Multi-LLM provider support (OpenAI-compatible endpoints, OpenAI, Anthropic)
 - [x] Vector database abstraction layer
 - [x] CI/CD pipeline with security scanning
 
@@ -1329,7 +1329,7 @@ This project is licensed under the **MIT License**.
 ## 🙏 Acknowledgments
 
 - **IBM Docling** - Advanced document processing and understanding
-- **IBM WatsonX** - Enterprise AI foundation models
+- **OpenAI-compatible local models** - Self-hosted Qwen generation and embeddings
 - **FastAPI** - Modern, high-performance web framework
 - **React** - Powerful UI library for building interactive interfaces
 - **Milvus** - High-performance vector database

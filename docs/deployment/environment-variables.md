@@ -1,5 +1,7 @@
 # Environment Variables Reference
 
+> Legacy provider references: WatsonX has been retired in #919; any remaining examples or measurements involving it are historical and must not be used as current instructions. See the [LLM integration guide](/features/llm-integration/) for current setup.
+
 This document provides a comprehensive reference for all environment variables required to run RAG Modulo in different deployment scenarios.
 
 ## Table of Contents
@@ -30,19 +32,9 @@ These variables are **REQUIRED** for the application to start successfully. The 
 
 ### LLM Provider Configuration (At Least One Required)
 
-#### WatsonX (Recommended)
+#### Local OpenAI-compatible endpoints
 
-| Variable | Default | Description | Required For |
-|----------|---------|-------------|--------------|
-| `WATSONX_APIKEY` | - | IBM WatsonX API key | WatsonX provider |
-| `WATSONX_INSTANCE_ID` | - | WatsonX project/instance ID | WatsonX provider |
-| `WATSONX_URL` | `https://us-south.ml.cloud.ibm.com` | WatsonX API endpoint | WatsonX provider |
-
-**Why Critical**: Without at least one LLM provider configured:
-
-- User initialization fails (`ValidationError: No provider configurations available`)
-- All RAG queries fail (no LLM for generation)
-- Pipeline creation fails
+Use the configured generation and embedding endpoints and explicit model/dimension. See [LLM integration](../features/llm-integration.md).
 
 #### Alternative Providers
 
@@ -196,9 +188,6 @@ MILVUS_HOST=rag-modulo-standalone-1
 MILVUS_PORT=19530
 
 # LLM Provider (REQUIRED - pick one)
-WATSONX_APIKEY=your-api-key
-WATSONX_INSTANCE_ID=your-project-id
-WATSONX_URL=https://us-south.ml.cloud.ibm.com
 
 # Development mode
 SKIP_AUTH=true
@@ -226,7 +215,7 @@ MILVUS_HOST: my-release-milvus-proxy.rag-modulo.svc.cluster.local
 MILVUS_PORT: "19530"
 
 # LLM Configuration
-LLM_PROVIDER: watsonx
+LLM_PROVIDER: openai
 RAG_LLM: ibm/granite-3-3-8b-instruct
 EMBEDDING_MODEL: ibm/slate-125m-english-rtrvr-v2
 EMBEDDING_DIM: "768"
@@ -241,8 +230,6 @@ DEVELOPMENT_MODE: "false"
 ```yaml
 # Create secret: oc create secret generic rag-modulo-secrets
 JWT_SECRET_KEY: <generated-secret>
-WATSONX_APIKEY: <ibm-api-key>
-WATSONX_INSTANCE_ID: <project-id>
 COLLECTIONDB_USER: rag_modulo_user
 COLLECTIONDB_PASS: <generated-password>
 IBM_CLIENT_ID: <oidc-client-id>
@@ -275,7 +262,6 @@ PORT=8080          # Code Engine listens on 8080
 **🔴 Critical Secrets** (never log, store in Kubernetes Secrets):
 
 - `JWT_SECRET_KEY`
-- `WATSONX_APIKEY`
 - `OPENAI_API_KEY`
 - `ANTHROPIC_API_KEY`
 - `ELEVENLABS_API_KEY`
@@ -286,7 +272,6 @@ PORT=8080          # Code Engine listens on 8080
 **🟡 Service Credentials** (sensitive, but less critical):
 
 - `IBM_CLIENT_ID`
-- `WATSONX_INSTANCE_ID`
 - `COLLECTIONDB_USER`
 - `MINIO_ROOT_USER`
 
@@ -324,7 +309,7 @@ PORT=8080          # Code Engine listens on 8080
 make validate-env
 
 # Or manually check critical variables
-for var in COLLECTIONDB_HOST WATSONX_APIKEY MILVUS_HOST JWT_SECRET_KEY; do
+for var in COLLECTIONDB_HOST MILVUS_HOST JWT_SECRET_KEY; do
   if [ -z "${!var}" ]; then
     echo "❌ Missing: $var"
   else
@@ -353,9 +338,6 @@ done
 **Solution**: Configure at least one LLM provider:
 
 ```bash
-# For WatsonX
-WATSONX_APIKEY=your-api-key
-WATSONX_INSTANCE_ID=your-project-id
 
 # OR for OpenAI
 OPENAI_API_KEY=sk-...

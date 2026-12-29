@@ -121,7 +121,7 @@ def integration_settings():
 
 
 @pytest.fixture
-def mock_watsonx_provider():
+def mock_test_provider():
     """Create a mock WatsonX provider for integration tests."""
     provider = Mock()
     provider.generate_response.return_value = "Test response from WatsonX"
@@ -149,8 +149,8 @@ def mock_llm_provider_service():
     # Mock provider object with required attributes
     mock_provider = Mock()
     mock_provider.id = "test-id"
-    mock_provider.name = "watsonx"
-    mock_provider.base_url = "https://test.watsonx.ai"
+    mock_provider.name = "openai"
+    mock_provider.base_url = "https://test.example.com"
     mock_provider.is_active = True
     mock_provider.is_default = True
 

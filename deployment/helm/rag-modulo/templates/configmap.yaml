@@ -11,11 +11,9 @@ data:
   # ============================================================================
   # LLM CONFIGURATION
   # ============================================================================
-  # LLM Provider: watsonx (default), openai, anthropic
-  LLM_PROVIDER: {{ .Values.backend.env.LLM_PROVIDER | default "watsonx" | quote }}
+  # LLM Provider: openai (default), anthropic
+  LLM_PROVIDER: {{ .Values.backend.env.LLM_PROVIDER | default "openai" | quote }}
 
-  # WatsonX Configuration
-  WATSONX_URL: {{ .Values.backend.env.WATSONX_URL | default "https://us-south.ml.cloud.ibm.com" | quote }}
   RAG_LLM: {{ .Values.backend.env.RAG_LLM | default "ibm/granite-3-3-8b-instruct" | quote }}
 
   # LLM Generation Parameters

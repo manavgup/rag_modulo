@@ -1,5 +1,7 @@
 # 🗺️ Implementation Roadmap
 
+> Historical record: WatsonX was retired in #919. Provider-specific observations and instructions below describe the earlier implementation; do not use them as current deployment instructions.
+
 ## Overview
 
 This document provides a detailed, step-by-step implementation roadmap for the test infrastructure refactoring, addressing both [Issue #187](https://github.com/manavgup/rag_modulo/issues/187) and [Issue #176](https://github.com/manavgup/rag_modulo/issues/176).

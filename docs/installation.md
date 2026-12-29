@@ -112,10 +112,6 @@ TESTING=true
 SKIP_AUTH=true
 DEVELOPMENT_MODE=true
 
-# IBM WatsonX Credentials (required)
-WATSONX_INSTANCE_ID=your-watsonx-instance-id
-WATSONX_APIKEY=your-watsonx-api-key
-WATSONX_URL=https://us-south.ml.cloud.ibm.com
 
 # Development JWT Secret
 JWT_SECRET_KEY=dev-jwt-secret-key-for-local-development-only
@@ -126,12 +122,19 @@ COLLECTIONDB_USER=rag_user
 COLLECTIONDB_PASS=rag_password
 ```
 
-### IBM WatsonX Setup
+### Local generation and embedding setup
 
-1. **Create IBM Cloud Account**: Sign up at [IBM Cloud](https://cloud.ibm.com)
-2. **Create WatsonX Instance**: Follow IBM's documentation
-3. **Get Credentials**: Copy your instance ID, API key, and URL
-4. **Update Configuration**: Add credentials to `.env.dev`
+Configure reachable model servers; see [LLM provider integration](features/llm-integration.md).
+
+```dotenv
+LLM_PROVIDER=openai
+OPENAI_BASE_URL=http://generation-server:8081/v1
+RAG_LLM=Qwen/Qwen3-1.7B
+EMBEDDING_PROVIDER=openai-compatible
+EMBEDDING_BASE_URL=http://embedding-server:8080/v1
+EMBEDDING_MODEL=Qwen/Qwen3-Embedding-0.6B
+EMBEDDING_DIM=1024
+```
 
 ## Verification
 

@@ -15,9 +15,6 @@ from rag_solution.services.search_service import SearchService
 # Set environment variables for testing
 os.environ["JWT_SECRET_KEY"] = "test"
 os.environ["RAG_LLM"] = "openai"
-os.environ["WATSONX_INSTANCE_ID"] = "test"
-os.environ["WATSONX_APIKEY"] = "test"
-os.environ["WATSONX_URL"] = "https://test.com"
 os.environ["MILVUS_HOST"] = "localhost"
 
 

@@ -9,7 +9,7 @@ Usage:
 
 Prerequisites:
     - Infrastructure running: make local-dev-infra
-    - .env configured with WATSONX credentials
+    - .env configured with configured generation and embedding endpoints
     - Test collection with documents
 """
 

@@ -4,7 +4,6 @@ This module provides utility functions for creating and manipulating
 document objects, including text cleaning and validation.
 """
 
-import logging
 import os
 
 from core.identity_service import IdentityService
@@ -29,35 +28,10 @@ def _get_embeddings_for_doc_utils(text: str | list[str]) -> list[list[float]]:
         SQLAlchemyError: If database-related errors occur
         Exception: If other unexpected errors occur
     """
-    # Import here to avoid circular imports
-    from sqlalchemy.exc import SQLAlchemyError  # pylint: disable=import-outside-toplevel
+    from core.config import get_settings
+    from vectordbs.utils.embeddings import get_embeddings_for_vector_store
 
-    from core.custom_exceptions import LLMProviderError  # pylint: disable=import-outside-toplevel
-    from rag_solution.file_management.database import create_session_factory  # pylint: disable=import-outside-toplevel
-    from rag_solution.generation.providers.factory import LLMProviderFactory  # pylint: disable=import-outside-toplevel
-
-    # Create session and get embeddings in one clean flow
-    session_factory = create_session_factory()
-    db = session_factory()
-
-    try:
-        from core.config import get_settings
-
-        settings = get_settings()
-        factory = LLMProviderFactory(db, settings)
-        provider = factory.get_provider("watsonx")
-        return provider.get_embeddings(text)
-    except LLMProviderError as e:
-        logging.error("LLM provider error during embedding generation: %s", e)
-        raise
-    except SQLAlchemyError as e:
-        logging.error("Database error during embedding generation: %s", e)
-        raise
-    except Exception as e:
-        logging.error("Unexpected error during embedding generation: %s", e)
-        raise
-    finally:
-        db.close()
+    return get_embeddings_for_vector_store(text, get_settings())
 
 
 def get_document(name: str, document_id: str, text: str, metadata: dict | None = None) -> Document:

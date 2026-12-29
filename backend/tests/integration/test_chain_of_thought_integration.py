@@ -533,38 +533,6 @@ class TestChainOfThoughtSearchIntegration:
 class TestChainOfThoughtLLMProviderIntegration:
     """Test CoT integration with different LLM providers."""
 
-    async def test_cot_watsonx_provider_integration(self):
-        """Test CoT with WatsonX LLM provider."""
-        from rag_solution.generation.providers.watsonx import WatsonXLLM  # type: ignore
-        from rag_solution.schemas.chain_of_thought_schema import ChainOfThoughtInput  # type: ignore
-        from rag_solution.services.chain_of_thought_service import ChainOfThoughtService  # type: ignore
-
-        mock_provider = AsyncMock(spec=WatsonXLLM)
-        mock_provider.generate_text.return_value = "Test LLM response"
-        mock_provider.generate_response = AsyncMock(return_value="Test LLM response")
-
-        # Mock search service and db session
-        mock_search_service = AsyncMock()
-        mock_db = AsyncMock()
-
-        cot_service = ChainOfThoughtService(
-            settings=Settings(), llm_service=mock_provider, search_service=mock_search_service, db=mock_db
-        )
-
-        cot_input = ChainOfThoughtInput(
-            question="Test question for WatsonX integration",
-            collection_id=uuid4(),
-            user_id=uuid4(),
-            cot_config={"enabled": True},
-        )
-
-        result = await cot_service.execute_chain_of_thought(cot_input)
-
-        # Verify integration with WatsonX provider
-        # Note: The actual CoT service might use different method names
-        # assert mock_provider.generate_response.called
-        assert result.final_answer is not None
-
     async def test_cot_openai_provider_integration(self):
         """Test CoT with OpenAI provider."""
         from rag_solution.generation.providers.openai import OpenAILLM  # type: ignore

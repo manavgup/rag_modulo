@@ -1,5 +1,7 @@
 # 🚀 Test Infrastructure Refactoring Plan
 
+> Historical record: WatsonX was retired in #919. Provider-specific observations and instructions below describe the earlier implementation; do not use them as current deployment instructions.
+
 ## Overview
 
 This document provides a comprehensive plan to refactor the RAG Modulo test infrastructure from a 30-minute E2E-heavy approach to a 30-second layered testing strategy, addressing both [Issue #187](https://github.com/manavgup/rag_modulo/issues/187) and [Issue #176](https://github.com/manavgup/rag_modulo/issues/176).

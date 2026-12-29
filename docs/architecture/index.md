@@ -1,5 +1,7 @@
 # Architecture Overview
 
+> Legacy provider references: WatsonX has been retired in #919; any remaining examples or measurements involving it are historical and must not be used as current instructions. See the [LLM integration guide](/features/llm-integration/) for current setup.
+
 RAG Modulo is a production-ready, modular Retrieval-Augmented Generation platform built with clean architecture principles.
 
 ## System Architecture
@@ -72,7 +74,7 @@ RAG Modulo is a production-ready, modular Retrieval-Augmented Generation platfor
 - **Location**: `backend/rag_solution/generation/providers/`
 - **Purpose**: LLM provider abstraction
 - **Providers**:
-  - `WatsonXProvider` - IBM WatsonX
+  - `OpenAI-compatible provider` - IBM WatsonX
   - `OpenAIProvider` - OpenAI GPT models
   - `AnthropicProvider` - Anthropic Claude
 
@@ -207,7 +209,7 @@ See [Conversation System Refactoring](conversation-system-refactoring.md) for mi
 - **Containerization**: Docker + Docker Compose
 
 ### LLM Providers
-- **Default**: IBM WatsonX
+- **Default**: OpenAI-compatible local profile
 - **Alternatives**: OpenAI, Anthropic
 
 ## Design Patterns

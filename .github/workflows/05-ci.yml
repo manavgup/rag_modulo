@@ -93,9 +93,6 @@ jobs:
       # TODO: Remove these once issue #172 (test isolation) is fixed
       JWT_SECRET_KEY: test-secret-key-for-ci # pragma: allowlist secret
       RAG_LLM: openai
-      WATSONX_INSTANCE_ID: test-instance-id
-      WATSONX_APIKEY: test-api-key # pragma: allowlist secret
-      WATSONX_URL: https://test.watsonx.com
       # Additional variables needed by tests
       VECTOR_DB: milvus
       MILVUS_HOST: milvus-standalone

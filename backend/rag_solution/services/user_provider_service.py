@@ -10,7 +10,7 @@ from core.logging_utils import get_logger
 from rag_solution.core.exceptions import ValidationError
 from rag_solution.repository.user_provider_repository import UserProviderRepository
 from rag_solution.schemas.llm_parameters_schema import LLMParametersOutput
-from rag_solution.schemas.llm_provider_schema import LLMProviderOutput
+from rag_solution.schemas.llm_provider_schema import LLMProviderOutput, reject_retired_provider
 from rag_solution.schemas.prompt_template_schema import PromptTemplateInput, PromptTemplateOutput, PromptTemplateType
 from rag_solution.services.llm_model_service import LLMModelService
 from rag_solution.services.llm_parameters_service import LLMParametersService
@@ -88,6 +88,7 @@ class UserProviderService:
             # Step 1: Try to get the user existing provider
             provider = self.user_provider_repository.get_user_provider(user_id)
             if provider:
+                reject_retired_provider(provider.name)
                 logger.info(f"User {user_id} has provider: {provider.name}")
                 return provider
 
@@ -99,7 +100,7 @@ class UserProviderService:
                 logger.error("❌ No default LLM provider found in the database!")
                 return None  # Prevents a hard failure, but logs an issue
 
-            # Step 3: Assign the default provider (WatsonX) to the user
+            # Step 3: Assign the default provider to the user
             logger.info(f"Assigning default provider {default_provider.name} to user {user_id}")
             self.set_user_provider(user_id, default_provider.id)
             return default_provider

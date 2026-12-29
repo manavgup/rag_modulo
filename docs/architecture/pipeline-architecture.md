@@ -340,7 +340,6 @@ MILVUS_HOST=localhost
 MILVUS_PORT=19530
 
 # LLM provider settings
-WATSONX_API_KEY=<key>      # WatsonX API key
 OPENAI_API_KEY=<key>       # OpenAI API key (optional)
 ```
 
@@ -436,7 +435,7 @@ Each stage logs:
 - **Check:** Retrieval stage logs for vector DB queries
 - **Solution:**
   - Verify collection has documents indexed
-  - Check embedding dimensions match (1536 for WatsonX)
+  - Check embedding dimensions match configured model
   - Review `query_results` in SearchContext
 
 **Issue:** Slow response times

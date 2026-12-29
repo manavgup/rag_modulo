@@ -55,7 +55,6 @@ RAG Modulo production deployment includes:
 
 ### External Dependencies
 
-- **IBM WatsonX**: AI/ML services
 - **SSL Certificates**: For HTTPS
 - **DNS**: Domain name resolution
 - **CDN**: For static assets (optional)
@@ -85,9 +84,6 @@ COLLECTIONDB_SSL_KEY=/path/to/client-key.pem
 COLLECTIONDB_SSL_ROOT_CERT=/path/to/ca-cert.pem
 
 # AI Services (use production credentials)
-WATSONX_APIKEY=your-production-watsonx-api-key
-WATSONX_URL=https://us-south.ml.cloud.ibm.com
-WATSONX_INSTANCE_ID=your-production-instance-id
 ```
 
 #### SSL/TLS Configuration

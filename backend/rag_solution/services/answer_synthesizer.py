@@ -124,7 +124,7 @@ class AnswerSynthesizer:
                         user_uuid = UUID(user_id) if isinstance(user_id, str) else user_id
 
                         # Use templates for ALL providers for consistency
-                        # WatsonX requires it, others benefit from structured prompting
+                        # Structured prompting provides consistent context
                         from rag_solution.schemas.prompt_template_schema import PromptTemplateBase, PromptTemplateType
 
                         refinement_template = PromptTemplateBase(

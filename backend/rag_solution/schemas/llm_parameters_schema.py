@@ -15,7 +15,7 @@ class LLMParametersInput(LLMParametersBase):
     max_new_tokens: int = Field(
         default=2048,
         ge=1,
-        description="Maximum number of new tokens (model-dependent: WatsonX ~2K, GPT-4 ~128K, Claude ~200K)",
+        description="Maximum number of new tokens (model-dependent: varies by configured model)",
     )
     temperature: float = Field(default=0.7, ge=0.0, le=2.0, description="Sampling temperature")
     top_k: int = Field(default=50, ge=1, le=100, description="Top-k sampling parameter")

@@ -51,9 +51,9 @@ def test_get_settings_with_environment_variables():
     with patch.dict(
         os.environ,
         {
-            "WATSONX_URL": "https://test.example.com",
             "JWT_SECRET_KEY": "test-secret-key",  # pragma: allowlist secret
             "RAG_LLM": "openai",
+            "OPENAI_BASE_URL": "https://test.example.com",
         },
     ):
         from core.config import get_settings
@@ -62,7 +62,7 @@ def test_get_settings_with_environment_variables():
         get_settings.cache_clear()
         settings = get_settings()
 
-        assert settings.wx_url == "https://test.example.com"
+        assert settings.openai_base_url == "https://test.example.com"
         # pragma: allowlist secret
         assert settings.jwt_secret_key == "test-secret-key"
         assert settings.rag_llm == "openai"
@@ -154,7 +154,7 @@ def test_mocked_settings_in_tests():
     """Test that settings can be properly mocked for testing."""
     mock_settings = Mock()
     mock_settings.rag_llm = "mocked-llm"
-    mock_settings.wx_url = "https://mocked.example.com"
+    mock_settings.openai_base_url = "https://mocked.example.com"
 
     # Mock at the module level before import
     import core.config
@@ -168,7 +168,7 @@ def test_mocked_settings_in_tests():
         settings = core.config.get_settings()
 
         assert settings.rag_llm == "mocked-llm"
-        assert settings.wx_url == "https://mocked.example.com"
+        assert settings.openai_base_url == "https://mocked.example.com"
     finally:
         # Restore original function
         core.config.get_settings = original_get_settings
@@ -187,7 +187,7 @@ def test_settings_cache_behavior():
         first_rag_llm = settings1.rag_llm
 
     # Change environment but don't clear cache
-    with patch.dict(os.environ, {"RAG_LLM": "watsonx"}):
+    with patch.dict(os.environ, {"RAG_LLM": "Qwen/Qwen3-1.7B"}):
         settings2 = get_settings()  # Should return cached instance
 
         # Should still have first value due to caching
@@ -196,11 +196,11 @@ def test_settings_cache_behavior():
 
     # Clear cache and try again
     get_settings.cache_clear()
-    with patch.dict(os.environ, {"RAG_LLM": "watsonx"}):
+    with patch.dict(os.environ, {"RAG_LLM": "Qwen/Qwen3-1.7B"}):
         settings3 = get_settings()  # Should create new instance
 
         assert settings3 is not settings1
-        assert settings3.rag_llm == "watsonx"
+        assert settings3.rag_llm == "Qwen/Qwen3-1.7B"
 
 
 @pytest.mark.unit
@@ -227,35 +227,6 @@ def test_legacy_global_settings_deprecated():
 
 
 @pytest.mark.unit
-def test_watsonx_utils_no_import_time_execution():
-    """Test that watsonx utils don't execute settings access at import time."""
-    # Clear environment to make settings invalid
-    original_env = os.environ.copy()
-
-    try:
-        for key in list(os.environ.keys()):
-            if "WATSONX" in key:
-                del os.environ[key]
-
-        # This import should NOT fail even with invalid WatsonX config
-        # because settings should not be accessed during import
-        from vectordbs.utils import watsonx
-
-        # The module should be importable
-        assert watsonx is not None
-
-    except ImportError as e:
-        # If import fails, it should NOT be due to settings validation
-        assert "validation" not in str(e).lower()
-        assert "watsonx" not in str(e).lower() or "settings" not in str(e).lower()
-
-    finally:
-        # Restore original environment
-        os.environ.clear()
-        os.environ.update(original_env)
-
-
-@pytest.mark.unit
 def test_service_layer_dependency_injection():
     """Test that service layer uses dependency injection properly."""
     from core.config import Settings, get_settings
@@ -270,12 +241,12 @@ def test_service_layer_dependency_injection():
 
     # In FastAPI, this would be injected automatically
     # For testing, we manually inject
-    with patch.dict(os.environ, {"RAG_LLM": "watsonx"}):
+    with patch.dict(os.environ, {"RAG_LLM": "Qwen/Qwen3-1.7B"}):
         get_settings.cache_clear()
         settings = get_settings()
         service = MockService(settings)
 
-        assert service.get_llm_provider() == "watsonx"
+        assert service.get_llm_provider() == "Qwen/Qwen3-1.7B"
 
 
 @pytest.mark.unit
@@ -361,12 +332,12 @@ def test_fastapi_route_dependency_injection_pattern():
 
     # Clear cache and set test environment
     get_settings.cache_clear()
-    with patch.dict(os.environ, {"RAG_LLM": "watsonx", "VECTOR_DB": "pinecone"}, clear=False):
+    with patch.dict(os.environ, {"RAG_LLM": "Qwen/Qwen3-1.7B", "VECTOR_DB": "pinecone"}, clear=False):
         response = client.get("/settings-test")
 
         assert response.status_code == 200
         data = response.json()
-        assert data["llm"] == "watsonx"
+        assert data["llm"] == "Qwen/Qwen3-1.7B"
         assert data["vector_db"] == "pinecone"
 
 
@@ -422,7 +393,7 @@ def test_full_fastapi_app_with_settings_injection():
 
     @app.get("/config")
     async def get_config(settings: Settings = Depends(get_settings)):
-        return {"wx_url": settings.wx_url, "embedding_model": settings.embedding_model}
+        return {"openai_base_url": settings.openai_base_url, "embedding_model": settings.embedding_model}
 
     client = TestClient(app)
 
@@ -431,8 +402,8 @@ def test_full_fastapi_app_with_settings_injection():
         {
             "RAG_LLM": "openai",
             "VECTOR_DB": "milvus",
-            "WATSONX_URL": "https://test.watsonx.com",
             "EMBEDDING_MODEL": "text-embedding-ada-002",
+            "OPENAI_BASE_URL": "https://test.example.com",
         },
     ):
         get_settings.cache_clear()
@@ -449,7 +420,7 @@ def test_full_fastapi_app_with_settings_injection():
         response = client.get("/config")
         assert response.status_code == 200
         data = response.json()
-        assert data["wx_url"] == "https://test.watsonx.com"
+        assert data["openai_base_url"] == "https://test.example.com"
         assert data["embedding_model"] == "text-embedding-ada-002"
 
 
@@ -655,51 +626,6 @@ def test_chunking_functions_dependency_injection():
 
 
 @pytest.mark.unit
-def test_watsonx_utils_dependency_injection():
-    """Test that watsonx utility functions properly use dependency injection.
-
-    Note: This tests the legacy vectordbs.utils.watsonx functions which are kept for
-    backward compatibility. New code should use LLMProviderFactory pattern instead.
-    """
-    from vectordbs.utils.watsonx import get_embeddings, get_wx_client
-
-    mock_settings = Mock()
-    mock_settings.wx_api_key = "test-key"
-    mock_settings.wx_url = "https://test.watsonx.com"
-    mock_settings.wx_project_id = "test-project"
-    mock_settings.embedding_model = "test-model"
-    mock_settings.rag_llm = "test-llm"
-    mock_settings.max_new_tokens = 100
-    mock_settings.min_new_tokens = 10
-    mock_settings.temperature = 0.7
-    mock_settings.top_k = 5
-    mock_settings.random_seed = 42
-
-    # Test get_wx_client
-    with (
-        patch("vectordbs.utils.watsonx.APIClient") as mock_api_client,
-        patch("vectordbs.utils.watsonx.Credentials") as mock_credentials,
-        patch("vectordbs.utils.watsonx.load_dotenv"),
-    ):
-        get_wx_client(mock_settings)
-
-        mock_credentials.assert_called_once_with(api_key="test-key", url="https://test.watsonx.com")
-        mock_api_client.assert_called_once_with(project_id="test-project", credentials=mock_credentials.return_value)
-
-    # Test get_embeddings with injected settings
-    with patch("vectordbs.utils.watsonx.get_wx_embeddings_client") as mock_get_client:
-        mock_embed_client = Mock()
-        mock_embed_client.embed_documents.return_value = [[0.1, 0.2, 0.3]]
-        mock_get_client.return_value = mock_embed_client
-
-        result = get_embeddings("test text", mock_settings)
-
-        mock_get_client.assert_called_once_with(mock_settings)
-        mock_embed_client.embed_documents.assert_called_once_with(texts=["test text"], concurrency_limit=8)
-        assert result == [[0.1, 0.2, 0.3]]
-
-
-@pytest.mark.unit
 def test_base_processor_class_requires_settings():
     """Test that BaseProcessor requires settings injection and processors inherit it."""
     from core.config import get_settings
@@ -745,7 +671,6 @@ def test_no_global_settings_import_in_critical_modules():
         "backend/vectordbs/elasticsearch_store.py",
         "backend/vectordbs/milvus_store.py",
         "backend/vectordbs/weaviate_store.py",
-        "backend/vectordbs/utils/watsonx.py",
         "backend/rag_solution/data_ingestion/base_processor.py",
         "backend/rag_solution/data_ingestion/txt_processor.py",
         "backend/rag_solution/data_ingestion/excel_processor.py",

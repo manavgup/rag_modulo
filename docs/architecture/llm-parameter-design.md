@@ -51,7 +51,7 @@ class LLMParametersInput(LLMParametersBase):
         default=100,  # Conservative default
         ge=1,         # Minimum (must generate something)
         # NO upper limit - model-dependent
-        description="Maximum tokens (WatsonX ~2K, GPT-4 ~128K, Claude ~200K)"
+        description="Maximum tokens (configured model context/token limit)"
     )
 ```
 
@@ -123,8 +123,6 @@ if task == "podcast" and max_new_tokens < 1000:
     logger.warning("Podcast may be truncated with %d tokens", max_new_tokens)
 
 # Provider-level: Model-specific limits
-if model == "watsonx-granite" and max_new_tokens > 2048:
-    logger.warning("WatsonX Granite limited to 2048 tokens, will truncate")
     max_new_tokens = 2048
 ```
 

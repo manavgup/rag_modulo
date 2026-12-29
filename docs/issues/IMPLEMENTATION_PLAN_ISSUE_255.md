@@ -1,5 +1,7 @@
 # Implementation Plan: Integrate IBM Docling for Advanced Document Processing
 
+> Historical record: WatsonX was retired in #919. Provider-specific observations and instructions below describe the earlier implementation; do not use them as current deployment instructions.
+
 **Issue**: [#255 - Enhancement: Integrate IBM Docling for Advanced Document Processing](https://github.com/manavgup/rag_modulo/issues/255)
 
 **Status**: Planning Phase

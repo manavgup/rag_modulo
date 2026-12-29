@@ -66,7 +66,7 @@ class ProviderCommands(BaseCommand):
 
         Args:
             name: Provider name/identifier
-            provider_type: Type of provider (openai, anthropic, watsonx, etc.)
+            provider_type: Type of provider (openai, anthropic)
             api_key: API key for the provider
             endpoint: Custom endpoint URL
             model: Default model to use

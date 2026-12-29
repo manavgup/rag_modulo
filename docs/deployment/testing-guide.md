@@ -98,8 +98,6 @@ docker rm rag-modulo-test
 cat > .env.test << EOF
 SKIP_AUTH=true
 LOG_LEVEL=DEBUG
-WATSONX_APIKEY=test-key
-WATSONX_INSTANCE_ID=test-instance
 COLLECTIONDB_HOST=localhost
 COLLECTIONDB_PORT=5432
 COLLECTIONDB_NAME=test_db

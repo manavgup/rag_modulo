@@ -338,8 +338,7 @@ backend:
   # Only override when deployment requires non-default values
   env:
     # LLM Configuration - All empty = use config.py defaults
-    LLM_PROVIDER: "" # Empty = use config.py default (watsonx)
-    WATSONX_URL: "" # Empty = use config.py default (https://us-south.ml.cloud.ibm.com)
+    LLM_PROVIDER: "" # Empty = use config.py default (openai)
     RAG_LLM: "" # Empty = use config.py default (ibm/granite-3-3-8b-instruct)
     MAX_NEW_TOKENS: "" # Empty = use config.py default (1024)
     MIN_NEW_TOKENS: "" # Empty = use config.py default (100)
@@ -397,13 +396,6 @@ backend:
       name: rag-modulo-secrets
       key: JWT_SECRET_KEY
 
-    # WatsonX API credentials
-    watsonxApiKey:
-      name: rag-modulo-secrets
-      key: WATSONX_APIKEY
-    watsonxInstanceId:
-      name: rag-modulo-secrets
-      key: WATSONX_INSTANCE_ID
 
     # OpenAI API key (optional)
     openaiApiKey:

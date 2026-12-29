@@ -131,7 +131,6 @@ def configure_logging():
         "asyncio": logging.CRITICAL,
         "aiohttp": logging.CRITICAL,
         # Application loggers - set to DEBUG for detailed info
-        "ibm_watsonx_ai": logging.DEBUG,
         "llm.providers": logging.DEBUG,
         "tests.conftest": logging.DEBUG,
         "tests.fixtures": logging.DEBUG,
@@ -149,13 +148,7 @@ def mock_env_vars():
     """Provide a standard set of mocked environment variables for testing."""
     return {
         "JWT_SECRET_KEY": "test-secret-key",
-        "RAG_LLM": "watsonx",
-        "WX_API_KEY": "test-api-key",
-        "WX_URL": "https://test.watsonx.ai",
-        "WX_PROJECT_ID": "test-project-id",
-        "WATSONX_INSTANCE_ID": "test-instance-id",
-        "WATSONX_APIKEY": "test-api-key",
-        "WATSONX_URL": "https://test.watsonx.ai",
+        "RAG_LLM": "Qwen/Qwen3-1.7B",
         "VECTOR_DB": "milvus",
         "MILVUS_HOST": "localhost",
         "MILVUS_PORT": "19530",
@@ -191,8 +184,8 @@ def e2e_settings():
 
 
 @pytest.fixture
-def mock_watsonx_provider():
-    """Create a mocked WatsonX provider for testing."""
+def mock_test_provider():
+    """Create a mocked provider for testing."""
     mock_provider = Mock()
     mock_provider.get_embeddings.return_value = [0.1, 0.2, 0.3]
     mock_provider.generate_questions.return_value = [
@@ -218,10 +211,10 @@ def mock_vector_store():
 
 
 @pytest.fixture
-def mock_provider_factory(mock_watsonx_provider):
+def mock_provider_factory(mock_test_provider):
     """Create a mocked provider factory for testing."""
     mock_factory = Mock()
-    mock_factory.get_provider.return_value = mock_watsonx_provider
+    mock_factory.get_provider.return_value = mock_test_provider
     return mock_factory
 
 
@@ -237,11 +230,7 @@ def minimal_test_env():
     """Provide minimal required environment variables for testing."""
     minimal_vars = {
         "JWT_SECRET_KEY": "minimal-secret",
-        "RAG_LLM": "watsonx",
-        "WATSONX_INSTANCE_ID": "minimal-instance",
-        "WATSONX_APIKEY": "minimal-key",
-        "WATSONX_URL": "https://minimal.watsonx.ai",
-        "WATSONX_PROJECT_ID": "minimal-project",
+        "RAG_LLM": "Qwen/Qwen3-1.7B",
     }
     with patch.dict(os.environ, minimal_vars, clear=True):
         yield

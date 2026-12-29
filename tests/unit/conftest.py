@@ -160,12 +160,9 @@ def mock_settings():
     """Mock settings for unit tests."""
     settings = Mock()
     settings.jwt_secret_key = "test-secret-key"
-    settings.rag_llm = "watsonx"
+    settings.rag_llm = "Qwen/Qwen3-1.7B"
     settings.vector_db = "milvus"
     settings.postgres_url = "postgresql://test:test@localhost:5432/test_db"
-    settings.wx_api_key = "test-api-key"
-    settings.wx_project_id = "test-project-id"
-    settings.wx_url = "https://test.watsonx.ai"
     settings.milvus_host = "localhost"
     settings.milvus_port = 19530
     settings.file_storage_path = "/tmp/test_uploads"
@@ -177,7 +174,7 @@ def integration_settings():
     """Mock integration settings for unit tests."""
     settings = Mock()
     settings.jwt_secret_key = "test-secret-key"
-    settings.rag_llm = "watsonx"
+    settings.rag_llm = "Qwen/Qwen3-1.7B"
     settings.vector_db = "milvus"
     settings.postgres_url = "postgresql://test:test@localhost:5432/test_db"
     return settings

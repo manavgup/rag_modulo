@@ -61,9 +61,6 @@ def setup_logging(log_dir: Path | None = None) -> None:
 
     # Configure third-party loggers
     logging.getLogger("ibm-watson-machine-learning").setLevel(logging.ERROR)
-    logging.getLogger("ibm-watsonx-ai").setLevel(logging.ERROR)
-    logging.getLogger("ibm_watsonx_ai").setLevel(logging.ERROR)
-    logging.getLogger("ibm_watsonx_ai.wml_resource").setLevel(logging.ERROR)
     logging.getLogger("urllib3").setLevel(logging.WARNING)
     logging.getLogger("asyncio").setLevel(logging.WARNING)
 

@@ -1,6 +1,7 @@
 from typing import Any
 
 from pydantic import UUID4
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -9,7 +10,7 @@ from core.logging_utils import get_logger
 from rag_solution.core.exceptions import NotFoundError
 from rag_solution.models.llm_provider import LLMProvider
 from rag_solution.models.user import User
-from rag_solution.schemas.llm_provider_schema import LLMProviderOutput
+from rag_solution.schemas.llm_provider_schema import LLMProviderOutput, reject_retired_provider
 
 logger = get_logger(__name__)
 
@@ -25,6 +26,9 @@ class UserProviderRepository:
             if not user:
                 return False
 
+            provider = self.db.get(LLMProvider, provider_id)
+            if provider:
+                reject_retired_provider(provider.name)
             user.preferred_provider_id = provider_id
             self.db.flush()
             if not outer_transaction:
@@ -41,6 +45,9 @@ class UserProviderRepository:
             if not user:
                 raise NotFoundError(resource_type="User", resource_id=str(user_id))
 
+            provider = self.db.get(LLMProvider, provider_id)
+            if provider:
+                reject_retired_provider(provider.name)
             user.preferred_provider_id = provider_id
             self.db.commit()
         except IntegrityError as e:
@@ -63,7 +70,15 @@ class UserProviderRepository:
                     return LLMProviderOutput.model_validate(provider)
 
             # Fall back to default provider
-            provider = self.db.query(LLMProvider).filter(LLMProvider.is_default.is_(True)).first()
+            provider = (
+                self.db.query(LLMProvider)
+                .filter(
+                    LLMProvider.is_default.is_(True),
+                    LLMProvider.is_active.is_(True),
+                    func.lower(LLMProvider.name) != "watsonx",
+                )
+                .first()
+            )
             return LLMProviderOutput.model_validate(provider) if provider else None
         except Exception as e:
             logger.error(f"Error fetching provider: {e!s}")
@@ -71,7 +86,15 @@ class UserProviderRepository:
 
     def get_default_provider(self) -> LLMProviderOutput:
         try:
-            provider = self.db.query(LLMProvider).filter(LLMProvider.is_default.is_(True)).first()
+            provider = (
+                self.db.query(LLMProvider)
+                .filter(
+                    LLMProvider.is_default.is_(True),
+                    LLMProvider.is_active.is_(True),
+                    func.lower(LLMProvider.name) != "watsonx",
+                )
+                .first()
+            )
             if not provider:
                 raise NotFoundError(resource_type="LLMProvider", identifier="default provider")
             return LLMProviderOutput.model_validate(provider)

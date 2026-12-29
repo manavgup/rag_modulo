@@ -406,7 +406,7 @@ def _add_provider_commands(subparsers: argparse._SubParsersAction) -> None:
     # Create provider
     create_provider_parser = providers_subparsers.add_parser("create", help="Create new provider")
     create_provider_parser.add_argument("name", help="Provider name")
-    create_provider_parser.add_argument("type", help="Provider type (openai, anthropic, watsonx, etc.)")
+    create_provider_parser.add_argument("type", help="Provider type (openai, anthropic)")
     create_provider_parser.add_argument("--api-key", help="API key for the provider")
     create_provider_parser.add_argument("--endpoint", help="Custom endpoint URL")
     create_provider_parser.add_argument("--model", help="Default model to use")

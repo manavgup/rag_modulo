@@ -1,5 +1,7 @@
 # RAG Solution Improvements - January 2025
 
+> Historical record: WatsonX was retired in #919. Provider-specific observations and instructions below describe the earlier implementation; do not use them as current deployment instructions.
+
 ## Overview
 
 This document describes three major improvements made to the RAG (Retrieval-Augmented Generation)

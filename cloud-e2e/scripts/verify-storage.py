@@ -58,7 +58,7 @@ def verify(payload: dict[str, Any]) -> dict[str, Any]:
     require(settings.embedding_dim == DIMENSIONS, "Unexpected embedding dimension")
     require(settings.enable_docling and not settings.docling_fallback_enabled, "Docling is not enforced")
     require(
-        not (settings.wx_api_key or settings.openai_api_key or settings.anthropic_api_key),
+        not (settings.openai_api_key or settings.anthropic_api_key),
         "External LLM credentials are configured",
     )
 

@@ -152,9 +152,6 @@ JWT_SECRET_KEY=your-jwt-secret-key-min-32-chars
 SKIP_AUTH=false  # NEVER set to true in production!
 
 # LLM Providers
-WATSONX_APIKEY=your-watsonx-api-key
-WATSONX_URL=https://us-south.ml.cloud.ibm.com
-WATSONX_INSTANCE_ID=your-instance-id
 
 # OIDC (if using IBM W3ID)
 OIDC_DISCOVERY_ENDPOINT=https://w3id.sso.ibm.com/auth/sps/samlidp2/saml20
@@ -464,7 +461,7 @@ Startup sequence (lifespan event):
 1. **Security Validation**: Prevents `SKIP_AUTH=true` in production
 2. **Database Connection**: Tests PostgreSQL connectivity
 3. **Table Creation**: Ensures all SQLAlchemy models exist
-4. **LLM Provider Initialization**: Validates WatsonX/OpenAI/Anthropic credentials
+4. **LLM Provider Initialization**: Validates OpenAI-compatible/Anthropic credentials
 5. **Mock User Creation**: Initializes system test user (if enabled)
 
 ```python

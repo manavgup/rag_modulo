@@ -26,7 +26,7 @@ interface Agent {
   status: 'idle' | 'running' | 'completed' | 'error' | 'paused';
   description: string;
   model: string;
-  provider: 'openai' | 'anthropic' | 'watsonx';
+  provider: 'openai' | 'anthropic';
   config: {
     temperature: number;
     maxTokens: number;
@@ -141,8 +141,8 @@ const LightweightAgentOrchestration: React.FC = () => {
           type: 'synthesizer',
           status: 'completed',
           description: 'Combines multiple sources to create comprehensive summaries',
-          model: 'watsonx-granite',
-          provider: 'watsonx',
+          model: 'Qwen/Qwen3-1.7B',
+          provider: 'openai',
           config: {
             temperature: 0.7,
             maxTokens: 3072,

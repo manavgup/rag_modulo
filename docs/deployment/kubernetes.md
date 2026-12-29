@@ -103,9 +103,6 @@ stringData:
   mlflow-password: CHANGE_ME_SECURE_PASSWORD
 
   # LLM Providers
-  watsonx-api-key: YOUR_WATSONX_API_KEY
-  watsonx-url: https://us-south.ml.cloud.ibm.com
-  watsonx-instance-id: YOUR_INSTANCE_ID
 
   # Optional: OpenAI, Anthropic
   openai-api-key: YOUR_OPENAI_KEY
@@ -472,11 +469,6 @@ spec:
             secretKeyRef:
               name: rag-modulo-secrets
               key: jwt-secret-key
-        - name: WATSONX_APIKEY
-          valueFrom:
-            secretKeyRef:
-              name: rag-modulo-secrets
-              key: watsonx-api-key
         resources:
           requests:
             memory: "2Gi"

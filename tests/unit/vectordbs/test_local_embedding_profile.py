@@ -268,7 +268,7 @@ def test_existing_unmarked_creation_refuses_without_updating_or_dropping() -> No
 
 def test_marked_local_collection_refuses_default_legacy_search_before_provider() -> None:
     collection = _marked_collection(_store(_settings()))
-    legacy = _store(Settings(EMBEDDING_DIM=DIMS))
+    legacy = _store(Settings(EMBEDDING_PROVIDER="openai", EMBEDDING_DIM=DIMS))
     with (
         patch.object(legacy, "_get_collection", return_value=collection),
         patch("vectordbs.milvus_store.get_embeddings_for_vector_store") as embed,
@@ -352,7 +352,7 @@ def test_connection_failure_does_not_disclose_server_url_or_key() -> None:
 def test_ingestion_refuses_legacy_local_mismatch_before_embedding_call() -> None:
     configured = _store(_settings())
     collection = _marked_collection(configured)
-    legacy = _store(Settings(EMBEDDING_DIM=DIMS))
+    legacy = _store(Settings(EMBEDDING_PROVIDER="openai", EMBEDDING_DIM=DIMS))
     document = Document(document_id="doc", chunks=[DocumentChunk(text="text", chunk_id="chunk")])
     ingestion = DocumentStore(legacy, "local", legacy.settings)
     with (

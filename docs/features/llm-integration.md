@@ -6,7 +6,7 @@ This document describes how RAG Modulo integrates with multiple LLM providers, i
 
 RAG Modulo supports multiple LLM providers through a unified interface:
 
-- **WatsonX** (IBM): Enterprise-grade AI platform
+- **Local OpenAI-compatible**: Self-hosted generation (e.g. Qwen)
 - **OpenAI**: GPT-3.5, GPT-4 models
 - **Anthropic**: Claude models
 - **Extensible Architecture**: Easy to add new providers
@@ -18,6 +18,33 @@ Key features:
 - **Prompt Templates**: Reusable prompt management
 - **Token Tracking**: Monitor usage and enforce limits
 - **Structured Output**: Parse LLM responses reliably
+
+## Retiring the prior provider
+
+WatsonX support has been removed (issue #919). Configure reachable OpenAI-compatible
+model endpoints (or an explicitly selected supported provider), then update any
+existing provider or pipeline references. Historical provider/model records are
+retained; prior provider selections fail clearly and are not silently substituted.
+Do not reuse vectors with a different provider, endpoint, model or dimension:
+create a new collection and re-upload/reindex the original documents. Existing
+collections and files are not automatically deleted or re-embedded.
+
+Example local Qwen profile (the URLs must resolve from the backend; model servers
+are provisioned separately, e.g. see cloud-e2e/README.md):
+
+```dotenv
+LLM_PROVIDER=openai
+OPENAI_BASE_URL=http://generation-server:8081/v1
+RAG_LLM=Qwen/Qwen3-1.7B
+EMBEDDING_PROVIDER=openai-compatible
+EMBEDDING_BASE_URL=http://embedding-server:8080/v1
+EMBEDDING_MODEL=Qwen/Qwen3-Embedding-0.6B
+EMBEDDING_DIM=1024
+```
+
+No commercial API key is needed for an explicitly configured unauthenticated local
+endpoint. OpenAI/Anthropic hosted services remain optional, explicitly configured
+choices. Docling and open-weight locally served models do not require WatsonX.
 
 ## Provider Architecture
 
@@ -151,101 +178,6 @@ class LLMBase(ABC):
 ```
 
 ## Provider Implementations
-
-### WatsonX Provider
-
-**IBM WatsonX integration**:
-
-```python
-# backend/rag_solution/generation/providers/watsonx.py
-from ibm_watsonx_ai.foundation_models import Model
-
-class WatsonxProvider(LLMBase):
-    """IBM WatsonX LLM provider"""
-
-    provider_name = "watsonx"
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.settings = get_settings()
-
-        # Initialize WatsonX client
-        self.client = Model(
-            model_id=self.model_id,
-            credentials={
-                "url": self.settings.watsonx_url,
-                "apikey": self.settings.watsonx_apikey
-            },
-            project_id=self.settings.watsonx_instance_id,
-            params={
-                "max_new_tokens": self.max_tokens,
-                "temperature": self.temperature,
-                "top_p": 0.9,
-                "top_k": 50
-            }
-        )
-
-    async def generate_response(
-        self,
-        prompt: str,
-        **kwargs
-    ) -> str:
-        """Generate response using WatsonX"""
-        # Override default parameters if provided
-        params = {
-            "max_new_tokens": kwargs.get("max_tokens", self.max_tokens),
-            "temperature": kwargs.get("temperature", self.temperature),
-            "top_p": kwargs.get("top_p", 0.9),
-        }
-
-        # Generate response
-        response = self.client.generate(
-            prompt=prompt,
-            params=params
-        )
-
-        # Extract text from response
-        return response["results"][0]["generated_text"]
-
-    def validate_client(self) -> None:
-        """Validate WatsonX configuration"""
-        if not self.settings.watsonx_apikey:
-            raise ValueError("WatsonX API key not configured")
-
-        if not self.settings.watsonx_instance_id:
-            raise ValueError("WatsonX project ID not configured")
-
-    async def generate_stream(
-        self,
-        prompt: str,
-        **kwargs
-    ) -> AsyncIterator[str]:
-        """Stream WatsonX response"""
-        params = {
-            "max_new_tokens": kwargs.get("max_tokens", self.max_tokens),
-            "temperature": kwargs.get("temperature", self.temperature),
-        }
-
-        async for chunk in self.client.generate_stream(
-            prompt=prompt,
-            params=params
-        ):
-            yield chunk["results"][0]["generated_text"]
-```
-
-**Configuration**:
-
-```bash
-# .env
-WATSONX_APIKEY=your_api_key
-WATSONX_URL=https://us-south.ml.cloud.ibm.com
-WATSONX_INSTANCE_ID=your_project_id
-
-# Available models
-WATSONX_MODEL=ibm/granite-13b-chat-v2
-# or: meta-llama/llama-2-70b-chat
-# or: mistralai/mixtral-8x7b-instruct-v01
-```
 
 ### OpenAI Provider
 
@@ -434,7 +366,7 @@ class LLMProviderService:
         """Create default provider for user"""
         provider = LLMProvider(
             user_id=user_id,
-            provider_name="watsonx",
+            provider_name="openai",
             model_id="ibm/granite-13b-chat-v2",
             max_tokens=1024,
             temperature=0.7
@@ -479,7 +411,7 @@ async def list_providers(
 ):
     """List available LLM providers"""
     return [
-        {"name": "watsonx", "models": ["ibm/granite-13b-chat-v2"]},
+        {"name": "openai", "models": ["Qwen/Qwen3-1.7B"]},
         {"name": "openai", "models": ["gpt-4", "gpt-3.5-turbo"]},
         {"name": "anthropic", "models": ["claude-3-opus-20240229"]}
     ]
@@ -876,11 +808,13 @@ def calculate_quality_score(parsed: dict[str, Any]) -> float:
 ### Environment Variables
 
 ```bash
-# WatsonX
-WATSONX_APIKEY=your_api_key
-WATSONX_URL=https://us-south.ml.cloud.ibm.com
-WATSONX_INSTANCE_ID=your_project_id
-WATSONX_MODEL=ibm/granite-13b-chat-v2
+LLM_PROVIDER=openai
+OPENAI_BASE_URL=http://generation-server:8081/v1
+RAG_LLM=Qwen/Qwen3-1.7B
+EMBEDDING_PROVIDER=openai-compatible
+EMBEDDING_BASE_URL=http://embedding-server:8080/v1
+EMBEDDING_MODEL=Qwen/Qwen3-Embedding-0.6B
+EMBEDDING_DIM=1024
 
 # OpenAI
 OPENAI_API_KEY=sk-your_api_key
@@ -904,7 +838,7 @@ DEFAULT_TOP_P=0.9
 
 ### Provider Selection
 
-1. **WatsonX**: Enterprise use cases, on-premise deployment
+1. **OpenAI-compatible local endpoints**: Local deployment with configured models
 2. **OpenAI**: General-purpose, high-quality responses
 3. **Anthropic**: Long context, complex reasoning
 
