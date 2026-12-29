@@ -118,18 +118,6 @@ interface UserInfo {
   token_type?: string;    // Token type (Bearer)
 }
 
-interface PromptTemplate {
-  id: string;
-  name: string;
-  description?: string;
-  template_type: 'rag' | 'question_generation';
-  content: string;
-  is_default: boolean;
-  created_by: string;
-  created_at: Date;
-  updated_at: Date;
-}
-
 interface ConversationSession {
   id: string;
   user_id: string;
@@ -183,21 +171,6 @@ interface ConversationMessage {
   cot_output?: ChainOfThoughtOutput;
 }
 
-interface SessionStatistics {
-  session_id: string;
-  message_count: number;
-  user_messages: number;
-  assistant_messages: number;
-  total_tokens: number;
-  total_prompt_tokens: number;
-  total_completion_tokens: number;
-  cot_usage_count: number;
-  context_enhancement_count: number;
-  created_at: Date;
-  last_activity: Date;
-  metadata: Record<string, any>;
-}
-
 interface CreateConversationInput {
   collection_id: string;
   session_name: string;
@@ -208,12 +181,6 @@ interface CreateConversationInput {
   metadata?: Record<string, any>;
 }
 
-interface UpdateConversationInput {
-  session_name?: string;
-  is_archived?: boolean;
-  is_pinned?: boolean;
-  metadata?: Record<string, any>;
-}
 
 /**
  * Configuration metadata for conversation messages.
@@ -518,30 +485,6 @@ class ApiClient {
     };
   }
 
-  async updateCollection(id: string, data: { name?: string; description?: string }): Promise<Collection> {
-    const response: AxiosResponse<any> = await this.client.put(`/api/collections/${id}`, data);
-    const collection = response.data;
-    return {
-      id: collection.id,
-      name: collection.name,
-      description: collection.description || '',
-      status: collection.status || 'ready',
-      documents: (collection.files || []).map((file: any) => ({
-        id: file.id,
-        name: file.filename || file.name,
-        type: file.type || 'unknown',
-        size: file.file_size_bytes ?? file.size ?? 0,
-        uploadedAt: new Date(file.uploaded_at || file.uploadedAt || new Date()),
-        status: file.status || 'ready',
-        chunks: file.chunk_count ?? file.chunks ?? 0,
-        vectorized: file.vectorized || false
-      })),
-      createdAt: new Date(collection.created_at || collection.createdAt),
-      updatedAt: new Date(collection.updated_at || collection.updatedAt),
-      documentCount: (collection.files || []).length
-    };
-  }
-
   async deleteCollection(id: string): Promise<void> {
     await this.client.delete(`/api/collections/${id}`);
   }
@@ -621,85 +564,6 @@ class ApiClient {
       created_at: new Date(),
       updated_at: new Date()
     };
-  }
-
-  async updateUser(data: { first_name?: string; last_name?: string; email?: string }): Promise<User> {
-    const response: AxiosResponse<User> = await this.client.put('/api/users/me', data);
-    return {
-      ...response.data,
-      created_at: new Date(response.data.created_at),
-      updated_at: new Date(response.data.updated_at)
-    };
-  }
-
-  // Templates API
-  async getPromptTemplates(): Promise<PromptTemplate[]> {
-    const response: AxiosResponse<PromptTemplate[]> = await this.client.get('/api/prompt-templates');
-    return response.data.map(template => ({
-      ...template,
-      created_at: new Date(template.created_at),
-      updated_at: new Date(template.updated_at)
-    }));
-  }
-
-  async createPromptTemplate(data: {
-    name: string;
-    description?: string;
-    template_type: 'rag' | 'question_generation';
-    content: string;
-  }): Promise<PromptTemplate> {
-    const response: AxiosResponse<PromptTemplate> = await this.client.post('/api/prompt-templates', data);
-    return {
-      ...response.data,
-      created_at: new Date(response.data.created_at),
-      updated_at: new Date(response.data.updated_at)
-    };
-  }
-
-  async updatePromptTemplate(id: string, data: {
-    name?: string;
-    description?: string;
-    content?: string;
-  }): Promise<PromptTemplate> {
-    const response: AxiosResponse<PromptTemplate> = await this.client.put(`/api/prompt-templates/${id}`, data);
-    return {
-      ...response.data,
-      created_at: new Date(response.data.created_at),
-      updated_at: new Date(response.data.updated_at)
-    };
-  }
-
-  async setDefaultTemplate(id: string): Promise<PromptTemplate> {
-    const response: AxiosResponse<PromptTemplate> = await this.client.post(`/api/prompt-templates/${id}/set-default`);
-    return {
-      ...response.data,
-      created_at: new Date(response.data.created_at),
-      updated_at: new Date(response.data.updated_at)
-    };
-  }
-
-  async deletePromptTemplate(id: string): Promise<void> {
-    await this.client.delete(`/api/prompt-templates/${id}`);
-  }
-
-  // Auth API
-  async login(username: string, password: string): Promise<{ access_token: string; token_type: string }> {
-    const formData = new FormData();
-    formData.append('username', username);
-    formData.append('password', password);
-
-    const response = await this.client.post('/api/auth/token', formData, {
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-    });
-
-    return response.data;
-  }
-
-  async logout(): Promise<void> {
-    await this.client.post('/api/auth/logout');
-    localStorage.removeItem('access_token');
   }
 
   // Dashboard API
@@ -863,26 +727,6 @@ class ApiClient {
     };
   }
 
-  async updateConversation(sessionId: string, updates: UpdateConversationInput): Promise<ConversationSession> {
-    const response: AxiosResponse<any> = await this.client.put(`/api/conversations/${sessionId}`, updates);
-    const conversation = response.data;
-    return {
-      id: conversation.id,
-      user_id: conversation.user_id,
-      collection_id: conversation.collection_id,
-      session_name: conversation.session_name,
-      status: conversation.status,
-      context_window_size: conversation.context_window_size,
-      max_messages: conversation.max_messages,
-      is_archived: conversation.is_archived,
-      is_pinned: conversation.is_pinned,
-      created_at: new Date(conversation.created_at),
-      updated_at: new Date(conversation.updated_at),
-      metadata: conversation.metadata || {},
-      message_count: conversation.message_count || 0
-    };
-  }
-
   async deleteConversation(sessionId: string): Promise<void> {
     await this.client.delete(`/api/conversations/${sessionId}`);
   }
@@ -907,25 +751,6 @@ class ApiClient {
       sources: message.sources,
       cot_output: message.cot_output
     }));
-  }
-
-  async getConversationStatistics(sessionId: string): Promise<SessionStatistics> {
-    const response: AxiosResponse<any> = await this.client.get(`/api/conversations/${sessionId}/statistics`);
-    const stats = response.data;
-    return {
-      session_id: stats.session_id,
-      message_count: stats.message_count,
-      user_messages: stats.user_messages,
-      assistant_messages: stats.assistant_messages,
-      total_tokens: stats.total_tokens,
-      total_prompt_tokens: stats.total_prompt_tokens,
-      total_completion_tokens: stats.total_completion_tokens,
-      cot_usage_count: stats.cot_usage_count,
-      context_enhancement_count: stats.context_enhancement_count,
-      created_at: new Date(stats.created_at),
-      last_activity: new Date(stats.last_activity),
-      metadata: stats.metadata || {}
-    };
   }
 
   async getConversationSummary(sessionId: string, summaryType: string = 'brief'): Promise<{
@@ -982,52 +807,6 @@ class ApiClient {
       sources: message.sources,
       cot_output: message.cot_output
     };
-  }
-
-  async archiveConversation(sessionId: string): Promise<ConversationSession> {
-    const response: AxiosResponse<any> = await this.client.post(`/api/conversations/${sessionId}/archive`);
-    const conversation = response.data;
-    return {
-      id: conversation.id,
-      user_id: conversation.user_id,
-      collection_id: conversation.collection_id,
-      session_name: conversation.session_name,
-      status: conversation.status,
-      context_window_size: conversation.context_window_size,
-      max_messages: conversation.max_messages,
-      is_archived: conversation.is_archived,
-      is_pinned: conversation.is_pinned,
-      created_at: new Date(conversation.created_at),
-      updated_at: new Date(conversation.updated_at),
-      metadata: conversation.metadata || {},
-      message_count: conversation.message_count || 0
-    };
-  }
-
-  async restoreConversation(sessionId: string): Promise<ConversationSession> {
-    const response: AxiosResponse<any> = await this.client.post(`/api/conversations/${sessionId}/restore`);
-    const conversation = response.data;
-    return {
-      id: conversation.id,
-      user_id: conversation.user_id,
-      collection_id: conversation.collection_id,
-      session_name: conversation.session_name,
-      status: conversation.status,
-      context_window_size: conversation.context_window_size,
-      max_messages: conversation.max_messages,
-      is_archived: conversation.is_archived,
-      is_pinned: conversation.is_pinned,
-      created_at: new Date(conversation.created_at),
-      updated_at: new Date(conversation.updated_at),
-      metadata: conversation.metadata || {},
-      message_count: conversation.message_count || 0
-    };
-  }
-
-  // Health check
-  async healthCheck(): Promise<{ status: string }> {
-    const response = await this.client.get('/api/health');
-    return response.data;
   }
 
   // Podcast API
@@ -1109,11 +888,6 @@ class ApiClient {
     return response.data;
   }
 
-  async getVoice(voiceId: string): Promise<CustomVoice> {
-    const response: AxiosResponse<CustomVoice> = await this.client.get(`/api/voices/${voiceId}`);
-    return response.data;
-  }
-
   async deleteVoice(voiceId: string): Promise<void> {
     await this.client.delete(`/api/voices/${voiceId}`);
   }
@@ -1146,12 +920,9 @@ export type {
   CollectionDocument,
   User,
   UserInfo,
-  PromptTemplate,
   ConversationSession,
   ConversationMessage,
-  SessionStatistics,
   CreateConversationInput,
-  UpdateConversationInput,
   Podcast,
   PodcastGenerationInput,
   PodcastListResponse,
