@@ -17,7 +17,6 @@ from core.custom_exceptions import ConfigurationError, LLMProviderError, NotFoun
 from core.logging_utils import get_logger
 from rag_solution.schemas.chain_of_thought_schema import ChainOfThoughtInput
 from rag_solution.schemas.collection_schema import CollectionStatus
-from rag_solution.schemas.llm_usage_schema import TokenWarning
 from rag_solution.schemas.search_schema import SearchInput, SearchOutput
 from rag_solution.services.collection_service import CollectionService
 from rag_solution.services.file_management_service import FileManagementService
@@ -649,76 +648,6 @@ class SearchService:
         estimated_tokens += 50
 
         return max(50, estimated_tokens)  # Minimum 50 tokens
-
-    async def _track_token_usage(
-        self, user_id: UUID4, tokens_used: int, session_id: str | None = None
-    ) -> TokenWarning | None:
-        """Track token usage using TokenWarningService and return warning if thresholds exceeded.
-
-        This method properly integrates with the TokenWarningService to:
-        1. Track cumulative token usage
-        2. Check against user limits and model constraints
-        3. Generate appropriate warnings when thresholds are exceeded
-        """
-        try:
-            logger.debug("Starting token usage tracking for user %s, tokens: %d", user_id, tokens_used)
-
-            # Create LLMUsage object for token tracking
-            try:
-                logger.debug("Importing required modules for token tracking")
-                # pylint: disable=import-outside-toplevel
-                # Justification: Lazy imports to avoid loading schemas unless needed
-                from datetime import datetime
-
-                from rag_solution.schemas.llm_usage_schema import LLMUsage, ServiceType
-
-                logger.debug("Modules imported successfully")
-            except Exception as e:  # pylint: disable=broad-exception-caught
-                # Justification: Re-raise to propagate import failure
-                logger.exception("Failed to import required modules: %s", e)
-                raise
-
-            # Create a mock LLMUsage object for token tracking
-            try:
-                logger.debug("Creating LLMUsage object for token tracking")
-                llm_usage = LLMUsage(
-                    prompt_tokens=max(1, tokens_used // 2),  # Estimate prompt tokens
-                    completion_tokens=max(1, tokens_used - (tokens_used // 2)),  # Estimate completion tokens
-                    total_tokens=tokens_used,
-                    model_name="search_estimated",  # Placeholder model name
-                    service_type=ServiceType.SEARCH,
-                    timestamp=datetime.utcnow(),
-                    user_id=str(user_id) if user_id else None,
-                    session_id=session_id,
-                )
-                logger.debug("LLMUsage object created: %d total tokens", llm_usage.total_tokens)
-            except Exception as e:
-                logger.exception("Failed to create LLMUsage object: %s", e)
-                raise
-
-            # Use TokenTrackingService to check for warnings
-            try:
-                logger.debug("Checking usage warning with TokenTrackingService")
-                token_warning = await self.token_tracking_service.check_usage_warning(current_usage=llm_usage)
-                logger.debug("Token warning check completed, result: %s", token_warning is not None)
-            except Exception as e:  # pylint: disable=broad-exception-caught
-                # Justification: Re-raise to propagate warning check failure
-                logger.exception("Failed to check usage warning: %s", e)
-                raise
-
-            if token_warning:
-                logger.info("Token warning generated for user %s: %s", user_id, token_warning.warning_type)
-                logger.debug("Token warning details: %s", token_warning)
-                return token_warning
-
-            logger.debug("No token warning generated")
-            return None
-
-        except Exception as e:  # pylint: disable=broad-exception-caught
-            # Justification: Return None to avoid failing search due to token tracking issues
-            logger.exception("Error tracking token usage: %s", e)
-            # Don't fail search operation due to token tracking issues
-            return None
 
     async def search_for_podcast(
         self,
