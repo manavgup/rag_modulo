@@ -5,7 +5,6 @@ import { defineConfig, devices } from '@playwright/test';
  *
  * Test structure:
  * - e2e/auth/ - Authentication tests
- * - e2e/profile/ - User profile and AI preferences tests
  * - e2e/profile/ - User profile tests (prompt templates)
  * - e2e/search/ - Search and RAG functionality tests
  */
