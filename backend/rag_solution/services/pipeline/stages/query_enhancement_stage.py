@@ -118,6 +118,9 @@ class QueryEnhancementStage(BaseStage):  # pylint: disable=too-few-public-method
             clean_query: The cleaned query
             rewritten_query: The rewritten query
         """
+        if not getattr(self.pipeline_service.settings, "rag_debug_write_files", False):
+            return
+
         try:
             import os
             import tempfile

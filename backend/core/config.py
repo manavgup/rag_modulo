@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     # Search settings
     number_of_results: Annotated[int, Field(default=10, alias="NUMBER_OF_RESULTS")]
     runtime_eval: Annotated[bool, Field(default=False, alias="RUNTIME_EVAL")]
+    # When true, pipeline stages write per-query debug text files under the system temp dir.
+    rag_debug_write_files: Annotated[bool, Field(default=False, alias="RAG_DEBUG_WRITE_FILES")]
 
     # Core data settings
     data_dir: Annotated[str | None, Field(default=None, alias="DATA_DIR")]
