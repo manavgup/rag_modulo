@@ -53,8 +53,6 @@ CREATE TABLE prompt_templates (
 e2e/
 ├── profile/
 │   └── prompt-templates.spec.ts    # User Profile -> AI Preferences -> Prompt Templates
-├── system-config/
-│   └── operational-overrides.spec.ts # System Configuration -> Operational Overrides
 └── helpers/
     └── test-helpers.ts              # Shared helper functions
 ```
@@ -90,9 +88,6 @@ npm run test:e2e:headed
 ```bash
 # Prompt templates tests only
 npx playwright test e2e/profile/prompt-templates.spec.ts
-
-# Operational overrides tests only
-npx playwright test e2e/system-config/operational-overrides.spec.ts
 ```
 
 ### Run in Debug Mode
@@ -170,36 +165,7 @@ See `.github/workflows/frontend-e2e.yml` for CI configuration.
 - Load templates from database on mount
 - Persist created template across page reloads
 
-### Operational Overrides Tests
-
-✅ **View and Navigation**
-- Display "Operational Overrides" tab
-- Navigate to Operational Overrides section
-- Display empty state when no overrides exist
-- Display scope tabs (Global, User, Collection)
-
-✅ **Create Override**
-- Open create override form
-- Create a global feature flag
-- Create an emergency override
-- Create a performance tuning override with integer value
-- Validate required fields
-- Cancel form and hide it
-
-✅ **Toggle Status**
-- Toggle override from active to inactive
-- Show visual indication for inactive overrides
-
-✅ **Delete Override**
-- Delete override with confirmation
-- Cancel deletion when dialog is dismissed
-
-✅ **Scope Switching**
-- Switch between Global, User, and Collection tabs
-
-✅ **Backend Integration**
-- Fetch overrides from API on mount
-- Persist created override across page reloads
+Operational Overrides UI and `e2e/system-config/operational-overrides.spec.ts` were removed in PR #916; only profile/prompt-template E2E tests remain under `e2e/`.
 
 ## Writing New Tests
 
