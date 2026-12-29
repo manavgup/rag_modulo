@@ -3,10 +3,16 @@ from datetime import datetime
 from pydantic import UUID4, BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 
+class RetiredProviderError(ValueError):
+    """A historical provider reference requires explicit user reconfiguration."""
+
+
 def reject_retired_provider(name: str | None) -> str | None:
     """Retain historical IDs, but never allow a retired provider to be selected or recreated."""
     if isinstance(name, str) and name.strip().lower().replace("-", "").replace("_", "") == "watsonx":
-        raise ValueError("Provider retired: explicitly configure a supported provider and reindex affected collections")
+        raise RetiredProviderError(
+            "Provider retired: explicitly configure a supported provider and reindex affected collections"
+        )
     return name
 
 

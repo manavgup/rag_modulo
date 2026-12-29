@@ -360,23 +360,9 @@ az container create \
     JWT_SECRET_KEY=$JWT_SECRET
 ```
 
-### IBM Cloud Code Engine
+### AWS/Azure full-stack acceptance
 
-See detailed guide: [docs/deployment/ibm-cloud-code-engine.md](./docs/deployment/ibm-cloud-code-engine.md)
-
-```bash
-# Deploy to Code Engine
-ibmcloud ce application create \
-  --name rag-modulo-backend \
-  --image ghcr.io/manavgup/rag_modulo/backend:latest \
-  --port 8000 \
-  --cpu 2 \
-  --memory 4G \
-  --env COLLECTIONDB_HOST=postgres-service \
-  --env-from-secret rag-modulo-secrets \
-  --min-scale 1 \
-  --max-scale 10
-```
+The tested end-to-end IaC path uses temporary AWS/Azure VMs via the [Cloud E2E runbook](https://github.com/manavgup/rag_modulo/tree/main/cloud-e2e). Follow its prerequisites, budget, evidence, and teardown guidance. It is separate from routine CI.
 
 ## Configuration Management
 

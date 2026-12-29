@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     # Search settings
     number_of_results: Annotated[int, Field(default=10, alias="NUMBER_OF_RESULTS")]
     runtime_eval: Annotated[bool, Field(default=False, alias="RUNTIME_EVAL")]
+    # When true, pipeline stages write per-query debug text files under the system temp dir.
+    rag_debug_write_files: Annotated[bool, Field(default=False, alias="RAG_DEBUG_WRITE_FILES")]
 
     # Core data settings
     data_dir: Annotated[str | None, Field(default=None, alias="DATA_DIR")]
@@ -104,6 +106,10 @@ class Settings(BaseSettings):
     docling_num_threads: Annotated[int | None, Field(default=None, alias="DOCLING_NUM_THREADS")]
     # Prefix each chunk with its document name and section headings.
     docling_contextualize_chunks: Annotated[bool, Field(default=False, alias="DOCLING_CONTEXTUALIZE_CHUNKS")]
+    # Max files to parse concurrently during a single ingest batch.
+    # 1 preserves the legacy sequential path. Values >1 use a bounded thread pool
+    # with an isolated DocumentProcessor per file (Docling converters are not shared).
+    ingestion_file_concurrency: Annotated[int, Field(default=1, alias="INGESTION_FILE_CONCURRENCY")]
 
     # Chain of Thought (CoT) settings
     cot_max_reasoning_depth: Annotated[int, Field(default=3, alias="COT_MAX_REASONING_DEPTH")]
@@ -129,6 +135,8 @@ class Settings(BaseSettings):
     upsert_batch_size: Annotated[int, Field(default=100, alias="UPSERT_BATCH_SIZE")]
 
     # Embedding configuration - provider request parameters
+    # Local OpenAI-compatible embeddings honor this as texts-per-request (also
+    # bounded by EMBEDDING_LOCAL_MAX_REQUEST_BYTES and the 60s request timeout).
     embedding_batch_size: Annotated[int, Field(default=5, alias="EMBEDDING_BATCH_SIZE")]  # Reduced from 10 to 5
     # Conservative encoded JSON body budget for the explicitly selected local provider only.
     embedding_local_max_request_bytes: Annotated[int, Field(default=65536, alias="EMBEDDING_LOCAL_MAX_REQUEST_BYTES")]
@@ -313,8 +321,6 @@ class Settings(BaseSettings):
     ]
     # JWT token for MCP gateway authentication
     mcp_jwt_token: Annotated[str | None, Field(default=None, alias="MCP_JWT_TOKEN")]
-    # Enable enrichment of search results with MCP tools
-    mcp_enrichment_enabled: Annotated[bool, Field(default=True, alias="MCP_ENRICHMENT_ENABLED")]
     # Maximum concurrent MCP tool invocations
     mcp_max_concurrent: Annotated[int, Field(default=5, ge=1, le=20, alias="MCP_MAX_CONCURRENT")]
 
@@ -451,6 +457,14 @@ class Settings(BaseSettings):
             },
         ),
     ]
+
+    @field_validator("ingestion_file_concurrency")
+    @classmethod
+    def validate_ingestion_file_concurrency(cls, v: int) -> int:
+        """Require a positive concurrency bound for parallel file parsing."""
+        if v < 1:
+            raise ValueError("INGESTION_FILE_CONCURRENCY must be >= 1")
+        return v
 
     @field_validator("jwt_secret_key")
     @classmethod

@@ -60,7 +60,7 @@ graph TB
         PIPELINE_SVC[PipelineService]
         COT_SVC[ChainOfThoughtService]
         ANSWER_SYNTH[AnswerSynthesizer]
-        CITATION_SVC[CitationAttributionService]
+        SOURCE_ATTR_SVC[SourceAttributionService]
     end
 
     subgraph "Pipeline Architecture"
@@ -347,7 +347,7 @@ Business logic services that orchestrate operations:
 - **PipelineService**: Executes RAG pipeline stages
 - **ChainOfThoughtService**: Implements reasoning capabilities
 - **AnswerSynthesizer**: Generates final answers from retrieved context
-- **CitationAttributionService**: Attributes sources to answers
+- **SourceAttributionService**: CoT step source attribution (distinct from removed citation post-processor)
 
 ### 4. Pipeline Architecture
 

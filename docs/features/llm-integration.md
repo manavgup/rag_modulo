@@ -29,6 +29,16 @@ Do not reuse vectors with a different provider, endpoint, model or dimension:
 create a new collection and re-upload/reindex the original documents. Existing
 collections and files are not automatically deleted or re-embedded.
 
+Upgrade an existing installation explicitly: configure the supported endpoint
+and restart the backend. This selects the configured system default without
+changing existing user or pipeline references. Use `GET /api/llm-providers` to
+find the new provider ID, then `PUT /api/users/{user_id}/preferred/{provider_id}`
+and update each applicable pipeline via `PUT /api/users/{user_id}/pipelines/{pipeline_id}`
+with the new `provider_id` and embedding model. Existing users can authenticate
+to recover configuration, but requests targeting a retired provider still fail.
+Back up the database and indexed documents before performing any reindex.
+No default is silently selected merely because the retired provider is unavailable.
+
 Example local Qwen profile (the URLs must resolve from the backend; model servers
 are provisioned separately, e.g. see cloud-e2e/README.md):
 

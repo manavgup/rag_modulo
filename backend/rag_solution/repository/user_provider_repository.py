@@ -9,7 +9,7 @@ from core.logging_utils import get_logger
 from rag_solution.core.exceptions import NotFoundError
 from rag_solution.models.llm_provider import LLMProvider
 from rag_solution.models.user import User
-from rag_solution.schemas.llm_provider_schema import LLMProviderOutput, reject_retired_provider
+from rag_solution.schemas.llm_provider_schema import LLMProviderOutput, RetiredProviderError, reject_retired_provider
 
 logger = get_logger(__name__)
 
@@ -81,6 +81,8 @@ class UserProviderRepository:
             if provider:
                 reject_retired_provider(provider.name)
             return LLMProviderOutput.model_validate(provider) if provider else None
+        except RetiredProviderError:
+            raise
         except Exception as e:
             logger.error(f"Error fetching provider: {e!s}")
             raise RepositoryError(f"Failed to get user provider: {e!s}") from e
@@ -99,7 +101,7 @@ class UserProviderRepository:
                 raise NotFoundError(resource_type="LLMProvider", identifier="default provider")
             reject_retired_provider(provider.name)
             return LLMProviderOutput.model_validate(provider)
-        except NotFoundError:
+        except (NotFoundError, RetiredProviderError):
             raise
         except Exception as e:
             logger.error(f"Error fetching default provider: {e!s}")

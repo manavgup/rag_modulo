@@ -584,7 +584,7 @@ Available images:
 - **Service-Based Design**: 26+ services with clean separation of concerns and dependency injection pattern
 - **Repository Pattern**: Data access abstraction layer for improved testability and maintainability
 - **Asynchronous Operations**: Async/await throughout for efficient concurrent request handling
-- **Production Deployment**: Docker + GHCR images, multi-stage builds, cloud-ready (AWS, Azure, GCP, IBM Cloud)
+- **Production Deployment**: Docker + GHCR images, multi-stage builds, cloud-ready (AWS, Azure)
 - **Modular Design**: Pluggable components for vector DBs, LLM providers, embedding models
 
 ### 🧪 Testing & Quality Assurance
@@ -716,14 +716,7 @@ make prod-start
 
 </details>
 
-<details>
-<summary><b>IBM Cloud Deployment</b></summary>
-
-- **Code Engine**: Serverless container platform
-- **IKS (IBM Kubernetes Service)**: Enterprise Kubernetes
-- **Red Hat OpenShift**: Advanced container platform
-
-</details>
+For the verified, ephemeral AWS/Azure acceptance deployment, see [the Cloud E2E runbook](cloud-e2e/README.md).
 
 ### Kubernetes Deployment
 

@@ -17,11 +17,9 @@ image:
     tag: "0.8.0" # Synced with PROJECT_VERSION from .env
     pullPolicy: IfNotPresent
 
-# Image pull secrets for private registries (IBM Container Registry)
-# Created separately: kubectl create secret docker-registry icr-secret --docker-server=<region>.icr.io --docker-username=iamapikey --docker-password=<api-key>  # pragma: allowlist secret
-# Disabled for GHCR public images
+# Image pull secrets for private registries (optional for public GHCR images)
 imagePullSecrets: []
-# - name: icr-secret
+# - name: registry-secret
 
 # ============================================================================
 # REPLICA COUNTS
@@ -53,7 +51,7 @@ ingress:
   enabled: true
   # OpenShift-specific (uses Route instead of Ingress)
   route:
-    enabled: true # Set to true for ROKS/OpenShift
+    enabled: true # Set to true for OpenShift
     host: "" # Auto-generated from cluster ingress hostname
     tls:
       enabled: true
@@ -91,10 +89,10 @@ postgresql:
     storage:
       size: 20Gi
       # Storage class varies by cloud:
-      # - ROKS: ocs-storagecluster-ceph-rbd (OpenShift Container Storage)
+      # - OpenShift: ocs-storagecluster-ceph-rbd (OpenShift Container Storage)
       # - EKS: gp3 (AWS EBS)
       # - AKS: managed-premium (Azure Disk)
-      storageClass: ocs-storagecluster-ceph-rbd
+      storageClass: "" # Use cluster default, or override explicitly
 
     # PostgreSQL version
     imageName: ghcr.io/cloudnative-pg/postgresql:16
@@ -102,7 +100,7 @@ postgresql:
     # Backup configuration
     backup:
       enabled: true
-      # Backup to S3-compatible storage (IBM Cloud Object Storage, AWS S3, MinIO)
+      # Backup to S3-compatible storage (AWS S3 or another compatible endpoint)
       barmanObjectStore:
         destinationPath: s3://rag-modulo-backups/postgres
         s3Credentials:
@@ -112,7 +110,7 @@ postgresql:
           secretAccessKey:
             name: postgres-backup-s3
             key: SECRET_ACCESS_KEY
-        endpointURL: https://s3.us-south.cloud-object-storage.appdomain.cloud
+        endpointURL: "" # Leave empty for AWS S3, or supply a compatible endpoint
       retentionPolicy: "30d" # Keep backups for 30 days
       schedule: "0 2 * * *" # Daily backup at 2 AM UTC
 
@@ -166,7 +164,7 @@ milvus:
       etcd:
         endpoints:
           - rag-modulo-etcd:2379
-        storageClass: ocs-storagecluster-ceph-rbd
+        storageClass: "" # Use cluster default, or override explicitly
         size: 10Gi
 
       # S3-compatible storage for vector data
@@ -224,7 +222,7 @@ etcd:
     tag: v3.5.9
   storage:
     size: 10Gi
-    storageClass: ocs-storagecluster-ceph-rbd
+    storageClass: "" # Use cluster default, or override explicitly
   resources:
     limits:
       cpu: 500m
@@ -245,7 +243,7 @@ minio:
     tag: latest
   storage:
     size: 50Gi
-    storageClass: ocs-storagecluster-ceph-rbd
+    storageClass: "" # Use cluster default, or override explicitly
   buckets:
     - name: rag-modulo-milvus
       policy: none
@@ -604,7 +602,7 @@ persistence:
   backend:
     enabled: true
     size: 20Gi
-    storageClass: ocs-storagecluster-ceph-rbd
+    storageClass: "" # Use cluster default, or override explicitly
     accessMode: ReadWriteOnce
     mountPath: /mnt/data
 
@@ -692,18 +690,8 @@ commonLabels:
 # CLOUD-SPECIFIC CONFIGURATIONS
 # ============================================================================
 cloud:
-  # Options: ibm, aws, azure, gcp
-  provider: ibm
-
-  # IBM Cloud specific
-  ibm:
-    region: us-south
-    resourceGroup: Default
-    # IBM Cloud Object Storage for backups
-    cos:
-      enabled: true
-      endpoint: s3.us-south.cloud-object-storage.appdomain.cloud
-      bucket: rag-modulo-backups
+  # Options: generic, aws, azure
+  provider: generic
 
   # AWS specific
   aws:

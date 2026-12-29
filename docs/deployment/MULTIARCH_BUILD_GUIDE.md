@@ -2,7 +2,7 @@
 
 ## Overview
 
-This guide explains how to build Docker images for RAG Modulo that run on AMD64 (x86_64) architecture, which is required for deployment to IBM Cloud ROKS (Red Hat OpenShift Kubernetes Service).
+This guide explains how to build Docker images for RAG Modulo that run on AMD64 (x86_64) architecture, which is required for deployment to AMD64 cloud VMs and workers.
 
 ## Problem Statement
 
@@ -128,9 +128,8 @@ tail -f /tmp/build-output.log
 
 ### Why AMD64?
 
-IBM Cloud ROKS workers use AMD64 (x86_64) processors:
+AMD64 cloud VMs and Kubernetes workers use x86_64 processors:
 
-- Worker flavor: `bx2.4x16` (Intel/AMD based)
 - Container runtime expects AMD64 binaries
 - ARM64 images will not run on these workers
 
@@ -156,7 +155,7 @@ IBM Cloud ROKS workers use AMD64 (x86_64) processors:
                     │
                     ▼
          ┌──────────────────────┐
-         │   ROKS Cluster       │
+         │   Cloud Worker       │
          │   (AMD64 Workers)    │
          │                      │
          │  • Backend Pods      │

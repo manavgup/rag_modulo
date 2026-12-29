@@ -298,7 +298,7 @@ build-all: build-backend build-frontend
 	@echo "$(GREEN)✅ All images built successfully$(NC)"
 
 # ============================================================================
-# CLOUD DEPLOYMENT BUILDS (AMD64 for ROKS/EKS/AKS/GKE)
+# CLOUD DEPLOYMENT BUILDS (AMD64 for cloud VMs and Kubernetes)
 # ============================================================================
 # Build AMD64 images for cloud deployment (Linux servers)
 # NOTE: Slow on Mac ARM (QEMU cross-compilation), fast on GitHub Actions
@@ -524,19 +524,17 @@ build-push-all: build-all push-all
 # Cloud build + push workflows (AMD64 for deployment)
 build-cloud-push-backend: build-cloud-backend push-backend
 	@echo "$(GREEN)✅ AMD64 backend built and pushed to GHCR$(NC)"
-	@echo "$(CYAN)💡 Ready to deploy: make deploy-roks-app$(NC)"
+	@echo "$(CYAN)💡 Ready to deploy: see cloud-e2e/README.md$(NC)"
 
 build-cloud-push-frontend: build-cloud-frontend push-frontend
 	@echo "$(GREEN)✅ AMD64 frontend built and pushed to GHCR$(NC)"
-	@echo "$(CYAN)💡 Ready to deploy: make deploy-roks-app$(NC)"
+	@echo "$(CYAN)💡 Ready to deploy: see cloud-e2e/README.md$(NC)"
 
 build-cloud-push-all: build-cloud-all push-all
 	@echo "$(GREEN)✅ AMD64 images built and pushed to GHCR$(NC)"
 	@echo "$(CYAN)💡 Ready to deploy to any cloud:$(NC)"
-	@echo "  - ROKS:   make deploy-roks-app"
-	@echo "  - EKS:    make deploy-eks-app  (coming soon)"
-	@echo "  - AKS:    make deploy-aks-app  (coming soon)"
-	@echo "  - GKE:    make deploy-gke-app  (coming soon)"
+	@echo "  - AWS/Azure VM acceptance: see cloud-e2e/README.md"
+	@echo "  - Existing Kubernetes/OpenShift cluster: make k8s-deploy-app"
 
 # Backward compatibility (deprecated)
 build-multiarch-push-backend: build-cloud-push-backend
@@ -571,26 +569,18 @@ deploy-remote: deploy-pull-images
 # ============================================================================
 # CLOUD-AGNOSTIC DEPLOYMENT SYSTEM (Issue #647)
 # ============================================================================
-# Configuration variables (can be overridden)
-# Usage: make deploy-roks-app TARGET_ENV=dev
-#        make k8s-deploy-app CLOUD=ibm TARGET_ENV=staging
-CLOUD ?= ibm                      # ibm|aws|azure|gcp
-PLATFORM ?= kubernetes             # kubernetes|serverless
-TARGET_ENV ?= dev                 # dev|staging|prod
-DEPLOY_REGION ?= us-south         # Cloud-specific region
-HELM_TIMEOUT ?= 10m               # Helm deployment timeout
-
-# Cloud-specific configuration
-ifeq ($(CLOUD),ibm)
-  TF_DIR := deployment/terraform/environments/ibm
-  K8S_PLATFORM := roks
-  SERVERLESS_PLATFORM := code-engine
-endif
-# Add AWS, Azure, GCP configurations as needed (Phase 2-3 of Issue #647)
+# Configuration variables (can be overridden). This target deploys to
+# the operator's existing kubectl context; it does not provision a cluster.
+# Usage: make k8s-deploy-app CLOUD=aws TARGET_ENV=staging
+#        make k8s-deploy-app K8S_PLATFORM=openshift TARGET_ENV=dev
+CLOUD ?= generic
+K8S_PLATFORM ?= kubernetes         # kubernetes|openshift
+TARGET_ENV ?= dev                  # dev|staging|prod
+HELM_TIMEOUT ?= 10m                # Helm deployment timeout
 
 ## Kubernetes - App-Only Deployment (Cloud-Agnostic)
 # Deploys applications to any Kubernetes cluster using Helm
-# Automatically configures for ROKS (Routes) or vanilla K8s (Ingress)
+# Selects OpenShift Routes or vanilla Kubernetes ingress settings
 k8s-deploy-app:
 	@echo "$(CYAN)🚀 Deploying apps to $(CLOUD) $(K8S_PLATFORM) ($(TARGET_ENV))...$(NC)"
 	@echo "$(YELLOW)💡 Using Helm for cloud-agnostic deployment$(NC)"
@@ -610,8 +600,8 @@ k8s-deploy-app:
 		--set image.backend.tag=$(PROJECT_VERSION) \
 		--set image.frontend.repository=$(GHCR_REPO)/frontend \
 		--set image.frontend.tag=$(PROJECT_VERSION) \
-		--set ingress.route.enabled=$(shell [ "$(K8S_PLATFORM)" = "roks" ] && echo "true" || echo "false") \
-		--set ingress.kubernetes.enabled=$(shell [ "$(K8S_PLATFORM)" != "roks" ] && echo "true" || echo "false") \
+		--set ingress.route.enabled=$(shell [ "$(K8S_PLATFORM)" = "openshift" ] && echo "true" || echo "false") \
+		--set ingress.kubernetes.enabled=$(shell [ "$(K8S_PLATFORM)" != "openshift" ] && echo "true" || echo "false") \
 		--timeout $(HELM_TIMEOUT) \
 		--wait
 	@echo "$(GREEN)✅ Apps deployed successfully$(NC)"
@@ -644,31 +634,6 @@ k8s-delete:
 	@helm uninstall rag-modulo -n rag-modulo || echo "$(YELLOW)⚠️  Helm release not found$(NC)"
 	@kubectl delete namespace rag-modulo --wait || echo "$(YELLOW)⚠️  Namespace not found$(NC)"
 	@echo "$(GREEN)✅ Apps deleted$(NC)"
-
-## IBM Cloud - ROKS Shortcuts
-deploy-roks-app:
-	@echo "$(CYAN)🚀 IBM ROKS - App Deployment (Quick Update)$(NC)"
-	@echo "$(YELLOW)Prerequisites:$(NC)"
-	@echo "  1. ROKS cluster is running (provisioned via Terraform or IBM Cloud Console)"
-	@echo "  2. kubectl configured to access cluster (ibmcloud ks cluster config)"
-	@echo "  3. Images pushed to GHCR (make build-multiarch-push-all)"
-	@echo ""
-	@$(MAKE) k8s-deploy-app CLOUD=ibm PLATFORM=kubernetes TARGET_ENV=$(TARGET_ENV)
-	@echo ""
-	@echo "$(GREEN)✅ ROKS deployment complete!$(NC)"
-	@echo "$(CYAN)💡 Next steps:$(NC)"
-	@echo "  - View status:  make k8s-status"
-	@echo "  - View logs:    make k8s-logs"
-	@echo "  - Get routes:   kubectl get routes -n rag-modulo"
-
-deploy-roks-full:
-	@echo "$(CYAN)🚀 IBM ROKS - Full Deployment (Infrastructure + Apps)$(NC)"
-	@echo "$(RED)⚠️  Not implemented yet - see Issue #647 Phase 1$(NC)"
-	@echo "$(YELLOW)For now:$(NC)"
-	@echo "  1. Provision ROKS cluster via IBM Cloud Console or Terraform"
-	@echo "  2. Configure kubectl: ibmcloud ks cluster config --cluster <cluster-name>"
-	@echo "  3. Deploy apps: make deploy-roks-app"
-	@exit 1
 
 # ============================================================================
 # TESTING

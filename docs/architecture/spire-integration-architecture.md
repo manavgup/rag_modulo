@@ -97,7 +97,7 @@ SPIRE integration enables RAG Modulo to:
 PR #684 introduces the MCP Gateway integration with:
 
 - **ResilientMCPGatewayClient**: Circuit breaker pattern for gateway calls
-- **SearchResultEnricher**: Tool-based search enrichment
+- **MCP router / gateway client**: Explicit MCP tool invoke (search auto-enrichment removed)
 - **MCP Router**: `/api/v1/mcp/*` endpoints for tool discovery/invocation
 - **JWT Support**: `mcp_jwt_token` configuration (identified security gap)
 

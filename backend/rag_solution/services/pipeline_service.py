@@ -1061,6 +1061,9 @@ class PipelineService:
             results: List of retrieved QueryResult objects
             stage: Pipeline stage (e.g., 'retrieval', 'reranking')
         """
+        if not getattr(self.settings, "rag_debug_write_files", False):
+            return
+
         try:
             # Create debug directory
             # Use system temp directory instead of hardcoded path (Bandit B108)

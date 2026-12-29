@@ -2,7 +2,7 @@
 
 ## Overview
 
-This guide explains the **recommended workflow** for building Docker images and deploying RAG Modulo to cloud platforms (ROKS, EKS, AKS, GKE).
+This guide explains the **recommended workflow** for building Docker images and deploying RAG Modulo to cloud VMs and existing Kubernetes/OpenShift clusters.
 
 **TL;DR**: Use native platform builds for local testing, GitHub Actions for cloud deployment.
 
@@ -51,10 +51,9 @@ git push
 # - Pushes to ghcr.io/manavgup/rag_modulo
 
 # Step 3: Deploy to cloud
-make deploy-roks-app         # ROKS (IBM Cloud)
-make deploy-eks-app          # EKS (AWS) - coming soon
-make deploy-aks-app          # AKS (Azure) - coming soon
-make deploy-gke-app          # GKE (Google Cloud) - coming soon
+# For AWS/Azure, follow the Cloud E2E runbook.
+# For an existing Kubernetes cluster, configure kubectl and Helm first.
+make k8s-deploy-app CLOUD=aws
 ```
 
 **Option B: Mac Local Build** (Not Recommended ❌)
@@ -106,7 +105,7 @@ make build-cloud-all          # Build both (slow on Mac!)
 make build-cloud-push-all     # Build + push to GHCR (slow on Mac!)
 
 # Deployment
-make deploy-roks-app          # Deploy to IBM ROKS (OpenShift)
+make k8s-deploy-app K8S_PLATFORM=openshift # Existing OpenShift cluster
 make k8s-deploy-app           # Cloud-agnostic Kubernetes deploy
 make k8s-status               # Check deployment status
 make k8s-logs                 # View pod logs
@@ -146,7 +145,7 @@ git add . && git commit -m "feat: ..." && git push
 # → GitHub Actions builds AMD64 images automatically
 
 # 2. Deploy to cloud
-make deploy-roks-app
+make k8s-deploy-app
 
 # 3. Verify deployment
 make k8s-status
@@ -161,52 +160,22 @@ kubectl get pods -n rag-modulo
 ```bash
 # ⚠️ Only use if GitHub Actions unavailable
 make build-cloud-push-all    # 13-21 min on Mac
-make deploy-roks-app
+make k8s-deploy-app
 ```
 
 ## Cloud Platform Support
 
-### Current Support
+### Verified acceptance path
 
-- ✅ **IBM ROKS** (Red Hat OpenShift on Kubernetes)
-  - Deployment: `make deploy-roks-app`
-  - Uses OpenShift Routes for ingress
-  - Helm chart: `deployment/helm/rag-modulo/`
+AWS and Azure: see the [Cloud E2E runbook](https://github.com/manavgup/rag_modulo/tree/main/cloud-e2e). Its Terraform workflow provisions an ephemeral VM, validates the app, and tears down the run resources. It is not a Kubernetes production deployment.
 
-### Coming Soon
+### Generic Kubernetes/OpenShift
 
-- 🔜 **AWS EKS** (Elastic Kubernetes Service)
-  - Deployment: `make deploy-eks-app`
-  - Uses Kubernetes Ingress
-
-- 🔜 **Azure AKS** (Azure Kubernetes Service)
-  - Deployment: `make deploy-aks-app`
-  - Uses Kubernetes Ingress
-
-- 🔜 **Google GKE** (Google Kubernetes Engine)
-  - Deployment: `make deploy-gke-app`
-  - Uses Kubernetes Ingress
+The existing app-only Helm target uses the configured kubectl context. It does not provision clusters. Use `K8S_PLATFORM=openshift` for OpenShift routes and configure storage, ingress and backups for the target cluster. Managed Kubernetes end-to-end provisioning has not been verified here.
 
 ## Architecture: Why This Works
 
-### Platform-Agnostic Design
-
-The system uses **3-layer architecture**:
-
-1. **Layer 1**: Platform-agnostic targets
-   - `build-backend`, `build-frontend`
-   - Detect native platform automatically
-   - Fast builds for local testing
-
-2. **Layer 2**: Platform-type targets
-   - `k8s-deploy-app` (cloud-agnostic Kubernetes)
-   - `serverless-deploy-app` (cloud-agnostic serverless)
-   - Use variables to configure cloud-specific behavior
-
-3. **Layer 3**: Cloud-specific shortcuts
-   - `deploy-roks-app` (IBM convenience wrapper)
-   - `deploy-eks-app` (AWS convenience wrapper)
-   - Preconfigure variables for specific clouds
+Build targets are platform-agnostic; the app-only Kubernetes target selects the target cluster's ingress style.
 
 ### Helm Chart Abstraction
 
@@ -214,12 +183,12 @@ The system uses **3-layer architecture**:
 # deployment/helm/rag-modulo/values.yaml
 ingress:
   route:
-    enabled: true      # For ROKS/OpenShift
+    enabled: true      # For OpenShift
   kubernetes:
     enabled: false      # For EKS/AKS/GKE
 ```
 
-Single Helm chart deploys to any cloud!
+The chart provides platform configuration; verify rendered resources and cluster prerequisites before deployment.
 
 ## GitHub Actions Workflows
 
@@ -248,7 +217,7 @@ gh workflow run build-multiarch-images.yml -f push_to_registry=true
 gh run watch
 
 # Deploy when complete
-make deploy-roks-app
+make k8s-deploy-app
 ```
 
 ## Troubleshooting
@@ -260,7 +229,7 @@ make deploy-roks-app
 **Solution**: Don't build locally! Use GitHub Actions:
 ```bash
 git push  # Triggers automatic build
-make deploy-roks-app
+make k8s-deploy-app
 ```
 
 ### "I need to test AMD64 image before pushing to production"
@@ -314,7 +283,7 @@ Based on actual testing (Nov 2024):
 
 - [Multi-Architecture Build Guide](MULTIARCH_BUILD_GUIDE.md) - GitHub Actions details
 - [Kubernetes Deployment Guide](kubernetes.md) - Kubernetes specifics
-- [IBM Cloud Deployment Analysis](ibm-cloud-deployment-analysis.md) - ROKS details
+- [Cloud E2E runbook](https://github.com/manavgup/rag_modulo/tree/main/cloud-e2e) - AWS/Azure acceptance
 - [Terraform + Ansible Architecture](terraform-ansible-architecture.md) - Infrastructure as Code
 
 ## Migration Notes

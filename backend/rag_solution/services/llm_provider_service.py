@@ -37,7 +37,7 @@ class LLMProviderService:
                 field="name",
             )
 
-        if not validators.url(provider_input.base_url):
+        if not validators.url(provider_input.base_url, simple_host=True):
             raise ProviderValidationError(
                 provider_name=provider_input.name, validation_error="Invalid base URL format", field="base_url"
             )

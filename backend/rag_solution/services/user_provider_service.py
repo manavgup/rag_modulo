@@ -10,7 +10,7 @@ from core.logging_utils import get_logger
 from rag_solution.core.exceptions import ValidationError
 from rag_solution.repository.user_provider_repository import UserProviderRepository
 from rag_solution.schemas.llm_parameters_schema import LLMParametersOutput
-from rag_solution.schemas.llm_provider_schema import LLMProviderOutput, reject_retired_provider
+from rag_solution.schemas.llm_provider_schema import LLMProviderOutput, RetiredProviderError, reject_retired_provider
 from rag_solution.schemas.prompt_template_schema import PromptTemplateInput, PromptTemplateOutput, PromptTemplateType
 from rag_solution.services.llm_model_service import LLMModelService
 from rag_solution.services.llm_parameters_service import LLMParametersService
@@ -73,6 +73,9 @@ class UserProviderService:
                 default_parameters,
             )
 
+        except RetiredProviderError:
+            self.db.rollback()
+            raise
         except Exception as e:
             logger.error(f"Initialization error: {e!s}")
             self.db.rollback()
@@ -105,6 +108,8 @@ class UserProviderService:
             self.set_user_provider(user_id, default_provider.id)
             return default_provider
 
+        except RetiredProviderError:
+            raise
         except Exception as e:
             logger.error(f"Error getting provider for user {user_id}: {e!s}")
             raise ValidationError(f"Error fetching provider: {e}", field="provider_retrieval") from e

@@ -112,15 +112,18 @@ class SystemInitializationService:
             (
                 m
                 for m in self.llm_model_service.get_models_by_provider(provider_id)
-                if m.model_type == ModelType.GENERATION
+                if m.model_type == ModelType.GENERATION and m.model_id == self.settings.rag_llm
             ),
             None,
         )
         if existing is None:
             self.llm_model_service.create_model(model_input)
-        elif existing.model_id != self.settings.rag_llm:
+        else:
+            # Preserve historical model rows; reactivate/select only the model
+            # explicitly configured for this local generation endpoint.
             self.llm_model_service.update_model(
-                existing.id, LLMModelUpdate(model_id=self.settings.rag_llm, default_model_id=self.settings.rag_llm)
+                existing.id,
+                LLMModelUpdate(default_model_id=self.settings.rag_llm, timeout=300, is_default=True, is_active=True),
             )
 
     def _initialize_single_provider(

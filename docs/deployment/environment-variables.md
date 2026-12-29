@@ -194,7 +194,7 @@ SKIP_AUTH=true
 ENVIRONMENT=development
 ```
 
-### Kubernetes/OpenShift (ROKS)
+### Kubernetes/OpenShift
 
 **Required ConfigMap Variables** (non-sensitive):
 
@@ -237,20 +237,6 @@ IBM_CLIENT_SECRET: <oidc-client-secret>
 OPENAI_API_KEY: <optional>
 ANTHROPIC_API_KEY: <optional>
 ELEVENLABS_API_KEY: <optional>
-```
-
-### IBM Code Engine
-
-**Required Environment Variables**:
-
-```bash
-# Same as Kubernetes, but:
-COLLECTIONDB_HOST=<cloud-postgres-host>
-MILVUS_HOST=<cloud-milvus-host>
-
-# Code Engine specific
-WEB_CONCURRENCY=4  # Number of worker processes
-PORT=8080          # Code Engine listens on 8080
 ```
 
 ---
@@ -375,7 +361,7 @@ kubectl get svc rag-modulo-postgres-rw -n rag-modulo
 **Solution**: Verify Milvus configuration:
 
 ```bash
-# Check Milvus cluster (ROKS)
+# Check Milvus cluster (Kubernetes/OpenShift)
 oc get milvus my-release -n rag-modulo
 
 # Test connectivity
@@ -387,6 +373,5 @@ nc -zv $MILVUS_HOST $MILVUS_PORT
 ## References
 
 - [Deployment Guide](./kubernetes.md)
-- [ROKS Troubleshooting](./roks-troubleshooting.md)
 - [Secret Management](../development/secret-management.md)
 - [Configuration Settings](../configuration.md)
