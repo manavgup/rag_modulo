@@ -42,7 +42,6 @@ const LightweightSearchInterface: React.FC = () => {
   const [summaryLoading, setSummaryLoading] = useState(false);
 
   // Conversation management state
-  const [conversations, setConversations] = useState<ConversationSession[]>([]);
   const [currentConversation, setCurrentConversation] = useState<ConversationSession | null>(null);
 
   // Structured output toggle
@@ -124,7 +123,6 @@ const LightweightSearchInterface: React.FC = () => {
 
       try {
         const conversationsData = await apiClient.getConversations(undefined, currentCollectionId);
-        setConversations(conversationsData);
 
         // Check if we're in "new conversation" mode from location state
         const isNewConversationMode = location.state?.newConversation === true;
