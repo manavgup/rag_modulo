@@ -10,6 +10,7 @@ import asyncio
 import logging
 import os
 import re
+import time
 from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Any
@@ -23,6 +24,7 @@ from transformers import AutoTokenizer, PreTrainedTokenizerBase
 from core.config import Settings
 from core.identity_service import IdentityService
 from rag_solution.data_ingestion.base_processor import BaseProcessor
+from rag_solution.data_ingestion.ingestion_timing import ParseStageTiming
 from vectordbs.data_types import Document, DocumentChunk, DocumentChunkMetadata, DocumentMetadata
 
 logger = logging.getLogger(__name__)
@@ -149,25 +151,33 @@ class DoclingProcessor(BaseProcessor):
         if self.converter is None:
             raise ImportError("Docling DocumentConverter not available")
 
-        # Convert document using Docling (CPU-heavy; must not run on the event loop)
+        convert_started = time.perf_counter()
         result = self.converter.convert(file_path)
+        convert_seconds = time.perf_counter() - convert_started
 
         self._drop_unmapped_glyphs(result.document)
 
         metadata = self._extract_docling_metadata(result.document, file_path)
+        chunk_started = time.perf_counter()
         chunks = self._convert_to_chunks(result.document, document_id)
+        chunking_seconds = time.perf_counter() - chunk_started
 
         metadata.total_chunks = len(chunks)
         logger.info(
             "Docling produced %d chunks for document %s (%s)", len(chunks), document_id, os.path.basename(file_path)
         )
 
+        parse_stages = ParseStageTiming(
+            docling_convert_seconds=convert_seconds,
+            chunking_seconds=chunking_seconds,
+        )
         return Document(
             name=os.path.basename(file_path),
             document_id=document_id,
             chunks=chunks,
             path=file_path,
             metadata=metadata,
+            ingestion_timing={"_parse_stages": parse_stages.as_dict()},
         )
 
     async def process(self, file_path: str, document_id: str) -> AsyncIterator[Document]:

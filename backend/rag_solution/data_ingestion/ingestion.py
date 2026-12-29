@@ -7,6 +7,7 @@ and storing them in vector databases for retrieval.
 import asyncio
 import logging
 import multiprocessing
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -14,8 +15,21 @@ from core.config import Settings, get_settings
 from core.custom_exceptions import DocumentStorageError
 from core.identity_service import IdentityService
 from rag_solution.data_ingestion.document_processor import DocumentProcessor
+from rag_solution.data_ingestion.ingestion_timing import (
+    STAGE_DOCLING_CONVERT,
+    STAGE_EMBEDDING,
+    IngestionTimingBatch,
+    allocate_proportional,
+    apply_parse_timing,
+    attach_timing_to_documents,
+    chunk_counts_for_document_ids,
+    finalize_totals,
+    log_file_timing,
+    page_count_for_document,
+    parse_stages_from_document,
+)
 from vectordbs.data_types import Document
-from vectordbs.utils.embeddings import get_embeddings_for_vector_store
+from vectordbs.utils.embeddings import get_embeddings_for_vector_store, plan_embedding_request_stats
 from vectordbs.vector_store import VectorStore
 
 # Configure logging
@@ -54,10 +68,16 @@ def _collect_documents_sync(settings: Settings, file_path: str, document_id: str
 
     async def _collect() -> list[Document]:
         documents: list[Document] = []
+        parse_started = time.perf_counter()
         with multiprocessing.Manager() as manager:
             processor = DocumentProcessor(manager, settings)
             async for document in processor.process_document(file_path, document_id):
                 documents.append(document)
+        parse_wall_seconds = time.perf_counter() - parse_started
+        for document in documents:
+            base = dict(document.ingestion_timing or {})
+            base["_parse_wall_seconds"] = parse_wall_seconds
+            document.ingestion_timing = base
         return documents
 
     return asyncio.run(_collect())
@@ -78,6 +98,7 @@ class DocumentStore:
         self.vector_store = vector_store
         self.collection_name = collection_name
         self.documents: list[Document] = []
+        self.last_ingestion_timings: list[dict[str, Any]] = []
 
     def _embed_documents_batch(self, documents: list[Document]) -> list[Document]:
         """Embed all chunks from all documents in a single batch operation."""
@@ -136,13 +157,29 @@ class DocumentStore:
 
         return documents
 
-    async def load_documents(self, data_source: list[str], document_ids: list[str] | None = None) -> list[Document]:
-        """Load documents from the specified data source and ingest them into the vector store.
+    def _record_parse_results(
+        self,
+        batch: IngestionTimingBatch,
+        _file_path: str,
+        document_id: str,
+        documents: list[Document],
+        parse_wall_seconds: float,
+    ) -> None:
+        report = batch.reports.get(document_id)
+        if report is None:
+            return
+        parse_stages = None
+        for document in documents:
+            if document.document_id == document_id:
+                parse_stages = parse_stages_from_document(document)
+                if parse_stages is not None:
+                    break
+        apply_parse_timing(report, parse_wall_seconds, parse_stages)
+        report.chunk_count = chunk_counts_for_document_ids(documents, [document_id])[document_id]
+        report.page_count = page_count_for_document(documents, document_id)
 
-        Args:
-            data_source: List of file paths to process
-            document_ids: Optional list of document IDs to use (must match data_source length)
-        """
+    async def load_documents(self, data_source: list[str], document_ids: list[str] | None = None) -> list[Document]:
+        """Load documents from the specified data source and ingest them into the vector store."""
         try:
             processed_documents = await self.ingest_documents(data_source, document_ids)
             self.documents.extend(processed_documents)
@@ -156,7 +193,9 @@ class DocumentStore:
             logger.error("Error ingesting documents: %s", e, exc_info=True)
             raise
 
-    async def _process_files(self, file_paths: list[str], document_ids: list[str] | None) -> list[Document]:
+    async def _process_files(
+        self, file_paths: list[str], document_ids: list[str] | None, batch: IngestionTimingBatch
+    ) -> list[Document]:
         """Parse files sequentially or with a bounded thread pool.
 
         When concurrency is 1, retain the legacy single-processor sequential path.
@@ -176,12 +215,19 @@ class DocumentStore:
                 for file_path, document_id in zip(file_paths, resolved_ids, strict=True):
                     logger.info("Processing file: %s", file_path)
                     logger.info("Using document_id: %s for file: %s", document_id, file_path)
+                    file_docs: list[Document] = []
+                    parse_started = time.perf_counter()
                     try:
                         async for document in processor.process_document(file_path, document_id):
+                            file_docs.append(document)
                             processed_documents.append(document)
                     except Exception as e:
+                        batch.mark_failed(document_id, STAGE_DOCLING_CONVERT, str(e))
                         logger.error("Error processing file %s: %s", file_path, e, exc_info=True)
                         raise
+                    self._record_parse_results(
+                        batch, file_path, document_id, file_docs, time.perf_counter() - parse_started
+                    )
             return processed_documents
 
         logger.info(
@@ -205,11 +251,19 @@ class DocumentStore:
                 per_file_results = await asyncio.gather(*tasks)
             except Exception as e:
                 logger.error("Error during concurrent document processing: %s", e, exc_info=True)
+                for document_id in resolved_ids:
+                    batch.mark_failed(document_id, STAGE_DOCLING_CONVERT, str(e))
                 raise
 
         processed_documents = []
-        for documents in per_file_results:
+        for file_path, document_id, documents in zip(file_paths, resolved_ids, per_file_results, strict=True):
             processed_documents.extend(documents)
+            parse_wall = 0.0
+            for doc in documents:
+                if doc.document_id == document_id and isinstance(doc.ingestion_timing, dict):
+                    parse_wall = float(doc.ingestion_timing.get("_parse_wall_seconds", 0.0))
+                    break
+            self._record_parse_results(batch, file_path, document_id, documents, parse_wall)
         return processed_documents
 
     async def ingest_documents(self, file_paths: list[str], document_ids: list[str] | None = None) -> list[Document]:
@@ -225,16 +279,79 @@ class DocumentStore:
                 f"document_ids length ({len(document_ids)}) must match file_paths length ({len(file_paths)})"
             )
 
-        # Phase 1: Process all documents (structure only, no embeddings)
-        processed_documents = await self._process_files(file_paths, document_ids)
+        resolved_ids = [
+            document_ids[i] if document_ids else IdentityService.generate_document_id() for i in range(len(file_paths))
+        ]
+        timing_batch = IngestionTimingBatch()
+        for file_path, document_id in zip(file_paths, resolved_ids, strict=True):
+            timing_batch.register_file(file_path, document_id)
 
-        # Phase 2/3: Embed + store off the event loop so status polling stays responsive (#868)
-        if processed_documents:
-            logger.info("Generating embeddings for %d documents", len(processed_documents))
-            processed_documents = await asyncio.to_thread(self._embed_documents_batch, processed_documents)
-            await asyncio.to_thread(self.store_documents_in_vector_store, processed_documents)
+        processed_documents: list[Document] = []
+        try:
+            # Phase 1: Process all documents (structure only, no embeddings)
+            processed_documents = await self._process_files(file_paths, document_ids, timing_batch)
 
+            # Phase 2/3: Embed + store off the event loop so status polling stays responsive (#868)
+            if processed_documents:
+                all_texts = [chunk.text for doc in processed_documents for chunk in doc.chunks]
+                request_count, batch_size = plan_embedding_request_stats(all_texts, self.settings)
+                for report in timing_batch.reports.values():
+                    report.embedding_request_count = request_count
+                    report.embedding_batch_size = batch_size
+
+                logger.info("Generating embeddings for %d documents", len(processed_documents))
+                embed_started = time.perf_counter()
+
+                def _embed() -> list[Document]:
+                    return self._embed_documents_batch(processed_documents)
+
+                processed_documents = await asyncio.to_thread(_embed)
+                embed_seconds = time.perf_counter() - embed_started
+
+                store_started = time.perf_counter()
+
+                def _store() -> None:
+                    self.store_documents_in_vector_store(processed_documents)
+
+                await asyncio.to_thread(_store)
+                store_seconds = time.perf_counter() - store_started
+
+                ordered_reports = [
+                    timing_batch.reports[doc_id] for doc_id in resolved_ids if doc_id in timing_batch.reports
+                ]
+                weights = [report.chunk_count for report in ordered_reports]
+                for report, share in zip(
+                    ordered_reports, allocate_proportional(embed_seconds, weights), strict=True
+                ):
+                    report.embedding_seconds = share
+                for report, share in zip(
+                    ordered_reports, allocate_proportional(store_seconds, weights), strict=True
+                ):
+                    report.vector_store_insert_seconds = share
+        except Exception as exc:
+            stage = STAGE_EMBEDDING if processed_documents else STAGE_DOCLING_CONVERT
+            for document_id in resolved_ids:
+                report = timing_batch.reports.get(document_id)
+                if report and report.failed_stage is None:
+                    timing_batch.mark_failed(document_id, stage, str(exc))
+            self._finalize_timing_batch(processed_documents, timing_batch, resolved_ids)
+            raise
+
+        self._finalize_timing_batch(processed_documents, timing_batch, resolved_ids)
         return processed_documents
+
+    def _finalize_timing_batch(
+        self,
+        processed_documents: list[Document],
+        timing_batch: IngestionTimingBatch,
+        resolved_ids: list[str],
+    ) -> None:
+        ordered_reports = [timing_batch.reports[doc_id] for doc_id in resolved_ids if doc_id in timing_batch.reports]
+        finalize_totals(ordered_reports)
+        attach_timing_to_documents(processed_documents, timing_batch.reports)
+        self.last_ingestion_timings = [report.to_metadata_dict() for report in ordered_reports]
+        for report in ordered_reports:
+            log_file_timing(report)
 
     def store_documents_in_vector_store(self, documents: list[Document]) -> None:
         """Store documents in the vector store."""

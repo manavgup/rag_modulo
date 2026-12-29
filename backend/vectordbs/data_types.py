@@ -193,6 +193,7 @@ class Document(BaseModel):
     chunks: list[DocumentChunk]
     path: str | None = ""
     metadata: DocumentMetadata | None = None
+    ingestion_timing: dict[str, Any] | None = None
 
     @property
     def id(self) -> str | None:

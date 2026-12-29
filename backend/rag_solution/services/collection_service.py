@@ -533,7 +533,7 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
             ) from e
 
     def _record_processing_metadata(self, processed_documents: list[Document], collection_id: UUID4) -> None:
-        """Persist which processor produced each document and how many chunks it created."""
+        """Persist which processor produced each document, chunk counts, and optional timing."""
         from rag_solution.models.file import File
 
         updated = False
@@ -548,11 +548,14 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
             if record is None:
                 continue
             existing = dict(record.file_metadata) if isinstance(record.file_metadata, dict) else {}
-            record.file_metadata = {  # type: ignore[assignment]
+            payload = {
                 **existing,
                 "producer": doc.metadata.producer,
                 "total_chunks": len(doc.chunks),
             }
+            if isinstance(doc.ingestion_timing, dict) and doc.ingestion_timing:
+                payload["ingestion_timing"] = doc.ingestion_timing
+            record.file_metadata = payload  # type: ignore[assignment]
             updated = True
         if updated:
             self.db.commit()

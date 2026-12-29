@@ -9,6 +9,7 @@ from rag_solution.data_ingestion.ingestion import (
     DocumentStore,
     resolve_ingestion_file_concurrency,
 )
+from rag_solution.data_ingestion.ingestion_timing import IngestionTimingBatch
 from vectordbs.data_types import Document
 
 pytestmark = pytest.mark.unit
@@ -61,7 +62,7 @@ async def test_process_files_sequential_uses_single_processor():
         patch("rag_solution.data_ingestion.ingestion.IdentityService.generate_document_id", return_value="d1"),
     ):
         mock_manager.return_value.__enter__.return_value = MagicMock()
-        result = await store._process_files(["/tmp/a.pdf"], None)
+        result = await store._process_files(["/tmp/a.pdf"], None, IngestionTimingBatch())
 
     assert result == docs
     mock_proc.assert_called_once()
@@ -89,6 +90,7 @@ async def test_process_files_concurrent_preserves_order_and_isolates_processors(
         result = await store._process_files(
             ["/tmp/first.pdf", "/tmp/second.pdf"],
             ["id-first", "id-second"],
+            IngestionTimingBatch(),
         )
 
     assert [doc.document_id for doc in result] == ["id-first", "id-second"]
@@ -108,7 +110,7 @@ async def test_process_files_concurrent_propagates_worker_errors():
         patch("rag_solution.data_ingestion.ingestion._collect_documents_sync", side_effect=boom),
         pytest.raises(RuntimeError, match="parse failed"),
     ):
-        await store._process_files(["/tmp/a.pdf", "/tmp/b.pdf"], ["a", "b"])
+        await store._process_files(["/tmp/a.pdf", "/tmp/b.pdf"], ["a", "b"], IngestionTimingBatch())
 
 
 def test_settings_reject_non_positive_ingestion_concurrency():
