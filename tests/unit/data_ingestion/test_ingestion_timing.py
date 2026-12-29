@@ -103,15 +103,49 @@ async def test_ingest_documents_sequential_records_all_stages(caplog):
 
 
 @pytest.mark.asyncio
+async def test_concurrent_process_files_records_per_file_parse_timing():
+    """Concurrent INGESTION_FILE_CONCURRENCY path records timing via _collect_documents_sync."""
+    settings = SimpleNamespace(ingestion_file_concurrency=2, embedding_batch_size=16)
+    store = DocumentStore(MagicMock(), "col", settings)
+    batch = IngestionTimingBatch()
+    batch.register_file("/tmp/first.pdf", "id-first")
+    batch.register_file("/tmp/second.pdf", "id-second")
+
+    def fake_collect(_settings, file_path, document_id):
+        chunks = 1 if document_id == "id-first" else 3
+        doc = _document(document_id, chunks=chunks, pages=4)
+        doc.ingestion_timing = {
+            **(doc.ingestion_timing or {}),
+            "_parse_wall_seconds": 2.0 if document_id == "id-first" else 4.0,
+        }
+        return [doc]
+
+    with patch("rag_solution.data_ingestion.ingestion._collect_documents_sync", side_effect=fake_collect):
+        await store._process_files(
+            ["/tmp/first.pdf", "/tmp/second.pdf"],
+            ["id-first", "id-second"],
+            batch,
+        )
+
+    first = batch.reports["id-first"]
+    second = batch.reports["id-second"]
+    assert first.docling_convert_seconds == pytest.approx(1.5)
+    assert first.chunking_seconds == pytest.approx(0.25)
+    assert second.chunk_count == 3
+    assert second.page_count == 4
+
+
+@pytest.mark.asyncio
 async def test_ingest_documents_concurrent_path_attaches_timing():
     settings = SimpleNamespace(ingestion_file_concurrency=2, embedding_batch_size=16)
     store = DocumentStore(MagicMock(), "col", settings)
 
-    async def _fake_process(_paths, _ids, _batch):
-        return [_document("id-first", chunks=1), _document("id-second", chunks=3)]
+    def fake_collect(_settings, _file_path, document_id):
+        chunks = 1 if document_id == "id-first" else 3
+        return [_document(document_id, chunks=chunks)]
 
     with (
-        patch.object(store, "_process_files", side_effect=_fake_process),
+        patch("rag_solution.data_ingestion.ingestion._collect_documents_sync", side_effect=fake_collect),
         patch.object(store, "_embed_documents_batch", side_effect=lambda d: d),
         patch("rag_solution.data_ingestion.ingestion.plan_embedding_request_stats", return_value=(1, 16)),
         patch.object(store, "store_documents_in_vector_store"),
@@ -119,7 +153,9 @@ async def test_ingest_documents_concurrent_path_attaches_timing():
         await store.ingest_documents(["/tmp/first.pdf", "/tmp/second.pdf"], ["id-first", "id-second"])
 
     assert len(store.last_ingestion_timings) == 2
+    assert store.last_ingestion_timings[0]["chunk_count"] == 1
     assert store.last_ingestion_timings[1]["chunk_count"] == 3
+    assert store.last_ingestion_timings[1]["total_seconds"] > 0
 
 
 @pytest.mark.asyncio

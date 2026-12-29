@@ -18,7 +18,6 @@ from rag_solution.data_ingestion.document_processor import DocumentProcessor
 from rag_solution.data_ingestion.ingestion_timing import (
     STAGE_DOCLING_CONVERT,
     STAGE_EMBEDDING,
-    STAGE_VECTOR_STORE,
     IngestionTimingBatch,
     allocate_proportional,
     apply_parse_timing,
@@ -61,7 +60,11 @@ def resolve_ingestion_file_concurrency(settings: Settings, file_count: int) -> i
 
 
 def _collect_documents_sync(settings: Settings, file_path: str, document_id: str) -> list[Document]:
-    """Parse one file in a worker thread with an isolated DocumentProcessor."""
+    """Parse one file in a worker thread with an isolated DocumentProcessor.
+
+    Docling's DocumentConverter is not assumed thread-safe, so each concurrent
+    file gets its own processor/converter rather than sharing one instance.
+    """
 
     async def _collect() -> list[Document]:
         documents: list[Document] = []
@@ -193,7 +196,13 @@ class DocumentStore:
     async def _process_files(
         self, file_paths: list[str], document_ids: list[str] | None, batch: IngestionTimingBatch
     ) -> list[Document]:
-        """Parse files sequentially or with a bounded thread pool."""
+        """Parse files sequentially or with a bounded thread pool.
+
+        When concurrency is 1, retain the legacy single-processor sequential path.
+        When concurrency is greater than 1, each file runs in its own worker with an
+        isolated DocumentProcessor so Docling converters are never shared across threads.
+        Output order matches ``file_paths`` so document_id alignment stays stable.
+        """
         concurrency = resolve_ingestion_file_concurrency(self.settings, len(file_paths))
         resolved_ids = [
             document_ids[i] if document_ids else IdentityService.generate_document_id() for i in range(len(file_paths))
@@ -242,7 +251,8 @@ class DocumentStore:
                 per_file_results = await asyncio.gather(*tasks)
             except Exception as e:
                 logger.error("Error during concurrent document processing: %s", e, exc_info=True)
-                batch.mark_failed(resolved_ids[0], STAGE_DOCLING_CONVERT, str(e))
+                for document_id in resolved_ids:
+                    batch.mark_failed(document_id, STAGE_DOCLING_CONVERT, str(e))
                 raise
 
         processed_documents = []
@@ -278,8 +288,10 @@ class DocumentStore:
 
         processed_documents: list[Document] = []
         try:
+            # Phase 1: Process all documents (structure only, no embeddings)
             processed_documents = await self._process_files(file_paths, document_ids, timing_batch)
 
+            # Phase 2/3: Embed + store off the event loop so status polling stays responsive (#868)
             if processed_documents:
                 all_texts = [chunk.text for doc in processed_documents for chunk in doc.chunks]
                 request_count, batch_size = plan_embedding_request_stats(all_texts, self.settings)
@@ -304,7 +316,9 @@ class DocumentStore:
                 await asyncio.to_thread(_store)
                 store_seconds = time.perf_counter() - store_started
 
-                ordered_reports = [timing_batch.reports[doc_id] for doc_id in resolved_ids if doc_id in timing_batch.reports]
+                ordered_reports = [
+                    timing_batch.reports[doc_id] for doc_id in resolved_ids if doc_id in timing_batch.reports
+                ]
                 weights = [report.chunk_count for report in ordered_reports]
                 for report, share in zip(
                     ordered_reports, allocate_proportional(embed_seconds, weights), strict=True
