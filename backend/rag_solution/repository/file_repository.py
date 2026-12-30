@@ -52,6 +52,30 @@ class FileRepository:
             logger.error(f"Error getting file record {file_id}: {e!s}")
             raise
 
+    def get_file_by_document_id(self, collection_id: UUID4, document_id: str) -> FileOutput:
+        try:
+            file = (
+                self.db.query(File)
+                .filter(File.collection_id == collection_id, File.document_id == document_id)
+                .first()
+            )
+            if not file:
+                raise NotFoundError(
+                    resource_type="File",
+                    identifier=f"document_id {document_id} in collection {collection_id}",
+                )
+            return self._file_to_output(file)
+        except (NotFoundError, AlreadyExistsError, ValidationError):
+            raise
+        except Exception as e:
+            logger.error(
+                "Error getting file by document_id %s in collection %s: %s",
+                document_id,
+                collection_id,
+                e,
+            )
+            raise
+
     def get_file(self, collection_id: UUID4, filename: str) -> FileOutput:
         try:
             file = self.db.query(File).filter(File.collection_id == collection_id, File.filename == filename).first()
