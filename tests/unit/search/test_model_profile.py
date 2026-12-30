@@ -59,3 +59,16 @@ def test_question_exceeds_context_with_oversized_input() -> None:
 def test_reserved_output_tokens_deep_without_thinking() -> None:
     profile = QWEN3_LOCAL_E2E_PROFILE.model_copy()
     assert reserved_output_tokens(profile, GenerationMode.deep) == profile.answer_tokens
+
+def test_validate_budget_rejects_negative_and_zero_context() -> None:
+    profile = ModelProfile(
+        model_id="bad",
+        tokenizer_name="wordlevel_whitespace",
+        context_tokens=0,
+        answer_tokens=-500,
+        history_tokens=-100,
+        supports_thinking=False,
+        thinking_budget_tokens=-10,
+    )
+    with pytest.raises(ConfigurationError):
+        profile.validate_budget()
