@@ -313,7 +313,11 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
         # Remove "Answer:" prefix if present
         cleaned = re.sub(r"^(Answer|Response|Result):\s*", "", cleaned, flags=re.IGNORECASE)
 
-        # Remove thinking tags if present (from CoT leakage)
+        from rag_solution.search.thinking_channels import strip_thinking_channels, thinking_channel_incomplete
+
+        if thinking_channel_incomplete(cleaned):
+            raise ValueError("Model output contains incomplete thinking channel")
+        cleaned = strip_thinking_channels(cleaned)
         cleaned = re.sub(r"<thinking>.*?</thinking>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
 
         # Remove extra whitespace

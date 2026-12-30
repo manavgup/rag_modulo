@@ -217,11 +217,6 @@ class TestReasoningMode:
             f"deep profile was not explicitly rejected as unsupported: {response.text}",
         )
 
-    @pytest.mark.xfail(
-        reason="R02: native unclosed thinking markup leaks into the final answer",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_unclosed_native_thinking_is_never_returned_as_success(self, search_harness):
         h = search_harness
         h.model.generate_text.return_value = "<think>UNFINISHED_PRIVATE_REASONING"
@@ -233,11 +228,6 @@ class TestReasoningMode:
         )
         assert not h.rows()
 
-    @pytest.mark.xfail(
-        reason="R02: native closed thinking markup leaks into visible answer",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_closed_native_thinking_is_stripped_from_answer(self, search_harness):
         h = search_harness
         h.model.generate_text.return_value = "<think>PRIVATE_REASONING</think>Final user-visible answer."
