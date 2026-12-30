@@ -8,16 +8,22 @@ on:
         type: boolean
         default: false
       skip_azure:
-        description: "Skip Azure E2E (debugging only)"
+        description: "Skip Azure E2E (Stage 7 default: AWS-only)"
         type: boolean
-        default: false
+        default: true
+      stage7_one_collection:
+        description: "Stage 7: one collection with IBM 2024/2025 + RBC 2025"
+        type: boolean
+        default: true
   push:
     branches:
       - "cursor/cloud-e2e-acceptance-*"
+      - "cursor/stage-7-cloud-e2e-aws-*"
     paths:
       - ".github/workflows/cloud-e2e-acceptance.yml"
       - "cloud-e2e/**"
       - "backend/**"
+      - "frontend/**"
 
 concurrency:
   group: cloud-e2e-${{ github.ref }}
