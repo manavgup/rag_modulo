@@ -65,10 +65,6 @@ KNOWN_SKIPS = {
         "test_original_follow_up_is_used_for_generation_and_persistence",
     ),
     (
-        "tests.unit.spec.test_search_simple_architecture.TestGenerationFailure",
-        "test_provider_failure_does_not_return_successful_answer",
-    ),
-    (
         "tests.unit.spec.test_search_simple_architecture.TestReasoningMode",
         "test_deep_mode_on_unsupported_profile_returns_explicit_422",
     ),
