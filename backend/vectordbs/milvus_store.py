@@ -755,9 +755,12 @@ class MilvusStore(VectorStore):
                 chunk_number=chunk_number,
             )
             metadata = apply_decoded_location(base_metadata, location_raw)
-            if metadata.page_numbers is None and decode_chunk_location(location_raw)["page_numbers"] is None:
-                if page_number:
-                    metadata = metadata.model_copy(update={"page_numbers": [int(page_number)]})
+            if (
+                metadata.page_numbers is None
+                and decode_chunk_location(location_raw)["page_numbers"] is None
+                and page_number
+            ):
+                metadata = metadata.model_copy(update={"page_numbers": [int(page_number)]})
 
             # Create DocumentChunkWithScore
             chunk = DocumentChunkWithScore(
