@@ -71,7 +71,6 @@ const builtSources = [
     return charlie;
   })(),
 ];
-
 test.describe('Source PDF viewer', () => {
   test.beforeEach(async ({ page }) => {
     const assistantMessage = {
