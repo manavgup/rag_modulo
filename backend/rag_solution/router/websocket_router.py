@@ -23,6 +23,7 @@ from core.mock_auth import (
     is_mock_token,
 )
 from rag_solution.core.dependencies import get_conversation_service
+from rag_solution.core.exceptions import NotFoundError
 from rag_solution.file_management.database import get_db
 from rag_solution.schemas.conversation_schema import (
     ConversationMessageInput,
@@ -173,6 +174,7 @@ async def _process_chat_message(
     session_id: str,
     content: str,
     conversation_service: ConversationService,
+    user_id: str,
 ) -> None:
     """Process a chat message and send response.
 
@@ -181,7 +183,25 @@ async def _process_chat_message(
         session_id: The session ID
         content: The message content
         conversation_service: The conversation service instance
+        user_id: Authenticated user id for the WebSocket connection
     """
+    # Same ownership gate as HTTP POST /conversations/{id}/messages — before any processing ack.
+    # get_session also fails closed for unknown ids (NotFoundError); collection access then runs
+    # on the search path under the authenticated owner's identity.
+    try:
+        await conversation_service.get_session(UUID(session_id), UUID(user_id))
+    except NotFoundError:
+        await websocket.send_text(
+            json.dumps(
+                {
+                    "type": "error",
+                    "session_id": session_id,
+                    "message": "Access denied: You do not own this conversation session",
+                }
+            )
+        )
+        return
+
     # Create message input
     message_input = ConversationMessageInput(
         session_id=UUID(session_id),
@@ -333,7 +353,7 @@ async def websocket_endpoint(
 
                     # Process the message through the conversation service
                     try:
-                        await _process_chat_message(websocket, session_id, content, conversation_service)
+                        await _process_chat_message(websocket, session_id, content, conversation_service, user_id)
 
                     except (ValueError, KeyError, AttributeError) as e:
                         logger.error("WebSocket: Error processing message: %s", str(e), exc_info=True)
