@@ -13,6 +13,7 @@ from xml.etree import ElementTree
 MINIMUM_PASSES = 2316
 DEPRECATION = "tests.unit.services.test_conversation_service_deprecation"
 PERFORMANCE = "tests.unit.services.test_conversation_service_performance"
+# Spec acceptance xfails (docs/specs/search-target-architecture.md, PR #906).
 # Existing skips only. Their exact reasons are recorded in the JUnit artifact
 # and the -rs log. New skips require investigation, not automatic acceptance.
 KNOWN_SKIPS = {
@@ -46,6 +47,70 @@ KNOWN_SKIPS = {
             "test_get_session_response_time_under_5ms",
             "test_cached_entities_performance_improvement",
         )
+    ),
+    (
+        "tests.unit.spec.test_search_atomicity_and_grounding.TestAtomicTurn",
+        "test_failed_assistant_insert_rolls_back_user_message",
+    ),
+    (
+        "tests.unit.spec.test_search_atomicity_and_grounding.TestGroundedPromptEvidence",
+        "test_omitted_chunk_cannot_be_returned_as_citation",
+    ),
+    (
+        "tests.unit.spec.test_search_atomicity_and_grounding.TestGroundedPromptEvidence",
+        "test_reported_sources_and_provenance_match_actual_prompt",
+    ),
+    (
+        "tests.unit.spec.test_search_simple_architecture.TestConversationFlow",
+        "test_first_turn_executes_pipeline_without_rewrite",
+    ),
+    (
+        "tests.unit.spec.test_search_simple_architecture.TestConversationFlow",
+        "test_history_slice_includes_newest_complete_qa_without_changing_saved_transcript",
+    ),
+    (
+        "tests.unit.spec.test_search_simple_architecture.TestConversationFlow",
+        "test_original_follow_up_is_used_for_generation_and_persistence",
+    ),
+    (
+        "tests.unit.spec.test_search_simple_architecture.TestGenerationFailure",
+        "test_provider_failure_does_not_return_successful_answer",
+    ),
+    (
+        "tests.unit.spec.test_search_simple_architecture.TestGrounding",
+        "test_empty_retrieval_returns_without_answer_generation",
+    ),
+    (
+        "tests.unit.spec.test_search_simple_architecture.TestPromptBudget",
+        "test_current_question_over_context_window_is_rejected_without_generation",
+    ),
+    (
+        "tests.unit.spec.test_search_simple_architecture.TestPromptBudget",
+        "test_final_prompt_fits_context_and_does_not_split_oversized_chunk",
+    ),
+    (
+        "tests.unit.spec.test_search_simple_architecture.TestPromptBudget",
+        "test_retrieved_but_no_chunk_fits_returns_no_evidence_without_generation",
+    ),
+    (
+        "tests.unit.spec.test_search_simple_architecture.TestReasoningMode",
+        "test_closed_native_thinking_is_stripped_from_answer",
+    ),
+    (
+        "tests.unit.spec.test_search_simple_architecture.TestReasoningMode",
+        "test_deep_mode_on_unsupported_profile_returns_explicit_422",
+    ),
+    (
+        "tests.unit.spec.test_search_simple_architecture.TestReasoningMode",
+        "test_unclosed_native_thinking_is_never_returned_as_success",
+    ),
+    (
+        "tests.unit.spec.test_search_simple_architecture.TestRetiredProcessRoutes",
+        "test_legacy_process_endpoint_is_not_callable",
+    ),
+    (
+        "tests.unit.spec.test_search_simple_architecture.TestSecurityBoundary",
+        "test_revoked_collection_access_denied_before_any_side_effect",
     ),
 }
 
