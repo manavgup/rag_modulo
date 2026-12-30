@@ -25,6 +25,7 @@ from rag_solution.schemas.conversation_schema import ConversationMessageInput, M
 from rag_solution.schemas.llm_parameters_schema import LLMParametersInput
 from rag_solution.schemas.prompt_template_schema import PromptTemplateOutput, PromptTemplateType
 from rag_solution.schemas.search_schema import SearchInput, SearchOutput
+from rag_solution.search.response_schema import SearchResponse
 from rag_solution.services.conversation_context_service import ConversationContextService
 from rag_solution.services.conversation_service import ConversationService
 from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
@@ -50,7 +51,13 @@ class UnsupportedCitationError(AssertionError):
 
 @pytest.fixture
 def spec_atomicity_db():
-    engine = create_engine("sqlite+pysqlite:///:memory:")
+    from sqlalchemy.pool import StaticPool
+
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     with engine.connect() as conn:
         conn.exec_driver_sql("PRAGMA foreign_keys=ON")
     tables = [LLMProvider, User, Collection, ConversationSession, ConversationMessage, ConversationSummary]
@@ -72,7 +79,10 @@ def spec_atomicity_db():
 
 
 async def _submit_turn(engine, uid, sid):
-    """Use the registered production handler with real conversation service and repository."""
+    """Use the registered production handler with real conversation service and repository.
+
+    Thin HTTP chat lands in 3c; 3d exercises save_turn through the orchestrator path.
+    """
     with Session(engine) as db:
         settings = MagicMock(spec=Settings)
         repo = ConversationRepository(db)
@@ -120,11 +130,6 @@ class TestAtomicTurn:
         ]
 
     @pytest.mark.asyncio
-    @pytest.mark.xfail(
-        reason="C06: SQLite rejects assistant insert after independently committed user insert",
-        strict=True,
-        raises=OrphanedUserMessageError,
-    )
     async def test_failed_assistant_insert_rolls_back_user_message(self, spec_atomicity_db):
         engine, uid, _, sid = spec_atomicity_db
         # Real database failure, not a mocked save_turn or transaction.
@@ -151,11 +156,7 @@ class TestAtomicTurn:
             pass
         # The DB fault must actually occur; do not rely on exposing SQL errors to clients.
         assert len(failures) == 1
-        committed = _committed_turn(engine, sid)
-        # Only the known orphaned-user defect may xfail; all other unexpected DB outcomes fail ordinarily.
-        if committed == [("user", "Fixture question?")]:
-            raise OrphanedUserMessageError(f"C06: durable rows after rejected assistant insert: {committed!r}")
-        assert committed == []
+        assert _committed_turn(engine, sid) == []
 
 
 async def _search_with_capped_context(spec_atomicity_db, answer):
