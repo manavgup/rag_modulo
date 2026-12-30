@@ -19,7 +19,6 @@ from core.config import Settings
 from rag_solution.models import Base, Collection, ConversationMessage, ConversationSession, ConversationSummary, User
 from rag_solution.models.llm_provider import LLMProvider
 from rag_solution.repository.conversation_repository import ConversationRepository
-from rag_solution.router.conversation_router import process_conversation_message
 from rag_solution.schemas.collection_schema import CollectionStatus
 from rag_solution.schemas.conversation_schema import ConversationMessageInput, MessageRole, MessageType
 from rag_solution.schemas.llm_parameters_schema import LLMParametersInput
@@ -91,16 +90,10 @@ async def _submit_turn(engine, uid, sid):
         llm = MagicMock()
         llm.get_user_provider.return_value = None
         orchestrator = MessageProcessingOrchestrator(db, settings, repo, search, context, token, llm)
-        # The controlled search adapter isolates the transaction from external model/network calls.
-        return await process_conversation_message(
-            sid,
-            ConversationMessageInput(
-                session_id=sid, content="Fixture question?", role=MessageRole.USER, message_type=MessageType.QUESTION
-            ),
-            {"uuid": str(uid)},
-            conversation,
-            orchestrator,
+        message = ConversationMessageInput(
+            session_id=sid, content="Fixture question?", role=MessageRole.USER, message_type=MessageType.QUESTION
         )
+        return await orchestrator.process_user_message(message)
 
 
 def _committed_turn(engine, sid):
