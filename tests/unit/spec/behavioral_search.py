@@ -22,6 +22,7 @@ from rag_solution.core.dependencies import (
     get_conversation_service,
     get_current_user,
     get_message_processing_orchestrator,
+    get_search_pipeline,
     get_search_service,
 )
 from rag_solution.models import Base, Collection, ConversationMessage, ConversationSession, ConversationSummary, User
@@ -250,6 +251,11 @@ def search_harness() -> Iterator[SearchHarness]:
         app.dependency_overrides[get_conversation_service] = lambda: conversation
         app.dependency_overrides[get_message_processing_orchestrator] = lambda: orchestrator
         app.dependency_overrides[get_search_service] = lambda: search_service
+        from rag_solution.search.pipeline import SearchPipeline
+
+        app.dependency_overrides[get_search_pipeline] = lambda: SearchPipeline(
+            settings, pipeline, search_service
+        )
         with TestClient(app) as client:
             yield SearchHarness(
                 client,

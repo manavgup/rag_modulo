@@ -12,11 +12,14 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from rag_solution.core.dependencies import (
     AuthenticatedUser,
+    get_search_pipeline,
     get_search_service,
     require_authenticated_user,
     require_collection_access_for_search,
 )
+from rag_solution.search.pipeline import build_pipeline_request_from_search_input
 from rag_solution.schemas.search_schema import SearchInput, SearchOutput
+from rag_solution.search.pipeline import SearchPipeline
 from rag_solution.services.search_service import SearchService
 
 router = APIRouter(prefix="/api/search", tags=["search"])
@@ -39,6 +42,7 @@ async def search(
     search_input: SearchInput,
     user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
     collection_id: Annotated[UUID, Depends(require_collection_access_for_search)],
+    pipeline: Annotated[SearchPipeline, Depends(get_search_pipeline)],
     search_service: Annotated[SearchService, Depends(get_search_service)],
 ) -> SearchOutput:
     """
@@ -60,9 +64,15 @@ async def search(
     try:
         search_input.user_id = user.user_id
         search_input.collection_id = collection_id
+        search_service._validate_search_input(search_input)  # pylint: disable=protected-access
 
-        result: SearchOutput = await search_service.search(search_input)
-        return result
+        config = search_input.config_metadata or {}
+        if config.get("cot_enabled"):
+            return await search_service.search(search_input)
+
+        request, cfg = build_pipeline_request_from_search_input(search_input, pipeline.settings)
+        response = await pipeline.run(request, cfg)
+        return search_service.search_output_from_response(response)
     except HTTPException as he:
         raise he
     except ValueError as ve:
