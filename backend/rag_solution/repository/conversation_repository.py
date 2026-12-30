@@ -27,6 +27,7 @@ from rag_solution.core.exceptions import AlreadyExistsError, NotFoundError
 from rag_solution.models.conversation import ConversationMessage, ConversationSession, ConversationSummary
 from rag_solution.schemas.conversation_schema import (
     ConversationMessageInput,
+    ConversationMessageOutput,
     ConversationSessionInput,
     ConversationSessionOutput,
     ConversationSummaryInput,
@@ -35,7 +36,6 @@ from rag_solution.schemas.conversation_schema import (
     MessageType,
     SummarizationStrategy,
 )
-from rag_solution.schemas.conversation_schema import ConversationMessageOutput
 from rag_solution.search.conversation_history import QAPair
 from rag_solution.search.response_schema import SearchResponse
 

@@ -28,8 +28,8 @@ from rag_solution.core.dependencies import (
 )
 from rag_solution.core.exceptions import NotFoundError, ValidationError
 from rag_solution.file_management.database import get_db
-from rag_solution.repository.conversation_repository import ConversationRepository
 from rag_solution.models.conversation import ConversationSession
+from rag_solution.repository.conversation_repository import ConversationRepository
 from rag_solution.schemas.conversation_schema import (
     ContextSummarizationInput,
     ContextSummarizationOutput,
@@ -47,11 +47,11 @@ from rag_solution.schemas.conversation_schema import (
     SessionStatistics,
     SummarizationConfigInput,
 )
-from rag_solution.services.conversation_service import ConversationService
-from rag_solution.services.conversation_summarization_service import ConversationSummarizationService
 from rag_solution.search.model_profile import GenerationMode, profile_for_runtime
 from rag_solution.search.pipeline import PipelineRequest, SearchPipeline
 from rag_solution.search.pipeline_config import RagPipelineConfig
+from rag_solution.services.conversation_service import ConversationService
+from rag_solution.services.conversation_summarization_service import ConversationSummarizationService
 from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
 
 logger = logging.getLogger(__name__)
@@ -335,6 +335,8 @@ def _config_metadata_from_message(message_data: ConversationMessageInput) -> dic
 
 
 def _generation_mode_from_message(message_data: ConversationMessageInput) -> GenerationMode:
+    if message_data.generation_mode == GenerationMode.deep:
+        return GenerationMode.deep
     config = _config_metadata_from_message(message_data) or {}
     raw_mode = config.get("generation_mode")
     if raw_mode == GenerationMode.deep.value or raw_mode == "deep":
@@ -379,6 +381,11 @@ async def process_conversation_message(
         message_data.session_id = session.id
         mode = _generation_mode_from_message(message_data)
         profile = profile_for_runtime(pipeline.settings)
+        if mode == GenerationMode.deep and not profile.supports_thinking:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Deep generation not supported for this model",
+            )
         cfg = RagPipelineConfig.from_profile(profile)
         history = repo.complete_qa_pairs_newest_first(session.id)
         db.expire_all()

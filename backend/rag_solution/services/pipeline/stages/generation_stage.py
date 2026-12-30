@@ -141,7 +141,7 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
         tokenizer = load_generation_tokenizer(profile)
         fmt = getattr(rag_template, "template_format", None) or getattr(settings, "rag_prompt_template", None)
         template_view = PromptTemplateView(template_format=str(fmt or "EVIDENCE:\n{context}\nQUESTION:\n{question}"))
-        mode = GenerationMode.fast
+        mode = context.search_input.generation_mode or GenerationMode.fast
         from rag_solution.search.conversation_history import QAPair
 
         history_pairs: list[QAPair] = []

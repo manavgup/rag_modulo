@@ -17,19 +17,19 @@ WORKFLOW = ROOT / ".github/workflows/04-pytest.yml"
 @pytest.mark.parametrize(
     ("passes", "skip", "expected"),
     [
-        (2320, None, 0),
-        (2319, None, 1),
+        (2321, None, 0),
+        (2320, None, 1),
         (0, None, 1),
         (
-            2320,
+            2321,
             (
                 "tests.unit.services.test_conversation_service_deprecation",
                 "test_old_conversation_service_emits_deprecation_warning",
             ),
             0,
         ),
-        (2320, ("tests.unit.services.test_conversation_service_deprecation", "test_new_unexpected_skip"), 1),
-        (2320, ("tests.unit.other", "test_skipped"), 1),
+        (2321, ("tests.unit.services.test_conversation_service_deprecation", "test_new_unexpected_skip"), 1),
+        (2321, ("tests.unit.other", "test_skipped"), 1),
     ],
 )
 def test_execution_baseline(tmp_path: Path, passes: int, skip: tuple[str, str] | None, expected: int) -> None:
