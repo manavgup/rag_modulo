@@ -83,7 +83,7 @@ FileMetadata = DocumentMetadata
 class ChunkBBox(BaseModel):
     """Axis-aligned bounding box from Docling provenance (PDF coordinates)."""
 
-    l: float
+    l: float  # noqa: E741
     t: float
     r: float
     b: float
