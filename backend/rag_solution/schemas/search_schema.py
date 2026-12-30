@@ -6,6 +6,7 @@ from pydantic import UUID4, BaseModel, ConfigDict
 
 from rag_solution.schemas.llm_usage_schema import TokenWarning
 from rag_solution.schemas.structured_output_schema import StructuredAnswer
+from rag_solution.search.response_schema import ChunkProvenanceItem, SourceItem
 from vectordbs.data_types import DocumentMetadata, QueryResult
 
 
@@ -58,5 +59,7 @@ class SearchOutput(BaseModel):
     metadata: dict[str, Any] | None = None  # Additional metadata including conversation context
     token_warning: TokenWarning | None = None  # Token usage warning if approaching limits
     structured_answer: StructuredAnswer | None = None  # Structured output with citations when requested
+    sources: list[SourceItem] | None = None
+    chunk_provenance: list[ChunkProvenanceItem] | None = None
 
     model_config = ConfigDict(from_attributes=True)
