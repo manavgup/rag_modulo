@@ -237,42 +237,59 @@ class ConversationService:  # pylint: disable=too-many-instance-attributes,too-m
         return [ConversationMessageOutput.from_db_message(msg) for msg in db_messages]
 
     async def process_user_message(self, message_input: ConversationMessageInput) -> ConversationMessageOutput:
-        """Process a user message and generate a response using integrated Search and CoT services.
+        """Process a user message via SearchPipeline + save_turn (WebSocket entrypoint).
 
-        DEPRECATED: This method will be removed in a future version.
-        Use MessageProcessingOrchestrator.process_user_message() instead.
-
-        This method now delegates to MessageProcessingOrchestrator for better
-        separation of concerns and maintainability.
+        Same pipeline as POST /conversations/{id}/messages. Ownership must already
+        be enforced by the caller (WebSocket auth + session check).
         """
-        import warnings
+        from fastapi import HTTPException
 
-        warnings.warn(
-            "ConversationService.process_user_message() is deprecated. "
-            "Use MessageProcessingOrchestrator instead for better service separation.",
-            DeprecationWarning,
-            stacklevel=2,
+        from rag_solution.search.model_profile import GenerationMode, profile_for_runtime
+        from rag_solution.search.pipeline import PipelineRequest, SearchPipeline
+        from rag_solution.search.pipeline_config import RagPipelineConfig
+
+        session_row = self.repository.get_session_by_id(message_input.session_id)
+        user_id = session_row.user_id
+        collection_id = session_row.collection_id
+
+        mode = GenerationMode.fast
+        if getattr(message_input, "generation_mode", None) == GenerationMode.deep:
+            mode = GenerationMode.deep
+        elif message_input.metadata is not None:
+            dumped = (
+                message_input.metadata.model_dump()
+                if hasattr(message_input.metadata, "model_dump")
+                else dict(message_input.metadata)
+            )
+            config = dumped.get("config_metadata") if isinstance(dumped, dict) else None
+            if isinstance(config, dict) and config.get("generation_mode") == "deep":
+                mode = GenerationMode.deep
+
+        profile = profile_for_runtime(self.settings)
+        if mode == GenerationMode.deep and not profile.supports_thinking:
+            raise HTTPException(status_code=422, detail="Deep generation not supported for this model")
+
+        history = [
+            pair.model_copy(deep=True) for pair in self.repository.complete_qa_pairs_newest_first(session_row.id)
+        ]
+        self.db.rollback()
+
+        search = self.search_service
+        pipeline_service = search.pipeline_service
+        pipeline = SearchPipeline(self.settings, pipeline_service, search)
+        result = await pipeline.run(
+            PipelineRequest(
+                question=message_input.content,
+                collection_id=collection_id,
+                user_id=user_id,
+                session_id=session_row.id,
+                history_pairs=history,
+                generation_mode=mode,
+            ),
+            RagPipelineConfig.from_profile(profile),
         )
-
-        # Delegate to MessageProcessingOrchestrator
-        from rag_solution.services.conversation_context_service import ConversationContextService
-        from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
-
-        # Create required services
-        context_service = ConversationContextService(self.db, self.settings, self.entity_extraction_service)
-
-        orchestrator = MessageProcessingOrchestrator(
-            db=self.db,
-            settings=self.settings,
-            conversation_repository=self.repository,
-            search_service=self.search_service,
-            context_service=context_service,
-            token_tracking_service=self.token_tracking_service,
-            llm_provider_service=self.llm_provider_service,
-            chain_of_thought_service=self.chain_of_thought_service,
-        )
-
-        return await orchestrator.process_user_message(message_input)
+        user_input = message_input.model_copy(update={"session_id": session_row.id})
+        return self.repository.save_turn(session_row.id, user_input, result)
 
     async def get_session_statistics(self, session_id: UUID, user_id: UUID) -> SessionStatistics:
         """Get statistics for a conversation session."""
