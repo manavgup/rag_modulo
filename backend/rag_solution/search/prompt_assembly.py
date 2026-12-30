@@ -71,8 +71,10 @@ def assemble_generation_prompt(
             no_evidence=True,
         )
 
+    # Only chunks with non-empty text are evidence; assign IDs once from this list.
+    usable_candidates = [c for c in candidate_chunks if c.chunk and (c.chunk.text or "").strip()]
     selected: list[QueryResult] = []
-    for chunk in candidate_chunks:
+    for chunk in usable_candidates:
         trial = [*selected, chunk]
         prompt = _build_prompt_text(
             template=template,
@@ -129,13 +131,13 @@ def _format_history(pairs: list[QAPair]) -> str:
 
 
 def _format_chunks_with_labels(chunks: list[QueryResult], sources: list[SourceItem]) -> str:
-    """Format evidence once with [S#] labels (no duplicate excerpt list)."""
+    """Format evidence from the same ordered list used to build ``sources``."""
+    if len(chunks) != len(sources):
+        raise ValueError("sources and chunks must be built from the same list")
     labeled: list[str] = []
-    for index, chunk in enumerate(chunks):
-        if not chunk.chunk or not chunk.chunk.text:
-            continue
-        source_id = sources[index].source_id if index < len(sources) else f"S{index + 1}"
-        labeled.append(f"[{source_id}] {chunk.chunk.text}")
+    for chunk, source in zip(chunks, sources, strict=True):
+        text = chunk.chunk.text if chunk.chunk else ""
+        labeled.append(f"[{source.source_id}] {text}")
     return "\n\n".join(labeled)
 
 
