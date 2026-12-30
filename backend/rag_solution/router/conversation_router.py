@@ -12,16 +12,23 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
 
+from core.custom_exceptions import RepositoryError
 from rag_solution.core.dependencies import (
+    AuthenticatedUser,
+    get_conversation_repository,
     get_conversation_service,
     get_conversation_summarization_service,
     get_current_user,
-    get_message_processing_orchestrator,
+    get_search_pipeline,
+    require_authenticated_user,
     require_owned_session,
 )
 from rag_solution.core.exceptions import NotFoundError, ValidationError
+from rag_solution.file_management.database import get_db
 from rag_solution.models.conversation import ConversationSession
+from rag_solution.repository.conversation_repository import ConversationRepository
 from rag_solution.schemas.conversation_schema import (
     ContextSummarizationInput,
     ContextSummarizationOutput,
@@ -39,9 +46,11 @@ from rag_solution.schemas.conversation_schema import (
     SessionStatistics,
     SummarizationConfigInput,
 )
+from rag_solution.search.model_profile import GenerationMode, profile_for_runtime
+from rag_solution.search.pipeline import PipelineRequest, SearchPipeline
+from rag_solution.search.pipeline_config import RagPipelineConfig
 from rag_solution.services.conversation_service import ConversationService
 from rag_solution.services.conversation_summarization_service import ConversationSummarizationService
-from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
 
 logger = logging.getLogger(__name__)
 
@@ -312,12 +321,36 @@ async def get_conversation_messages(
         ) from e
 
 
+def _config_metadata_from_message(message_data: ConversationMessageInput) -> dict | None:
+    if not message_data.metadata:
+        return None
+    if isinstance(message_data.metadata, dict):
+        raw = message_data.metadata.get("config_metadata")
+        return raw if isinstance(raw, dict) else None
+    dumped = message_data.metadata.model_dump()
+    raw = dumped.get("config_metadata")
+    return raw if isinstance(raw, dict) else None
+
+
+def _generation_mode_from_message(message_data: ConversationMessageInput) -> GenerationMode:
+    if message_data.generation_mode == GenerationMode.deep:
+        return GenerationMode.deep
+    config = _config_metadata_from_message(message_data) or {}
+    raw_mode = config.get("generation_mode")
+    if raw_mode == GenerationMode.deep.value or raw_mode == "deep":
+        return GenerationMode.deep
+    return GenerationMode.fast
+
+
 @router.post("/{session_id}/messages", response_model=ConversationMessageOutput, status_code=status.HTTP_201_CREATED)
 async def process_conversation_message(
     session_id: UUID,
     message_data: ConversationMessageInput,
     session: ConversationSession = Depends(require_owned_session),
-    orchestrator: MessageProcessingOrchestrator = Depends(get_message_processing_orchestrator),
+    user: AuthenticatedUser = Depends(require_authenticated_user),
+    pipeline: SearchPipeline = Depends(get_search_pipeline),
+    repo: ConversationRepository = Depends(get_conversation_repository),
+    db: Session = Depends(get_db),
 ) -> ConversationMessageOutput:
     """Process a user message and generate a response.
 
@@ -344,8 +377,45 @@ async def process_conversation_message(
     """
     try:
         message_data.session_id = session.id
-        response = await orchestrator.process_user_message(message_data, session=session)
-        logger.info("Processed message for session %s, user %s", str(session.id), str(session.user_id))
+        mode = _generation_mode_from_message(message_data)
+        profile = profile_for_runtime(pipeline.settings)
+        if mode == GenerationMode.deep and not profile.supports_thinking:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Deep generation not supported for this model",
+            )
+        cfg = RagPipelineConfig.from_profile(profile)
+        history = repo.complete_qa_pairs_newest_first(session.id)
+        # Materialize history as plain values, then end the read transaction
+        # before retrieval / LLM (spec §9). expire_all() alone does not end it.
+        history = [pair.model_copy(deep=True) for pair in history]
+        session_id = session.id
+        collection_id = session.collection_id
+        user_id = user.user_id
+        db.rollback()
+
+        config_metadata = _config_metadata_from_message(message_data)
+        result = await pipeline.run(
+            PipelineRequest(
+                question=message_data.content,
+                collection_id=collection_id,
+                user_id=user_id,
+                session_id=session_id,
+                history_pairs=history,
+                generation_mode=mode,
+                config_metadata=config_metadata,
+            ),
+            cfg,
+        )
+        user_input = message_data.model_copy(update={"session_id": session_id})
+        try:
+            response = repo.save_turn(session_id, user_input, result)
+        except RepositoryError as error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to save conversation turn",
+            ) from error
+        logger.info("Processed message for session %s, user %s", str(session_id), str(user_id))
         return response
 
     except HTTPException:
@@ -618,62 +688,6 @@ async def bulk_rename_conversations(
 
 
 # Message Management Endpoints
-
-
-@router.post("/{session_id}/process", response_model=ConversationMessageOutput)
-async def process_user_message(
-    session_id: UUID,
-    message_data: ConversationMessageInput,
-    current_user: dict = Depends(get_current_user),
-    conversation_service: ConversationService = Depends(get_conversation_service),
-    orchestrator: MessageProcessingOrchestrator = Depends(get_message_processing_orchestrator),
-) -> ConversationMessageOutput:
-    """Process a user message and generate a response.
-
-    SECURITY: Requires authentication. User must own the session.
-    CRITICAL: This endpoint consumes LLM API tokens and must be protected.
-
-    This is the main endpoint for chat functionality, using MessageProcessingOrchestrator
-    for proper service separation and comprehensive message processing.
-
-    Args:
-        session_id: Conversation session ID
-        message_data: User message to process
-        current_user: Current authenticated user
-        conversation_service: Conversation service dependency
-        orchestrator: Message processing orchestrator
-
-    Returns:
-        Assistant response message
-
-    Raises:
-        HTTPException: For access denied, not found, or processing errors
-    """
-    try:
-        # SECURITY FIX: Verify user owns the session (prevent unauthorized LLM usage)
-        user_id = UUID(current_user["uuid"])
-        session = await conversation_service.get_session(session_id, user_id)
-        if not session:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
-
-        # Ensure session_id matches
-        message_data.session_id = session_id
-
-        # Use MessageProcessingOrchestrator for comprehensive message processing
-        response = await orchestrator.process_user_message(message_data)
-        logger.info("Processed message for session %s for user %s", str(session_id), str(user_id))
-        return response
-
-    except HTTPException:
-        raise
-    except NotFoundError as e:
-        logger.warning("Session not found for message processing: %s", str(e))
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
-    except Exception as e:
-        logger.error("Error processing message: %s", str(e))
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to process message: {e!s}"
-        ) from e
 
 
 # Summarization Endpoints
