@@ -30,9 +30,33 @@ class FollowUpRewriteStage(BaseStage):  # pylint: disable=too-few-public-methods
             return StageResult(success=True, context=context)
 
         try:
-            rewritten = self.pipeline_service.query_rewriter.rewrite(context.search_input.question)
-            context.rewritten_query = rewritten or context.search_input.question
+            rewrite_input = self._question_with_transcript(context.search_input.question, history)
+            rewritten = self.pipeline_service.query_rewriter.rewrite(rewrite_input) or context.search_input.question
+            context.rewritten_query = self._retrieval_question(rewritten, context.search_input.question)
             logger.info("Follow-up rewrite: %r -> %r", context.search_input.question, context.rewritten_query)
             return StageResult(success=True, context=context)
         except Exception as exc:  # pylint: disable=broad-exception-caught
             return await self._handle_error(context, exc)
+
+    @staticmethod
+    def _question_with_transcript(question: str, history: list) -> str:
+        """Prefix prior complete Q/A so the rewrite model sees conversation context."""
+        lines: list[str] = []
+        for item in reversed(history):
+            if isinstance(item, dict):
+                user_text = item.get("user", "")
+                assistant_text = item.get("assistant", "")
+            else:
+                user_text = getattr(item, "user", "")
+                assistant_text = getattr(item, "assistant", "")
+            lines.append(f"User: {user_text}\nAssistant: {assistant_text}")
+        lines.append(f"User: {question}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _retrieval_question(rewritten: str, fallback: str) -> str:
+        """Use model-distilled query; if rewriter echoed the transcript, keep the latest user turn."""
+        text = rewritten.strip()
+        if text.count("User:") > 1 or (text.count("\n") and "User:" in text):
+            return text.rsplit("User:", 1)[-1].strip() or fallback
+        return text or fallback

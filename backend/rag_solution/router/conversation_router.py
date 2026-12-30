@@ -12,15 +12,23 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
 
+from core.custom_exceptions import RepositoryError
 from rag_solution.core.dependencies import (
+    AuthenticatedUser,
+    get_conversation_repository,
     get_conversation_service,
     get_conversation_summarization_service,
     get_current_user,
     get_message_processing_orchestrator,
+    get_search_pipeline,
+    require_authenticated_user,
     require_owned_session,
 )
 from rag_solution.core.exceptions import NotFoundError, ValidationError
+from rag_solution.file_management.database import get_db
+from rag_solution.repository.conversation_repository import ConversationRepository
 from rag_solution.models.conversation import ConversationSession
 from rag_solution.schemas.conversation_schema import (
     ContextSummarizationInput,
@@ -41,6 +49,9 @@ from rag_solution.schemas.conversation_schema import (
 )
 from rag_solution.services.conversation_service import ConversationService
 from rag_solution.services.conversation_summarization_service import ConversationSummarizationService
+from rag_solution.search.model_profile import GenerationMode, profile_for_runtime
+from rag_solution.search.pipeline import PipelineRequest, SearchPipeline
+from rag_solution.search.pipeline_config import RagPipelineConfig
 from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
 
 logger = logging.getLogger(__name__)
@@ -312,12 +323,34 @@ async def get_conversation_messages(
         ) from e
 
 
+def _config_metadata_from_message(message_data: ConversationMessageInput) -> dict | None:
+    if not message_data.metadata:
+        return None
+    if isinstance(message_data.metadata, dict):
+        raw = message_data.metadata.get("config_metadata")
+        return raw if isinstance(raw, dict) else None
+    dumped = message_data.metadata.model_dump()
+    raw = dumped.get("config_metadata")
+    return raw if isinstance(raw, dict) else None
+
+
+def _generation_mode_from_message(message_data: ConversationMessageInput) -> GenerationMode:
+    config = _config_metadata_from_message(message_data) or {}
+    raw_mode = config.get("generation_mode")
+    if raw_mode == GenerationMode.deep.value or raw_mode == "deep":
+        return GenerationMode.deep
+    return GenerationMode.fast
+
+
 @router.post("/{session_id}/messages", response_model=ConversationMessageOutput, status_code=status.HTTP_201_CREATED)
 async def process_conversation_message(
     session_id: UUID,
     message_data: ConversationMessageInput,
     session: ConversationSession = Depends(require_owned_session),
-    orchestrator: MessageProcessingOrchestrator = Depends(get_message_processing_orchestrator),
+    user: AuthenticatedUser = Depends(require_authenticated_user),
+    pipeline: SearchPipeline = Depends(get_search_pipeline),
+    repo: ConversationRepository = Depends(get_conversation_repository),
+    db: Session = Depends(get_db),
 ) -> ConversationMessageOutput:
     """Process a user message and generate a response.
 
@@ -344,7 +377,33 @@ async def process_conversation_message(
     """
     try:
         message_data.session_id = session.id
-        response = await orchestrator.process_user_message(message_data, session=session)
+        mode = _generation_mode_from_message(message_data)
+        profile = profile_for_runtime(pipeline.settings)
+        cfg = RagPipelineConfig.from_profile(profile)
+        history = repo.complete_qa_pairs_newest_first(session.id)
+        db.expire_all()
+
+        config_metadata = _config_metadata_from_message(message_data)
+        result = await pipeline.run(
+            PipelineRequest(
+                question=message_data.content,
+                collection_id=session.collection_id,
+                user_id=user.user_id,
+                session_id=session.id,
+                history_pairs=history,
+                generation_mode=mode,
+                config_metadata=config_metadata,
+            ),
+            cfg,
+        )
+        user_input = message_data.model_copy(update={"session_id": session.id})
+        try:
+            response = repo.save_turn(session.id, user_input, result)
+        except RepositoryError as error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to save conversation turn",
+            ) from error
         logger.info("Processed message for session %s, user %s", str(session.id), str(session.user_id))
         return response
 
