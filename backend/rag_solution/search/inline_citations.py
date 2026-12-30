@@ -15,17 +15,26 @@ def assign_source_ids(sources: list[SourceItem]) -> list[SourceItem]:
 
 
 def validate_inline_citations(answer: str, sources: list[SourceItem]) -> tuple[str, list[SourceItem]]:
+    """Remove unknown [S#] tokens; repeat until stable (nested reconstruction)."""
     valid_ids = {item.source_id for item in sources}
+    cleaned = answer
     cited_ids: set[str] = set()
 
-    def replacer(match: re.Match[str]) -> str:
-        sid = f"S{match.group(1)}"
-        if sid in valid_ids:
-            cited_ids.add(sid)
-            return match.group(0)
-        return ""
+    while True:
+        cited_ids = set()
 
-    cleaned = _CITATION_RE.sub(replacer, answer)
+        def replacer(match: re.Match[str]) -> str:
+            sid = f"S{match.group(1)}"
+            if sid in valid_ids:
+                cited_ids.add(sid)
+                return match.group(0)
+            return ""
+
+        next_cleaned = _CITATION_RE.sub(replacer, cleaned)
+        if next_cleaned == cleaned:
+            break
+        cleaned = next_cleaned
+
     updated = [item.model_copy(update={"cited": item.source_id in cited_ids}) for item in sources]
     return cleaned, updated
 
