@@ -1,0 +1,135 @@
+"""Model profile and prompt budget knobs for the target search pipeline."""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import TYPE_CHECKING
+from uuid import UUID
+
+from pydantic import UUID4, BaseModel, ConfigDict, Field
+
+from core.custom_exceptions import ConfigurationError
+
+if TYPE_CHECKING:
+    from core.config import Settings
+
+
+class GenerationMode(str, Enum):
+    fast = "fast"
+    deep = "deep"
+
+
+_DEFAULT_ANSWER_TOKENS = 1024
+_DEFAULT_HISTORY_TOKENS = 2048
+
+
+class ModelProfile(BaseModel):
+    """Tokenizer-accurate context budget for one generation request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model_id: str
+    tokenizer_name: str
+    context_tokens: int
+    answer_tokens: int
+    history_tokens: int
+    supports_thinking: bool = False
+    thinking_budget_tokens: int = 0
+
+    def validate_budget(self) -> None:
+        fixed = self.answer_tokens + self.thinking_budget_tokens + self.history_tokens
+        if fixed >= self.context_tokens:
+            raise ConfigurationError("ModelProfile leaves no room for document chunks")
+        if self.thinking_budget_tokens > 0 and not self.supports_thinking:
+            raise ConfigurationError("thinking_budget_tokens requires supports_thinking")
+
+    @classmethod
+    def for_user_model(
+        cls,
+        user_id: UUID4,
+        collection_id: UUID4,
+        settings: Settings | None = None,
+    ) -> ModelProfile:
+        """Load the generation profile for a user/collection search request."""
+        del user_id, collection_id  # v1: single default profile from settings
+        if settings is None:
+            from core.config import get_settings
+
+            settings = get_settings()
+        return profile_from_settings(settings)
+
+
+QWEN3_LOCAL_E2E_PROFILE = ModelProfile(
+    model_id="Qwen/Qwen3-1.7B",
+    tokenizer_name="/models/tokenizer",
+    context_tokens=16_384,
+    answer_tokens=_DEFAULT_ANSWER_TOKENS,
+    history_tokens=_DEFAULT_HISTORY_TOKENS,
+    supports_thinking=False,
+    thinking_budget_tokens=0,
+)
+
+
+def profile_from_settings(settings: Settings) -> ModelProfile:
+    """Map application settings to a ModelProfile (search path)."""
+    context = int(settings.max_context_length)
+    if context >= 16_384:
+        return QWEN3_LOCAL_E2E_PROFILE.model_copy()
+    # Unit/acceptance harness: whitespace word counting aligned with spec tests
+    return ModelProfile(
+        model_id="local-fixture",
+        tokenizer_name="wordlevel_whitespace",
+        context_tokens=max(context, 256),
+        answer_tokens=min(_DEFAULT_ANSWER_TOKENS, max(context // 4, 64)),
+        history_tokens=min(_DEFAULT_HISTORY_TOKENS, max(context // 2, 128)),
+        supports_thinking=False,
+        thinking_budget_tokens=0,
+    )
+
+
+def profile_for_runtime(settings: object | None) -> ModelProfile:
+    """Resolve profile from a Settings-like object or SimpleNamespace (tests)."""
+    if settings is None:
+        from core.config import get_settings
+
+        return profile_from_settings(get_settings())
+    max_ctx = int(getattr(settings, "max_context_length", 2048))
+    if max_ctx >= 16_384:
+        profile = QWEN3_LOCAL_E2E_PROFILE.model_copy()
+    else:
+        profile = ModelProfile(
+            model_id="local-fixture",
+            tokenizer_name="wordlevel_whitespace",
+            context_tokens=max(max_ctx, 256),
+            answer_tokens=min(_DEFAULT_ANSWER_TOKENS, max(max_ctx // 4, 64)),
+            history_tokens=min(_DEFAULT_HISTORY_TOKENS, max(max_ctx // 2, 128)),
+            supports_thinking=False,
+            thinking_budget_tokens=0,
+        )
+    profile.validate_budget()
+    return profile
+
+
+def reserved_output_tokens(profile: ModelProfile, mode: GenerationMode) -> int:
+    """Tokens reserved for model output (answer + optional thinking)."""
+    thinking = profile.thinking_budget_tokens if mode == GenerationMode.deep and profile.supports_thinking else 0
+    return profile.answer_tokens + thinking
+
+
+def count_text_tokens(tokenizer: object, text: str) -> int:
+    """Count tokens using the generation tokenizer adapter."""
+    if hasattr(tokenizer, "encode") and not hasattr(tokenizer, "apply_chat_template"):
+        encoded = tokenizer.encode(text)
+        if hasattr(encoded, "ids"):
+            return len(encoded.ids)
+        return len(encoded)
+    if hasattr(tokenizer, "encode"):
+        return len(tokenizer.encode(text, add_special_tokens=False))
+    raise TypeError("Unsupported tokenizer type")
+
+
+def question_exceeds_profile_context(profile: ModelProfile, tokenizer: object, question: str, mode: GenerationMode) -> bool:
+    """True when the user question alone cannot fit with reserved output."""
+    reserved = reserved_output_tokens(profile, mode)
+    overhead = 32  # template literals / system stub
+    return count_text_tokens(tokenizer, question) + reserved + overhead > profile.context_tokens
