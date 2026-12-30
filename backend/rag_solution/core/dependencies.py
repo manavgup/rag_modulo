@@ -348,9 +348,7 @@ def get_search_service(db: Session = Depends(get_db), settings: Settings = Depen
     return SearchService(db, settings)
 
 
-def get_search_pipeline(
-    db: Session = Depends(get_db), settings: Settings = Depends(get_settings)
-) -> "SearchPipeline":
+def get_search_pipeline(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> "SearchPipeline":
     from rag_solution.search.pipeline import SearchPipeline
 
     search_service = SearchService(db, settings)
