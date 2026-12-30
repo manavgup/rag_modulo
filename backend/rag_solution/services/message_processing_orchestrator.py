@@ -188,12 +188,9 @@ class MessageProcessingOrchestrator:
         messages_output = [ConversationMessageOutput.from_db_message(msg) for msg in messages]
         context = await self.context_service.build_context_from_messages(message_input.session_id, messages_output)
 
-        # 5. Enhance question with conversation context
-        enhanced_question = await self.context_service.enhance_question_with_context(
-            message_input.content,
-            context.context_window,
-            [msg.content for msg in messages_output[-5:]],  # Last 5 messages
-        )
+        # 5. SearchPipeline FollowUpRewrite owns retrieval rewrite (2f+). Keep the
+        # original user question for generation; pass prior complete Q/A as history_pairs.
+        enhanced_question = message_input.content
 
         # 6. Extract and validate user-provided config_metadata from message input
         user_config_metadata = None
@@ -285,6 +282,16 @@ class MessageProcessingOrchestrator:
         if not collection_id or not user_id:
             raise ValidationError("Session must have valid collection_id and user_id for search")
 
+        history_pairs: list[dict[str, str]] = []
+        pending_user: str | None = None
+        for msg in messages:
+            role = msg.role.value if hasattr(msg.role, "value") else str(msg.role)
+            if role == "user":
+                pending_user = msg.content
+            elif role == "assistant" and pending_user is not None:
+                history_pairs.append({"user": pending_user, "assistant": msg.content})
+                pending_user = None
+
         # Build base conversation config
         base_config = {
             "conversation_context": context.context_window,
@@ -294,6 +301,7 @@ class MessageProcessingOrchestrator:
             # CoT auto-detected by cot_detection.should_use_cot() based on question complexity
             "show_cot_steps": False,
             "conversation_aware": True,
+            "history_pairs": history_pairs,
         }
 
         # Merge user-provided config (user config takes precedence over base config)

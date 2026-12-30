@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-MINIMUM_PASSES = 2325
+MINIMUM_PASSES = 2331
 DEPRECATION = "tests.unit.services.test_conversation_service_deprecation"
 PERFORMANCE = "tests.unit.services.test_conversation_service_performance"
 # Spec acceptance xfails (docs/specs/search-target-architecture.md, PR #906).
@@ -53,32 +53,8 @@ KNOWN_SKIPS = {
         "test_failed_assistant_insert_rolls_back_user_message",
     ),
     (
-        "tests.unit.spec.test_search_simple_architecture.TestConversationFlow",
-        "test_first_turn_executes_pipeline_without_rewrite",
-    ),
-    (
-        "tests.unit.spec.test_search_simple_architecture.TestConversationFlow",
-        "test_history_slice_includes_newest_complete_qa_without_changing_saved_transcript",
-    ),
-    (
-        "tests.unit.spec.test_search_simple_architecture.TestConversationFlow",
-        "test_original_follow_up_is_used_for_generation_and_persistence",
-    ),
-    (
-        "tests.unit.spec.test_search_simple_architecture.TestReasoningMode",
-        "test_deep_mode_on_unsupported_profile_returns_explicit_422",
-    ),
-    (
-        "tests.unit.spec.test_search_simple_architecture.TestReasoningMode",
-        "test_unclosed_native_thinking_is_never_returned_as_success",
-    ),
-    (
         "tests.unit.spec.test_search_simple_architecture.TestRetiredProcessRoutes",
         "test_legacy_process_endpoint_is_not_callable",
-    ),
-    (
-        "tests.unit.spec.test_chain_of_thought_target_architecture.TestReasoningCompanion",
-        "test_default_fast_does_not_invoke_legacy_chain_for_complex_question",
     ),
     (
         "tests.unit.spec.test_conversation_target_architecture.TestConversationCompanion",
