@@ -39,6 +39,10 @@ class ModelProfile(BaseModel):
     thinking_budget_tokens: int = 0
 
     def validate_budget(self) -> None:
+        if self.context_tokens <= 0:
+            raise ConfigurationError("context_tokens must be positive")
+        if self.answer_tokens < 0 or self.history_tokens < 0 or self.thinking_budget_tokens < 0:
+            raise ConfigurationError("budget fields must be non-negative")
         fixed = self.answer_tokens + self.thinking_budget_tokens + self.history_tokens
         if fixed >= self.context_tokens:
             raise ConfigurationError("ModelProfile leaves no room for document chunks")
