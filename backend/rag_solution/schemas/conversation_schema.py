@@ -277,9 +277,10 @@ class ConversationMessageOutput(BaseModel):
         if message.message_metadata:
             if isinstance(message.message_metadata, dict):
                 raw_metadata = message.message_metadata  # Keep reference to raw dict
+                metadata_for_api = {k: v for k, v in raw_metadata.items() if k != "structured_answer"}
                 # It's already a dictionary from the database - convert to MessageMetadata object
                 try:
-                    metadata_value = MessageMetadata(**message.message_metadata)
+                    metadata_value = MessageMetadata(**metadata_for_api)
                 except (ValueError, KeyError, AttributeError) as e:
                     logger.error("Failed to create MessageMetadata from database dict: %s", str(e))
                     logger.error("Database metadata: %s", str(message.message_metadata))
