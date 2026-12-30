@@ -80,6 +80,29 @@ class DocumentMetadata(BaseModel):
 FileMetadata = DocumentMetadata
 
 
+class ChunkBBox(BaseModel):
+    """Axis-aligned bounding box from Docling provenance (PDF coordinates)."""
+
+    l: float
+    t: float
+    r: float
+    b: float
+    coord_origin: str | None = "BOTTOMLEFT"
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ChunkProvenanceLocation(BaseModel):
+    """Location of chunk text on one page (char span and/or bbox when available)."""
+
+    page_no: int
+    char_start: int | None = None
+    char_end: int | None = None
+    bbox: ChunkBBox | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class DocumentChunkMetadata(BaseModel):
     """Chunk-level metadata containing position and content information.
 
@@ -104,6 +127,8 @@ class DocumentChunkMetadata(BaseModel):
     source: Source
     document_id: str | None = None
     page_number: int | None = None
+    page_numbers: list[int] | None = None
+    locations: list[ChunkProvenanceLocation] | None = None
     chunk_number: int | None = None
     start_index: int | None = None  # Added
     end_index: int | None = None  # Added
