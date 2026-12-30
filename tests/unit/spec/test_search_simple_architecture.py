@@ -168,11 +168,6 @@ class TestConversationFlow:
         assert FISCAL_2024 not in h.prompts()[-1]
         assert h.rows()[-2].content == QUESTION_SWITCH
 
-    @pytest.mark.xfail(
-        reason="C05: bounded prior completed Q/A is absent from the actual generation prompt",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_history_slice_includes_newest_complete_qa_without_changing_saved_transcript(self, search_harness):
         h = search_harness
         old = "old " * 1500
