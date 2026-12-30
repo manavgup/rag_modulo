@@ -5,7 +5,8 @@ import remarkGfm from 'remark-gfm';
 import { PaperAirplaneIcon } from '@heroicons/react/24/outline';
 import { useNotification } from '../../contexts/NotificationContext';
 import MessageMetadataFooter from './MessageMetadataFooter';
-import SourcesAccordion from './SourcesAccordion';
+import SourcesAccordion, { type Source } from './SourcesAccordion';
+import SourcePdfViewer, { type ChunkLocation } from './SourcePdfViewer';
 import TokenAnalysisAccordion from './TokenAnalysisAccordion';
 import './SearchInterface.scss';
 
@@ -77,6 +78,19 @@ const LightweightSearchInterface: React.FC = () => {
   // Conversation management state
   const [currentConversation, setCurrentConversation] = useState<ConversationSession | null>(null);
 
+  const [viewerContext, setViewerContext] = useState<{ messageId: string; source: Source } | null>(null);
+  const viewerOpen = Boolean(viewerContext);
+
+  useEffect(() => {
+    if (!viewerContext) {
+      return;
+    }
+    const t = window.setTimeout(() => {
+      document.querySelector('[data-testid="source-pdf-viewer"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [viewerContext]);
+
   // Load specific conversation - wrapped in useCallback to fix exhaustive-deps
   const loadSpecificConversation = useCallback(async (sessionId: string) => {
     try {
@@ -128,12 +142,19 @@ const LightweightSearchInterface: React.FC = () => {
     }
   }, [location.state, addNotification]);
 
+  // Skip URL session reload while a first message is in flight (SM-07).
+  const skipSessionReloadRef = React.useRef(false);
+
   // Check for session parameter in URL
   useEffect(() => {
     const urlParams = new URLSearchParams(location.search);
     const sessionId = urlParams.get('session');
 
     if (sessionId) {
+      if (skipSessionReloadRef.current) {
+        skipSessionReloadRef.current = false;
+        return;
+      }
       loadSpecificConversation(sessionId);
     }
   }, [location.search, loadSpecificConversation]);
@@ -331,6 +352,9 @@ const LightweightSearchInterface: React.FC = () => {
       return;
     }
 
+    // SM-07: disable submit before createConversation so URL sync cannot wipe optimistic messages.
+    setIsLoading(true);
+
     // Ensure we have a conversation for this collection
     let activeConversation = currentConversation;
     if (!currentConversation) {
@@ -351,14 +375,15 @@ const LightweightSearchInterface: React.FC = () => {
 
         const newConversation = await apiClient.createConversation(conversationData);
         activeConversation = newConversation;  // Use local variable
+        skipSessionReloadRef.current = true;
         setCurrentConversation(newConversation);
         addNotification('info', 'Conversation Created', `Created new conversation for your chat.`);
       } catch (error) {
         addNotification('error', 'Conversation Error', 'Failed to create conversation. Using temporary session.');
+        setIsLoading(false);
+        return;
       }
     }
-
-    setIsLoading(true);
 
     // Add user message locally
     const userMessage: ChatMessage = {
@@ -381,10 +406,17 @@ const LightweightSearchInterface: React.FC = () => {
   };
 
   const toggleSources = (messageId: string) => {
-    setShowSources(prev => ({
-      ...prev,
-      [messageId]: !prev[messageId]
-    }));
+    setShowSources(prev => {
+      const opening = !prev[messageId];
+      // SM-07: collapsing Sources clears orphaned viewer state.
+      if (!opening) {
+        setViewerContext((current) => (current?.messageId === messageId ? null : current));
+      }
+      return {
+        ...prev,
+        [messageId]: opening,
+      };
+    });
   };
 
   const toggleTokens = (messageId: string) => {
@@ -409,7 +441,7 @@ const LightweightSearchInterface: React.FC = () => {
       </div>
 
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto">
+      <div className={`flex-1 overflow-y-auto ${viewerOpen ? 'pb-[22rem]' : ''}`}>
         <div className="px-6 py-6 space-y-6">
                 {messages.map((message) => (
                   <div key={message.id} className="py-4">
@@ -477,8 +509,36 @@ const LightweightSearchInterface: React.FC = () => {
                                 sources={message.sources}
                                 isOpen={true}
                                 onToggle={() => toggleSources(message.id)}
+                                onSourceOpen={(source) => setViewerContext({ messageId: message.id, source })}
                               />
                             )}
+
+                            {viewerContext?.messageId === message.id &&
+                              currentCollectionId &&
+                              viewerContext.source.document_id && (
+                                <SourcePdfViewer
+                                  embedded
+                                  collectionId={currentCollectionId}
+                                  documentId={String(viewerContext.source.document_id)}
+                                  pageNumber={
+                                    Number(viewerContext.source.page_number) ||
+                                    (viewerContext.source.page_numbers?.length
+                                      ? Math.min(...viewerContext.source.page_numbers.map(Number))
+                                      : 1)
+                                  }
+                                  pageNumbers={
+                                    Array.isArray(viewerContext.source.page_numbers)
+                                      ? viewerContext.source.page_numbers.map(Number)
+                                      : undefined
+                                  }
+                                  locations={(viewerContext.source.locations as ChunkLocation[] | undefined) ?? []}
+                                  documentLabel={
+                                    viewerContext.source.original_document_name ||
+                                    viewerContext.source.document_name
+                                  }
+                                  onClose={() => setViewerContext(null)}
+                                />
+                              )}
 
                             {showTokens[message.id] && message.metadata?.token_analysis && (
                               <TokenAnalysisAccordion
@@ -647,6 +707,7 @@ const LightweightSearchInterface: React.FC = () => {
             </div>
           </div>
         )}
+
     </div>
   );
 };
