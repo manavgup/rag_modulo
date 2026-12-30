@@ -48,6 +48,17 @@ const LightweightSearchInterface: React.FC = () => {
   // Structured output toggle
   const [structuredOutputEnabled, setStructuredOutputEnabled] = useState(false);
   const [viewerContext, setViewerContext] = useState<{ messageId: string; source: Source } | null>(null);
+  const viewerOpen = Boolean(viewerContext);
+
+  useEffect(() => {
+    if (!viewerContext) {
+      return;
+    }
+    const t = window.setTimeout(() => {
+      document.querySelector('[data-testid="source-pdf-viewer"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [viewerContext]);
 
   // Load specific conversation - wrapped in useCallback to fix exhaustive-deps
   const loadSpecificConversation = useCallback(async (sessionId: string) => {
@@ -566,7 +577,7 @@ const LightweightSearchInterface: React.FC = () => {
       </div>
 
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto">
+      <div className={`flex-1 overflow-y-auto ${viewerOpen ? 'pb-[22rem]' : ''}`}>
         <div className="px-6 py-6 space-y-6">
                 {messages.map((message) => (
                   <div key={message.id} className="py-4">

@@ -12,7 +12,13 @@ jest.mock('pdfjs-dist', () => {
       promise: Promise.resolve({
         numPages: 55,
         getPage: async () => ({
-          getViewport: () => ({ height: 400, width: 300 }),
+          getViewport: () => ({
+            height: 400,
+            width: 300,
+            transform: [1.25, 0, 0, 1.25, 0, 0],
+            convertToViewportRectangle: (r: number[]) => [r[0], 400 - r[3], r[2], 400 - r[1]],
+          }),
+          getTextContent: async () => ({ items: [] }),
           render: () => renderTask,
         }),
       }),

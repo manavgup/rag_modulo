@@ -725,7 +725,7 @@ class MessageProcessingOrchestrator:
                         page_number = result.chunk.metadata.page_number
                     if hasattr(result.chunk.metadata, "page_numbers"):
                         page_numbers = result.chunk.metadata.page_numbers
-                        if page_numbers:
+                        if page_numbers and len(page_numbers) > 0:
                             page_number = min(page_numbers)
                     if hasattr(result.chunk.metadata, "locations"):
                         locations = [
