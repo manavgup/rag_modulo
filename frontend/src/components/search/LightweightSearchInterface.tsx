@@ -12,11 +12,17 @@ import CitationsAccordion from './CitationsAccordion';
 import './SearchInterface.scss';
 
 // Import API client and WebSocket client
-import apiClient, { Collection, CollectionDocument, ConversationSession, CreateConversationInput } from '../../services/apiClient';
+import apiClient, {
+  Collection,
+  CollectionDocument,
+  ConversationSession,
+  CreateConversationInput,
+  SourceItem,
+} from '../../services/apiClient';
 import websocketClient, { ChatMessage as WSChatMessage, ConnectionStatus } from '../../services/websocketClient';
 
-// Use ChatMessage from WebSocket client
-type ChatMessage = WSChatMessage;
+// SourceItem from SearchResponse is not the legacy WS Source shape; keep sources loosely typed for this slice.
+type ChatMessage = Omit<WSChatMessage, 'sources'> & { sources?: SourceItem[] };
 
 const LightweightSearchInterface: React.FC = () => {
   const { addNotification } = useNotification();
