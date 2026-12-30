@@ -99,7 +99,10 @@ class SearchHarness:
                 "metadata": metadata,
             },
         )
-        assert response.status_code in (200, 201), response.text
+        require_contract(
+            response.status_code in (200, 201),
+            f"chat returned {response.status_code}: {response.text}",
+        )
         return response.json()
 
     def search(self, question: str, *, config: dict | None = None, **options):
