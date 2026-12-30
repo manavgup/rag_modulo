@@ -220,11 +220,6 @@ class TestGrounding:
 
 
 class TestReasoningMode:
-    @pytest.mark.xfail(
-        reason="R01: explicit deep mode is absent at the HTTP request/response boundary",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_deep_mode_on_unsupported_profile_returns_explicit_422(self, search_harness):
         h = search_harness
         response = h.search(QUESTION_2024, generation_mode="deep")
