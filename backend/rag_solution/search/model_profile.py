@@ -94,7 +94,6 @@ def local_fixture_profile(context_tokens: int = 2048) -> ModelProfile:
     )
 
 
-
 def tokenizer_name_from_settings(settings: object) -> str:
     """Resolve generation tokenizer: settings override, else HuggingFace Qwen3 id."""
     raw = getattr(settings, "search_tokenizer_name", None)
