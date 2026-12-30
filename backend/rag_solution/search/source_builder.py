@@ -23,7 +23,7 @@ def build_sources_from_chunks(
     sources: list[SourceItem] = []
     provenance: list[ChunkProvenanceItem] = []
     for result in chunks:
-        if not result.chunk:
+        if not result.chunk or not (result.chunk.text or "").strip():
             continue
         chunk = result.chunk
         doc_id = chunk.document_id or result.document_id
