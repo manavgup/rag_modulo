@@ -47,7 +47,7 @@ const LightweightSearchInterface: React.FC = () => {
 
   // Structured output toggle
   const [structuredOutputEnabled, setStructuredOutputEnabled] = useState(false);
-  const [viewerSource, setViewerSource] = useState<Source | null>(null);
+  const [viewerContext, setViewerContext] = useState<{ messageId: string; source: Source } | null>(null);
 
   // Load specific conversation - wrapped in useCallback to fix exhaustive-deps
   const loadSpecificConversation = useCallback(async (sessionId: string) => {
@@ -636,9 +636,36 @@ const LightweightSearchInterface: React.FC = () => {
                                 sources={message.sources}
                                 isOpen={true}
                                 onToggle={() => toggleSources(message.id)}
-                                onSourceOpen={(source) => setViewerSource(source)}
+                                onSourceOpen={(source) => setViewerContext({ messageId: message.id, source })}
                               />
                             )}
+
+                            {viewerContext?.messageId === message.id &&
+                              currentCollectionId &&
+                              viewerContext.source.metadata?.document_id && (
+                                <SourcePdfViewer
+                                  embedded
+                                  collectionId={currentCollectionId}
+                                  documentId={String(viewerContext.source.metadata.document_id)}
+                                  pageNumber={
+                                    Number(viewerContext.source.metadata.page_number) ||
+                                    (viewerContext.source.metadata.page_numbers?.length
+                                      ? Math.min(...viewerContext.source.metadata.page_numbers.map(Number))
+                                      : 1)
+                                  }
+                                  pageNumbers={
+                                    Array.isArray(viewerContext.source.metadata.page_numbers)
+                                      ? viewerContext.source.metadata.page_numbers.map(Number)
+                                      : undefined
+                                  }
+                                  locations={viewerContext.source.metadata.locations}
+                                  documentLabel={
+                                    viewerContext.source.metadata.original_document_name ||
+                                    viewerContext.source.document_name
+                                  }
+                                  onClose={() => setViewerContext(null)}
+                                />
+                              )}
 
                             {/* Citations Accordion - Only render when open and structured_answer exists */}
                             {showCitations[message.id] && message.structured_answer?.citations && message.structured_answer.citations.length > 0 && (
@@ -844,16 +871,6 @@ const LightweightSearchInterface: React.FC = () => {
           </div>
         )}
 
-        {viewerSource && currentCollectionId && viewerSource.metadata?.document_id && (
-          <SourcePdfViewer
-            collectionId={currentCollectionId}
-            documentId={String(viewerSource.metadata.document_id)}
-            pageNumber={Number(viewerSource.metadata.page_number) || 1}
-            locations={viewerSource.metadata.locations}
-            documentLabel={viewerSource.metadata.original_document_name || viewerSource.document_name}
-            onClose={() => setViewerSource(null)}
-          />
-        )}
     </div>
   );
 };

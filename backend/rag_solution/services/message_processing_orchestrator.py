@@ -725,6 +725,8 @@ class MessageProcessingOrchestrator:
                         page_number = result.chunk.metadata.page_number
                     if hasattr(result.chunk.metadata, "page_numbers"):
                         page_numbers = result.chunk.metadata.page_numbers
+                        if page_numbers:
+                            page_number = min(page_numbers)
                     if hasattr(result.chunk.metadata, "locations"):
                         locations = [
                             loc.model_dump(exclude_none=True)
@@ -752,6 +754,7 @@ class MessageProcessingOrchestrator:
                         "locations": locations,
                         "chunk_id": chunk_id,
                         "document_id": doc_id,
+                        "original_document_name": document_name,
                     },
                 }
 
