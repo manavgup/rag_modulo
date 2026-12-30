@@ -21,7 +21,7 @@ WORKFLOW = ROOT / ".github/workflows/04-pytest.yml"
         (2324, None, 1),
         (0, None, 1),
         (
-            2323,
+            2325,
             (
                 "tests.unit.services.test_conversation_service_deprecation",
                 "test_old_conversation_service_emits_deprecation_warning",
