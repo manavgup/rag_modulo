@@ -84,7 +84,6 @@ class SearchHarness:
     user_id: UUID
     db: Session
     model: Mock
-    rewriter: Mock
     retrieval: Mock
     collection_service: CollectionService
     cot: Mock
@@ -216,8 +215,6 @@ def search_harness() -> Iterator[SearchHarness]:
             return "Grounded fixture answer."
 
         provider.generate_text = Mock(side_effect=_fixture_generate)
-        # Injectable harness hook for tests that still set h.rewriter.*; real rewrite uses provider.
-        rewriter = Mock(side_effect=lambda query: query)
         corpus = [
             result_for(FISCAL_2024, "atlas-24"),
             result_for(FISCAL_2025, "atlas-25"),
@@ -236,7 +233,7 @@ def search_harness() -> Iterator[SearchHarness]:
         pipeline.get_default_pipeline = Mock(return_value=SimpleNamespace(id=pipeline_id))
         pipeline._validate_configuration = Mock(return_value=(None, {}, provider))
         pipeline._get_templates = Mock(return_value=(template, None))
-        # Keep production QueryRewriter (SimpleQueryRewriter) so FollowUpRewrite uses provider.
+        # Keep production QueryRewriter so FollowUpRewrite uses provider.
         pipeline.retrieve_documents_by_id = retrieval
         pipeline.generate_document_metadata = Mock(
             side_effect=lambda results, _collection: [
@@ -278,7 +275,6 @@ def search_harness() -> Iterator[SearchHarness]:
                 user_id,
                 db,
                 provider,
-                rewriter,
                 retrieval,
                 collection_service,
                 cot,
