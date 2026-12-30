@@ -121,6 +121,24 @@ function createConversationWithAnswer(collectionId) {
   return conv.id;
 }
 
+async function waitViewerReady(page, expectedPage) {
+  const viewer = page.getByTestId('source-pdf-viewer');
+  await viewer.scrollIntoViewIfNeeded();
+  await page.getByTestId('source-pdf-viewer-ready').waitFor({ state: 'attached', timeout: 120000 });
+  const readyPage = await page.getByTestId('source-pdf-viewer-ready').getAttribute('data-page');
+  assert.equal(Number(readyPage), expectedPage, `ready page ${readyPage} vs ${expectedPage}`);
+  const title = await page.getByTestId('source-pdf-viewer-title').innerText();
+  assert.match(title, new RegExp(`page\\s*${expectedPage}`, 'i'), title);
+  const canvas = page.getByTestId('source-pdf-viewer-canvas');
+  await canvas.waitFor({ state: 'visible', timeout: 60000 });
+  const cbox = await canvas.boundingBox();
+  assert.ok(cbox && cbox.width > 80 && cbox.height > 80, `canvas too small: ${JSON.stringify(cbox)}`);
+  const highlight = page.getByTestId('source-pdf-highlight').first();
+  await highlight.waitFor({ state: 'visible', timeout: 60000 });
+  const hbox = await highlight.boundingBox();
+  assert.ok(hbox && hbox.width > 2 && hbox.height > 2, `highlight too small: ${JSON.stringify(hbox)}`);
+}
+
 async function playwrightEvidence(collectionId, sessionId) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1480, height: 960 } });
@@ -136,30 +154,18 @@ async function playwrightEvidence(collectionId, sessionId) {
   await page.screenshot({ path: path.join(ART, 'acceptance-sources-list.png'), fullPage: true });
 
   const clicks = [
-    { marker: 'STAGE6_ALPHA_MARKER', file: 'acceptance-click-page3.png', pageRe: /page\s*3/i },
-    { marker: 'STAGE6_BRAVO_MARKER', file: 'acceptance-click-page45.png', pageRe: /page\s*45/i },
-    { marker: 'STAGE6_CHARLIE_MARKER', file: 'acceptance-click-appendix.png', pageRe: /page\s*1/i },
+    { marker: 'STAGE6_ALPHA_MARKER', file: 'acceptance-click-page3.png', page: 3 },
+    { marker: 'STAGE6_BRAVO_MARKER', file: 'acceptance-click-page45.png', page: 45 },
+    { marker: 'STAGE6_CHARLIE_MARKER', file: 'acceptance-click-appendix.png', page: 1 },
   ];
 
-  for (const { marker, file, pageRe } of clicks) {
-    const cards = page.locator('[data-testid="source-card"]');
-    const n = await cards.count();
-    let hit = false;
-    for (let i = 0; i < n; i++) {
-      const txt = await cards.nth(i).innerText();
-      if (txt.includes(marker)) {
-        await cards.nth(i).click();
-        hit = true;
-        break;
-      }
-    }
-    assert.ok(hit, `source card for ${marker}`);
-    await page.waitForSelector('[data-testid="source-pdf-viewer"]', { timeout: 60000 });
-    await page.waitForSelector('[data-testid="source-pdf-viewer-title"]', { timeout: 60000 });
-    const title = await page.locator('[data-testid="source-pdf-viewer-title"]').innerText();
-    assert.match(title, pageRe, title);
-    await page.waitForSelector('[data-testid="source-pdf-highlight"]', { timeout: 60000 }).catch(() => {});
-    await page.screenshot({ path: path.join(ART, file), fullPage: true });
+  for (const { marker, file, page: expectedPage } of clicks) {
+    const card = page.locator('[data-testid="source-card"]', { hasText: marker });
+    assert.ok(await card.count(), `source card for ${marker}`);
+    await card.first().click();
+    await waitViewerReady(page, expectedPage);
+    const viewer = page.getByTestId('source-pdf-viewer');
+    await viewer.screenshot({ path: path.join(ART, file) });
   }
   await browser.close();
 }
@@ -183,11 +189,47 @@ async function main() {
 
   const contentUrl = `${API_URL}/api/collections/${collectionId}/documents/${encodeURIComponent(annualDoc)}/content?page=45`;
   runCurl('curl -v authorized GET annual PDF page=45 (owner)', contentUrl, ['Authorization: Bearer dev-bypass-auth']);
+  if (process.env.ALLOW_EVIDENCE_USER_IMPERSONATION === 'true') {
+    execSync(`cd ${ROOT} && poetry run python scripts/stage6_ensure_stranger_user.py`, {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        COLLECTIONDB_USER: process.env.COLLECTIONDB_USER || 'rag_modulo_user',
+        COLLECTIONDB_PASS: process.env.COLLECTIONDB_PASS || 'rag_modulo_password',
+        COLLECTIONDB_NAME: process.env.COLLECTIONDB_NAME || 'rag_modulo',
+        COLLECTIONDB_HOST: process.env.COLLECTIONDB_HOST || '127.0.0.1',
+      },
+    });
+    const strangerUrl = contentUrl;
+    const deny = spawnSync(
+      'curl',
+      [
+        '-sS',
+        '-w',
+        '\\nhttp_code=%{http_code}\\n',
+        '-H',
+        'Authorization: Bearer dev-bypass-auth',
+        '-H',
+        'X-User-UUID: 00000000-0000-4000-8000-000000000099',
+        '-o',
+        '/dev/null',
+        strangerUrl,
+      ],
+      { encoding: 'utf8' }
+    );
+    log('curl -v stranger GET document content (live backend, impersonation)', deny.stdout + deny.stderr);
+    assert.match(deny.stdout + deny.stderr, /http_code=(403|404)/);
+  } else {
+    log(
+      'curl stranger SKIP',
+      'Set ALLOW_EVIDENCE_USER_IMPERSONATION=true on backend + re-run for live 403/404 curl (see pytest 6b otherwise).'
+    );
+  }
   const pytestDeny = execSync(
     `cd ${ROOT} && poetry run pytest tests/unit/spec/test_source_viewer_stage_6b.py -q`,
     { encoding: 'utf8' }
   );
-  log('pytest Stage 6b authorized/deny document content (SQLite TestClient)', pytestDeny);
+  log('pytest Stage 6b authorized/deny (SQLite TestClient reference)', pytestDeny);
 
   fs.writeFileSync(
     path.join(ART, 'evidence-meta.json'),

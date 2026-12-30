@@ -156,6 +156,13 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
             os.getenv("TESTING", "false").lower() == "true",
         )
 
+        if os.getenv("ALLOW_EVIDENCE_USER_IMPERSONATION", "").lower() == "true":
+            act_as = request.headers.get("X-User-UUID")
+            if act_as:
+                logger.info("AuthMiddleware: Evidence impersonation as X-User-UUID=%s", act_as)
+                self._set_mock_user_state(request, act_as)
+                return True
+
         # Get or create mock user with full initialization
         mock_user_uuid = self._create_mock_user_session()
         if mock_user_uuid:
@@ -200,6 +207,13 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
             True if mock token was handled successfully.
         """
         logger.info("AuthMiddleware: Detected mock token")
+
+        if os.getenv("ALLOW_EVIDENCE_USER_IMPERSONATION", "").lower() == "true":
+            act_as = request.headers.get("X-User-UUID")
+            if act_as:
+                logger.info("AuthMiddleware: Evidence impersonation as X-User-UUID=%s", act_as)
+                self._set_mock_user_state(request, act_as)
+                return True
 
         # Get or create mock user with full initialization
         mock_user_uuid = self._create_mock_user_session()
