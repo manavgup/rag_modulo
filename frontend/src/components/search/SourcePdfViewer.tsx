@@ -5,7 +5,7 @@ import apiClient from '../../services/apiClient';
 import { bboxToOverlayRect, PdfBBox } from './sourceViewerCoords';
 import './SearchInterface.scss';
 
-pdfjs.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjs.version}/pdf.worker.min.mjs`;
+pdfjs.GlobalWorkerOptions.workerSrc = `${process.env.PUBLIC_URL || ''}/pdf.worker.min.mjs`;
 
 export interface ChunkLocation {
   page_no: number;
@@ -40,6 +40,7 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
   const [overlayRects, setOverlayRects] = useState<
     Array<{ left: number; top: number; width: number; height: number }>
   >([]);
+  const [renderReady, setRenderReady] = useState(false);
   const scale = 1.25;
 
   const highlightPages = useMemo(() => {
@@ -59,6 +60,7 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
     let cancelled = false;
     const render = async () => {
       setError(null);
+      setRenderReady(false);
       try {
         const blob = await apiClient.fetchDocumentContent(collectionId, documentId, activePage);
         const data = await blob.arrayBuffer();
@@ -78,10 +80,14 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
         const rects = pageLocs.map((loc) =>
           bboxToOverlayRect(loc.bbox as PdfBBox, viewport.height / scale, scale)
         );
-        if (!cancelled) setOverlayRects(rects);
+        if (!cancelled) {
+          setOverlayRects(rects);
+          setRenderReady(true);
+        }
       } catch (e: unknown) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : 'Failed to load document');
+          setRenderReady(false);
         }
       }
     };
@@ -117,8 +123,13 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
         </div>
       )}
       {error && <p className="source-pdf-viewer-error">{error}</p>}
-      <div className="source-pdf-viewer-canvas-wrap">
-        <canvas ref={canvasRef} className="source-pdf-viewer-canvas" />
+      <div className="source-pdf-viewer-canvas-wrap" data-testid="source-pdf-viewer-canvas-wrap">
+        <canvas ref={canvasRef} className="source-pdf-viewer-canvas" data-testid="source-pdf-viewer-canvas" />
+        {renderReady && (
+          <span data-testid="source-pdf-viewer-ready" data-page={activePage} aria-hidden className="sr-only">
+            ready
+          </span>
+        )}
         {overlayRects.map((rect, i) => (
           <div
             key={i}
