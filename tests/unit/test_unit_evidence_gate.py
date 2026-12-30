@@ -17,8 +17,8 @@ WORKFLOW = ROOT / ".github/workflows/04-pytest.yml"
 @pytest.mark.parametrize(
     ("passes", "skip", "expected"),
     [
-        (2341, None, 0),
-        (2340, None, 1),
+        (2344, None, 0),
+        (2343, None, 1),
         (0, None, 1),
         (
             2341,
@@ -28,8 +28,8 @@ WORKFLOW = ROOT / ".github/workflows/04-pytest.yml"
             ),
             0,
         ),
-        (2341, ("tests.unit.services.test_conversation_service_deprecation", "test_new_unexpected_skip"), 1),
-        (2341, ("tests.unit.other", "test_skipped"), 1),
+        (2344, ("tests.unit.services.test_conversation_service_deprecation", "test_new_unexpected_skip"), 1),
+        (2344, ("tests.unit.other", "test_skipped"), 1),
     ],
 )
 def test_execution_baseline(tmp_path: Path, passes: int, skip: tuple[str, str] | None, expected: int) -> None:
@@ -70,7 +70,7 @@ def test_failed_or_malformed_report_rejected(tmp_path: Path, kind: str) -> None:
         path.write_text("<testsuite")
     else:
         suite = ElementTree.Element("testsuite")
-        for i in range(2341):
+        for i in range(2344):
             ElementTree.SubElement(suite, "testcase", name=f"test_{i}")
         failing = ElementTree.SubElement(suite, "testcase", name="test_failure")
         ElementTree.SubElement(failing, kind)
