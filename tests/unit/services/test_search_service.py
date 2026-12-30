@@ -265,12 +265,12 @@ class TestSearchServiceBasicSearch:
         # Assertions
         assert isinstance(result, SearchOutput)
         assert result.answer == "Machine learning is a branch of AI."
-        assert len(result.query_results) == 2
+        assert len(result.sources) == 2
         assert result.execution_time is not None
         # New pipeline uses 'reasoning' metadata key, not 'cot_used'
         # When CoT is not used, 'reasoning' key won't be present
         assert "reasoning" not in result.metadata
-        assert result.metadata["pipeline_architecture"] == "v2_stage_based"
+        assert result.metadata.get("generation_mode") == "fast"
 
     @pytest.mark.asyncio
     async def test_search_with_empty_query_fails(self, search_service, sample_search_input):

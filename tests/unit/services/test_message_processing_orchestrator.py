@@ -268,8 +268,10 @@ class TestProcessUserMessage:
         mock_conversation_repository.get_session_by_id.assert_called_once()
         mock_conversation_repository.create_message.assert_called()
         mock_context_service.build_context_from_messages.assert_called_once()
-        mock_context_service.enhance_question_with_context.assert_called_once()
+        # FollowUpRewrite owns retrieval rewrite; chat keeps the original user question.
+        mock_context_service.enhance_question_with_context.assert_not_called()
         mock_search_service.search.assert_called_once()
+        assert mock_search_service.search.call_args[0][0].question == sample_message_input.content
 
     @pytest.mark.asyncio
     async def test_process_user_message_session_not_found(
