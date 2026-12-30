@@ -346,11 +346,6 @@ class TestPromptBudget:
 
 
 class TestGenerationFailure:
-    @pytest.mark.xfail(
-        reason="G01: operational generation failure is converted into apparent HTTP success",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_provider_failure_does_not_return_successful_answer(self, search_harness):
         h = search_harness
         h.model.generate_text.side_effect = RuntimeError("fixture provider failure")
