@@ -48,10 +48,6 @@ KNOWN_SKIPS = {
             "test_cached_entities_performance_improvement",
         )
     ),
-    (
-        "tests.unit.spec.test_search_simple_architecture.TestRetiredProcessRoutes",
-        "test_legacy_process_endpoint_is_not_callable",
-    ),
 }
 
 
