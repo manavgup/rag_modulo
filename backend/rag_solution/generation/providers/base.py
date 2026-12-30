@@ -182,8 +182,13 @@ class LLMBase(ABC):
         model_parameters: LLMParametersInput | None = None,
         template: PromptTemplateBase | None = None,
         variables: dict[str, Any] | None = None,
+        request_options: dict[str, Any] | None = None,
     ) -> str | list[str]:
-        """Generate text using the model."""
+        """Generate text using the model.
+
+        ``request_options`` carries provider-specific generation knobs (e.g. thinking).
+        Providers that do not support them must accept the argument and ignore it.
+        """
 
     @abstractmethod
     def generate_text_stream(

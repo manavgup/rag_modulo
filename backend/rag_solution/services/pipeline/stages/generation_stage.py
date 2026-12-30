@@ -2,6 +2,7 @@
 Generation stage.
 
 Assembles the prompt once, calls the LLM once, and normalizes the answer.
+Loads provider/templates from the DB, then ends the transaction before the LLM call.
 """
 
 import re
@@ -70,7 +71,8 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
         from rag_solution.search.tokenizer_loader import load_generation_tokenizer
 
         settings = self.pipeline_service.settings
-        profile = profile_for_runtime(settings)
+        # Prefer cfg.profile from SearchPipeline.run; fall back for unit tests that omit it.
+        profile = context.model_profile or profile_for_runtime(settings)
         tokenizer = load_generation_tokenizer(profile)
         fmt = getattr(rag_template, "template_format", None) or getattr(settings, "rag_prompt_template", None)
         template_view = PromptTemplateView(template_format=str(fmt or "EVIDENCE:\n{context}\nQUESTION:\n{question}"))
@@ -105,6 +107,8 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
         if assembled.no_evidence:
             context.query_results = []
             context.document_metadata = []
+            # Still end any DB txn opened by config/template loads.
+            self._end_db_transaction()
             return NO_EVIDENCE_ANSWER
 
         self._log_llm_context(
@@ -112,6 +116,8 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
         )
 
         request_options = self.reasoning_adapter.build_request_options(profile, mode)
+        # INV-16/17: close the read transaction before the model call so save_turn can begin().
+        self._end_db_transaction()
         raw = self._call_provider(
             provider=provider,
             user_id=context.user_id,
@@ -122,6 +128,13 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
         completion = self._to_completion(raw)
         return self.reasoning_adapter.extract_answer(completion, profile, mode)
 
+    def _end_db_transaction(self) -> None:
+        db = getattr(self.pipeline_service, "db", None)
+        if db is None:
+            return
+        if getattr(db, "in_transaction", lambda: False)():
+            db.rollback()
+
     def _call_provider(
         self,
         *,
@@ -131,20 +144,13 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
         model_parameters: Any,
         request_options: dict[str, object],
     ) -> Any:
-        """Call generate_text, passing request_options when the provider accepts them."""
-        try:
-            return provider.generate_text(
-                user_id=user_id,
-                prompt=prompt,
-                model_parameters=model_parameters,
-                request_options=request_options or None,
-            )
-        except TypeError:
-            return provider.generate_text(
-                user_id=user_id,
-                prompt=prompt,
-                model_parameters=model_parameters,
-            )
+        """Call generate_text with request_options (no silent TypeError fallback)."""
+        return provider.generate_text(
+            user_id=user_id,
+            prompt=prompt,
+            model_parameters=model_parameters,
+            request_options=request_options or None,
+        )
 
     @staticmethod
     def _to_completion(raw: Any) -> ProviderCompletion:
