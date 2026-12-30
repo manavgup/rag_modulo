@@ -24,9 +24,8 @@ from rag_solution.schemas.conversation_schema import ConversationMessageInput, M
 from rag_solution.schemas.llm_parameters_schema import LLMParametersInput
 from rag_solution.schemas.prompt_template_schema import PromptTemplateOutput, PromptTemplateType
 from rag_solution.schemas.search_schema import SearchInput, SearchOutput
-from rag_solution.services.conversation_context_service import ConversationContextService
+from rag_solution.search.response_schema import SearchResponse
 from rag_solution.services.conversation_service import ConversationService
-from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
 from rag_solution.services.pipeline_service import PipelineService
 from rag_solution.services.prompt_template_service import PromptTemplateService
 from rag_solution.services.search_service import SearchService
@@ -71,29 +70,24 @@ def spec_atomicity_db():
 
 
 async def _submit_turn(engine, uid, sid):
-    """Use the registered production handler with real conversation service and repository."""
+    """Persist a turn the same way thin chat does: SearchPipeline result -> save_turn."""
+    from core.custom_exceptions import RepositoryError
+
     with Session(engine) as db:
-        settings = MagicMock(spec=Settings)
         repo = ConversationRepository(db)
-        conversation = ConversationService(db, settings, repo, MagicMock())
-        entity = MagicMock()
-        entity.extract_entities = AsyncMock(return_value=[])
-        context = ConversationContextService(db, settings, entity)
-        search = MagicMock(spec=SearchService)
-        search.search = AsyncMock(
-            return_value=SearchOutput(
-                answer="Grounded fixture answer", documents=[], query_results=[], execution_time=0.1
-            )
-        )
-        token = MagicMock()
-        token.check_usage_warning = AsyncMock(return_value=None)
-        llm = MagicMock()
-        llm.get_user_provider.return_value = None
-        orchestrator = MessageProcessingOrchestrator(db, settings, repo, search, context, token, llm)
         message = ConversationMessageInput(
             session_id=sid, content="Fixture question?", role=MessageRole.USER, message_type=MessageType.QUESTION
         )
-        return await orchestrator.process_user_message(message)
+        result = SearchResponse(
+            answer="Grounded fixture answer",
+            sources=[],
+            chunk_provenance=[],
+            execution_time=0.1,
+        )
+        try:
+            return repo.save_turn(sid, message, result)
+        except RepositoryError as error:
+            raise HTTPException(status_code=500, detail=str(error)) from error
 
 
 def _committed_turn(engine, sid):
