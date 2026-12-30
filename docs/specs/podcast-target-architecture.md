@@ -168,6 +168,10 @@ Official Kokoro-82M model revision `f3ff3571791e39611d31c381e3a41a3af07b4987`, c
 
 Joined 16.725-second WAV with 350 ms silence (24 kHz mono PCM), SHA256 `e70283f66a5f8bf49c7ee7c6bc01ef1360f043d98b32cbfe61464fec22641753`. Same text rendered with both presets produced distinct hashes and 4.100/4.425-second audio. Model startup 5.66 s, peak process RSS approximately 1.72 GB. Individual example turns achieved ~1.28–1.31 wall/audio ratio; not a 5-minute episode benchmark. Neither product adapter, full UI, ASR transcript accuracy nor subjective listening quality has been validated. This demonstrates that real two-voice speech generation without ElevenLabs is feasible; P06, P10 and P12 remain required for application acceptance.
 
+### Measured audio insertion proof (not interactive RAG)
+
+Using the same pinned Kokoro model, synthesized a new fictional HOST question (3.300 s, 4.300 s wall) and EXPERT answer (7.175 s, 8.626 s wall), inserted them at 6.500 s in the original episode with two 350 ms pauses. Original 16.725 s → new 27.900 s (+11.175 s); original Expert turn shifted 6.500 → 17.675 s. Exact PCM prefix and suffix comparison passed bit-for-bit; no re-synthesis of existing turns. Zero observed Python-level connection attempts. Revised WAV SHA256 `e33240a5c738e84a746ac77faca61e42fd7d3ca45140359c76a28aaf6dd8e841`. Prefix PCM SHA256 `e219faeb962858af078b9abbd86e487043276dc95c1755f4c792a74c7255c0b4`; suffix PCM SHA256 `be100d0e919a9ba65be85330dcb9fb76ffffe893e649e2f89887abef78fe4f10` identical before/after. This demonstrates local non-destructive WAV re-stitch feasibility, not actual retrieval, citations, arbitrary-timestamp resolution, app worker, playback interaction, or P12/P13 completion.
+
 ## 8. Documentation ownership and synchronization
 
 The spec describes the intended architectural and behavioral contract, including acceptance criteria and deferred capability. Feature documentation describes **shipped** behavior, API examples, prerequisites, configured defaults and troubleshooting. Do not advertise planned functions as live.
