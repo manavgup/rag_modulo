@@ -36,11 +36,6 @@ class TestReasoningCompanion:
 
 
 class TestReasoningPersistence:
-    @pytest.mark.xfail(
-        reason="R02: native reasoning leaks into persisted assistant message",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_closed_thinking_not_exposed_or_persisted_in_chat(self, search_harness, caplog):
         h = search_harness
         caplog.set_level("INFO")
