@@ -38,6 +38,10 @@ def mock_settings():
     settings.podcast_retrieval_top_k_medium = 50
     settings.podcast_retrieval_top_k_long = 75
     settings.podcast_retrieval_top_k_extended = 100
+    settings.search_model_profile = "local_fixture"
+    settings.max_context_length = 2048
+    settings.rag_prompt_template = "C:{context}\nQ:{question}"
+    settings.rag_debug_write_files = False
     return settings
 
 
@@ -114,12 +118,18 @@ def mock_pipeline_stage_methods(search_service, sample_query_results, test_pipel
         return_value=(test_pipeline_id, mock_llm_params, mock_provider_obj)
     )
 
-    mock_rag_template = Mock()
-    mock_rag_template.format = Mock(return_value="formatted prompt")
+    mock_rag_template = Mock(template_format="C:{context}\nQ:{question}")
     search_service.pipeline_service._get_templates = Mock(return_value=(mock_rag_template, None))
 
     search_service.pipeline_service._format_context = Mock(return_value="formatted context")
-    search_service.pipeline_service._generate_answer = Mock(return_value="Machine learning is a branch of AI.")
+    mock_provider_obj.generate_text = Mock(return_value="Machine learning is a branch of AI.")
+    search_service.pipeline_service.settings = Mock(
+        search_model_profile="local_fixture",
+        max_context_length=2048,
+        rag_prompt_template="C:{context}\nQ:{question}",
+        number_of_results=10,
+        rag_debug_write_files=False,
+    )
 
     return search_service
 
@@ -254,12 +264,12 @@ class TestSearchServiceBasicSearch:
         # Assertions
         assert isinstance(result, SearchOutput)
         assert result.answer == "Machine learning is a branch of AI."
-        assert len(result.query_results) == 2
+        assert len(result.sources) == 2
         assert result.execution_time is not None
         # New pipeline uses 'reasoning' metadata key, not 'cot_used'
         # When CoT is not used, 'reasoning' key won't be present
         assert "reasoning" not in result.metadata
-        assert result.metadata["pipeline_architecture"] == "v2_stage_based"
+        assert result.metadata.get("generation_mode") == "fast"
 
     @pytest.mark.asyncio
     async def test_search_with_empty_query_fails(self, search_service, sample_search_input):

@@ -70,10 +70,6 @@ KNOWN_SKIPS = {
     ),
     (
         "tests.unit.spec.test_search_simple_architecture.TestReasoningMode",
-        "test_deep_mode_on_unsupported_profile_returns_explicit_422",
-    ),
-    (
-        "tests.unit.spec.test_search_simple_architecture.TestReasoningMode",
         "test_unclosed_native_thinking_is_never_returned_as_success",
     ),
     (
