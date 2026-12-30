@@ -120,8 +120,14 @@ class SearchHarness:
         self.db.expire_all()
         return list(self.db.scalars(select(ConversationMessage).order_by(ConversationMessage.created_at)))
 
-    def prompts(self) -> list[str]:
+    def _all_model_prompts(self) -> list[str]:
         return [call.kwargs["prompt"] for call in self.model.generate_text.call_args_list]
+
+    def rewrite_prompts(self) -> list[str]:
+        return [prompt for prompt in self._all_model_prompts() if "Rewritten search query:" in prompt]
+
+    def prompts(self) -> list[str]:
+        return [prompt for prompt in self._all_model_prompts() if "Rewritten search query:" not in prompt]
 
 
 @pytest.fixture
@@ -188,7 +194,18 @@ def search_harness() -> Iterator[SearchHarness]:
         template = SimpleNamespace(id=uuid4(), context_strategy=None, max_context_length=None)
         templates.repository.get_by_id.return_value = template
         provider = Mock()
-        provider.generate_text = Mock(return_value="Grounded fixture answer.")
+
+        def _fixture_generate(*, prompt: str, **_: object) -> str:
+            """FollowUpRewrite uses the generation provider; keep answers fixture-stable."""
+            if "Follow-up:" in prompt and "Rewritten search query:" in prompt:
+                return prompt.rsplit("Follow-up:", 1)[-1].split("Rewritten search query:", 1)[0].strip()
+            override = provider.generate_text.return_value
+            if isinstance(override, str):
+                return override
+            return "Grounded fixture answer."
+
+        provider.generate_text = Mock(side_effect=_fixture_generate)
+        # Injectable harness hook for tests that still set h.rewriter.*; real rewrite uses provider.
         rewriter = Mock(side_effect=lambda query: query)
         corpus = [
             result_for(FISCAL_2024, "atlas-24"),
@@ -211,7 +228,7 @@ def search_harness() -> Iterator[SearchHarness]:
         pipeline.get_default_pipeline = Mock(return_value=SimpleNamespace(id=pipeline_id))
         pipeline._validate_configuration = Mock(return_value=(None, {}, provider))
         pipeline._get_templates = Mock(return_value=(template, None))
-        pipeline.query_rewriter = SimpleNamespace(rewrite=rewriter)
+        # Keep production QueryRewriter (SimpleQueryRewriter) so FollowUpRewrite uses provider.
         pipeline.retrieve_documents_by_id = retrieval
         pipeline.generate_document_metadata = Mock(
             side_effect=lambda results, _collection: [

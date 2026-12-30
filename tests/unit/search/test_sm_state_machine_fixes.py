@@ -50,55 +50,6 @@ def _make_sqlite_session():
     return sessionmaker(bind=engine, autocommit=False, autoflush=False)()
 
 
-def test_sm01_zero_retrieval_ends_txn_and_save_turn_succeeds() -> None:
-    """SM-01: zero-hit GenerationStage releases the read txn so save_turn can begin()."""
-    db = _make_sqlite_session()
-    user_id = uuid4()
-    coll_id = uuid4()
-    sess = ConversationSession(
-        user_id=user_id,
-        collection_id=coll_id,
-        session_name="SM-01",
-        status="active",
-        is_archived=False,
-    )
-    db.add(sess)
-    db.commit()
-    session_id = sess.id
-    db.rollback()
-
-    _ = db.query(ConversationSession).filter(ConversationSession.id == session_id).first()
-    assert db.in_transaction()
-
-    stage = GenerationStage(SimpleNamespace(db=db, settings=Settings()))
-    ctx = SearchContext(
-        search_input=SearchInput(question="obscure", collection_id=coll_id, user_id=user_id),
-        user_id=user_id,
-        collection_id=coll_id,
-        model_profile=local_fixture_profile(4096),
-    )
-    ctx.query_results = []
-    ctx.pipeline_id = uuid4()
-
-    stage_res = asyncio.run(stage.execute(ctx))
-    assert stage_res.success is True
-    assert stage_res.context.generated_answer == NO_EVIDENCE_ANSWER
-    assert db.in_transaction() is False
-
-    repo = ConversationRepository(db)
-    out = repo.save_turn(
-        session_id,
-        ConversationMessageInput(
-            session_id=session_id,
-            content="obscure",
-            role=MessageRole.USER,
-            message_type=MessageType.QUESTION,
-        ),
-        SearchResponse(answer=NO_EVIDENCE_ANSWER, sources=[], execution_time=0.01),
-    )
-    assert out.content == NO_EVIDENCE_ANSWER
-    db.close()
-
 
 def test_sm01b_full_pipeline_zero_hit_leaves_db_idle() -> None:
     db = _make_sqlite_session()
