@@ -299,7 +299,7 @@ class ApiClient {
   constructor() {
     this.client = axios.create({
       baseURL: API_BASE_URL,
-      timeout: 120000, // 120 seconds (2 minutes) - supports long-running RAG queries
+      timeout: 300000, // 300 seconds (5 minutes) - matches nginx /api proxy_read_timeout
       headers: {
         'Content-Type': 'application/json',
       },
@@ -504,6 +504,17 @@ class ApiClient {
 
   async deleteDocument(collectionId: string, documentId: string): Promise<void> {
     await this.client.delete(`/api/collections/${collectionId}/documents/${documentId}`);
+  }
+
+  async fetchDocumentContent(collectionId: string, documentId: string, page?: number): Promise<Blob> {
+    const response = await this.client.get(
+      `/api/collections/${collectionId}/documents/${encodeURIComponent(documentId)}/content`,
+      {
+        params: page ? { page } : undefined,
+        responseType: 'blob',
+      }
+    );
+    return response.data as Blob;
   }
 
   // User API
