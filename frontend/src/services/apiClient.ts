@@ -22,57 +22,26 @@ interface TokenWarning {
   suggested_action?: string;
 }
 
-interface ChainOfThoughtStep {
-  step_number: number;
-  question: string;
-  answer: string;
-  sources_used: number;
-  reasoning?: string;
-}
-
-interface ChainOfThoughtOutput {
-  enabled: boolean;
-  total_steps: number;
-  steps: ChainOfThoughtStep[];
-  final_synthesis?: string;
+interface SourceItem {
+  source_id: string;
+  document_name: string;
+  excerpt: string;
+  page_number: number | null;
+  page_numbers?: number[];
+  locations?: unknown[];
+  chunk_id: string;
+  document_id: string;
+  score: number;
+  cited: boolean;
+  original_document_name?: string;
 }
 
 interface SearchResponse {
   answer: string;
-  sources?: Array<{
-    document_name: string;
-    content: string;
-    metadata: Record<string, any>;
-  }>;
-  documents?: Array<{
-    document_id?: string;
-    id?: string;
-    document_name?: string;
-    title?: string;
-    name?: string;
-    content?: string;
-    text?: string;
-    metadata?: Record<string, any>;
-  }>;
-  query_results?: Array<{
-    chunk: {
-      chunk_id: string;
-      document_id: string;
-      text: string;
-      metadata: {
-        chunk_number: number;
-        page_number: number;
-        source: string;
-        document_id: string;
-        [key: string]: any;
-      };
-    };
-    score: number;
-  }>;
+  sources?: SourceItem[];
   conversation_id?: string;
   metadata?: Record<string, any>;
   token_warning?: TokenWarning;
-  cot_output?: ChainOfThoughtOutput;
 }
 
 interface Collection {
@@ -163,12 +132,7 @@ interface ConversationMessage {
   token_count?: number;
   execution_time?: number;
   token_warning?: Record<string, any>;
-  sources?: Array<{
-    document_name: string;
-    content: string;
-    metadata: Record<string, any>;
-  }>;
-  cot_output?: ChainOfThoughtOutput;
+  sources?: SourceItem[];
 }
 
 interface CreateConversationInput {
@@ -749,7 +713,6 @@ class ApiClient {
       execution_time: message.execution_time,
       token_warning: message.token_warning,
       sources: message.sources,
-      cot_output: message.cot_output
     }));
   }
 
@@ -805,7 +768,6 @@ class ApiClient {
       execution_time: message.execution_time,
       token_warning: message.token_warning,
       sources: message.sources,
-      cot_output: message.cot_output
     };
   }
 
@@ -916,6 +878,7 @@ export default apiClient;
 export type {
   SearchInput,
   SearchResponse,
+  SourceItem,
   Collection,
   CollectionDocument,
   User,
