@@ -12,11 +12,6 @@ search_harness = _search_harness
 
 
 class TestReasoningCompanion:
-    @pytest.mark.xfail(
-        reason="R01: complex stateless request invokes legacy CoT even though fast is the default",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_default_fast_does_not_invoke_legacy_chain_for_complex_question(self, search_harness):
         h = search_harness
         question = "Compare the net income of Atlas in FY2024 and FY2025."
@@ -36,11 +31,6 @@ class TestReasoningCompanion:
 
 
 class TestReasoningPersistence:
-    @pytest.mark.xfail(
-        reason="R02: native reasoning leaks into persisted assistant message",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_closed_thinking_not_exposed_or_persisted_in_chat(self, search_harness, caplog):
         h = search_harness
         caplog.set_level("INFO")
