@@ -97,7 +97,11 @@ class WsOwnershipHarness:
 
 
 @pytest.fixture
-def ws_ownership_harness() -> Iterator[WsOwnershipHarness]:
+def ws_ownership_harness(monkeypatch: pytest.MonkeyPatch) -> Iterator[WsOwnershipHarness]:
+    # Unit-test CI sets SKIP_AUTH=true, which collapses every /ws connection to one mock user.
+    # Keep JWT identities so owner vs non-owner is observable on the real route.
+    monkeypatch.setenv("SKIP_AUTH", "false")
+
     engine = create_engine(
         "sqlite+pysqlite://",
         poolclass=StaticPool,
