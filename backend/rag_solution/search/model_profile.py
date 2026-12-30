@@ -71,7 +71,8 @@ QWEN3_LOCAL_E2E_PROFILE = ModelProfile(
 
 def profile_from_settings(settings: Settings) -> ModelProfile:
     """Map application settings to a ModelProfile (search path)."""
-    context = int(settings.max_context_length)
+    raw_ctx = getattr(settings, "max_context_length", 2048)
+    context = raw_ctx if isinstance(raw_ctx, int) else 2048
     if context >= 16_384:
         return QWEN3_LOCAL_E2E_PROFILE.model_copy()
     # Unit/acceptance harness: whitespace word counting aligned with spec tests
