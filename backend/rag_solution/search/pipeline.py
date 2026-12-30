@@ -81,6 +81,7 @@ class SearchPipeline:
             search_input=search_input,
             user_id=request.user_id,
             collection_id=request.collection_id,
+            model_profile=cfg.profile,
         )
         context.rewritten_query = request.question
         stages = [

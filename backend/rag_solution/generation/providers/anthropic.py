@@ -84,8 +84,10 @@ class AnthropicLLM(LLMBase):
         model_parameters: LLMParametersInput | None = None,
         template: PromptTemplateBase | None = None,
         variables: dict[str, Any] | None = None,
+        request_options: dict[str, Any] | None = None,
     ) -> str | list[str]:
         """Generate text using Anthropic model."""
+        del request_options  # thinking / extra_body not used by this provider
         try:
             self._ensure_client()
             model_id = self._model_id or self._default_model_id
