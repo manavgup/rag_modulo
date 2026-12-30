@@ -1,0 +1,38 @@
+"""Unified search response schema (#906 §10)."""
+
+from pydantic import UUID4, BaseModel, ConfigDict, Field
+
+from rag_solution.search.model_profile import GenerationMode
+
+
+class SourceItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: str
+    document_name: str
+    excerpt: str
+    page_number: int | None = None
+    chunk_id: str
+    document_id: UUID4
+    score: float
+    cited: bool = False
+
+
+class ChunkProvenanceItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    chunk_id: str
+    document_id: UUID4
+    used_in_prompt: bool = True
+    score: float | None = None
+
+
+class SearchResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str
+    sources: list[SourceItem] = Field(default_factory=list)
+    chunk_provenance: list[ChunkProvenanceItem] = Field(default_factory=list)
+    rewritten_question: str | None = None
+    generation_mode: GenerationMode = GenerationMode.fast
+    execution_time: float | None = None

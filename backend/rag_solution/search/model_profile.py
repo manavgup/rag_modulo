@@ -93,7 +93,8 @@ def profile_for_runtime(settings: object | None) -> ModelProfile:
         from core.config import get_settings
 
         return profile_from_settings(get_settings())
-    max_ctx = int(getattr(settings, "max_context_length", 2048))
+    raw_ctx = getattr(settings, "max_context_length", 2048)
+    max_ctx = raw_ctx if isinstance(raw_ctx, int) else 2048
     if max_ctx >= 16_384:
         profile = QWEN3_LOCAL_E2E_PROFILE.model_copy()
     else:

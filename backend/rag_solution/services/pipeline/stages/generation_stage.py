@@ -142,13 +142,17 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
         fmt = getattr(rag_template, "template_format", None) or getattr(settings, "rag_prompt_template", None)
         template_view = PromptTemplateView(template_format=str(fmt or "EVIDENCE:\n{context}\nQUESTION:\n{question}"))
         mode = GenerationMode.fast
+        candidates = list(context.query_results)
+        strategy = getattr(rag_template, "context_strategy", None)
+        if isinstance(strategy, dict) and strategy.get("max_chunks"):
+            candidates = candidates[: int(strategy["max_chunks"])]
         assembled: AssembledPrompt = assemble_generation_prompt(
             profile=profile,
             tokenizer=tokenizer,
             template=template_view,
             original_question=context.search_input.question,
             history_pairs=[],
-            candidate_chunks=context.query_results,
+            candidate_chunks=candidates,
             generation_mode=mode,
         )
         context.query_results = assembled.selected_chunks
@@ -159,9 +163,15 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
             context.document_metadata = []
             return NO_EVIDENCE_ANSWER
 
+        from rag_solution.search.inline_citations import citation_prompt_suffix
         from rag_solution.search.prompt_assembly import _format_chunks
+        from rag_solution.search.source_builder import build_sources_from_chunks
 
+        prompt_sources, _ = build_sources_from_chunks(assembled.selected_chunks, context.document_metadata or [])
+        cite_suffix = citation_prompt_suffix(prompt_sources)
         context_text = _format_chunks(assembled.selected_chunks)
+        if cite_suffix:
+            context_text = f"{context_text}\n{cite_suffix}"
         query = context.search_input.question
         override = getattr(settings, "rag_prompt_template", None) or template_view.template_format
         provider_prompt = override.format(context=context_text, question=query)
