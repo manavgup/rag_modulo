@@ -6,53 +6,53 @@ import { PaperAirplaneIcon } from '@heroicons/react/24/outline';
 import { useNotification } from '../../contexts/NotificationContext';
 import MessageMetadataFooter from './MessageMetadataFooter';
 import SourcesAccordion from './SourcesAccordion';
-import ChainOfThoughtAccordion from './ChainOfThoughtAccordion';
 import TokenAnalysisAccordion from './TokenAnalysisAccordion';
-import CitationsAccordion from './CitationsAccordion';
 import './SearchInterface.scss';
 
-// Import API client and WebSocket client
-import apiClient, { Collection, CollectionDocument, ConversationSession, CreateConversationInput } from '../../services/apiClient';
-import websocketClient, { ChatMessage as WSChatMessage, ConnectionStatus } from '../../services/websocketClient';
+import apiClient, {
+  Collection,
+  ConversationMessage,
+  ConversationSession,
+  CreateConversationInput,
+  SearchResponse,
+} from '../../services/apiClient';
+import { toChatMessage, type ChatSource } from '../../features/search/toChatMessage';
 
-// Use ChatMessage from WebSocket client
-type ChatMessage = WSChatMessage;
-
-function mapChatSourcesToSourceItems(
-  sources: NonNullable<ChatMessage['sources']>,
-): import('../../services/apiClient').SourceItem[] {
-  return sources.map((source, index) => ({
-    source_id: `S${index + 1}`,
-    document_name: source.document_name,
-    excerpt: source.content,
-    page_number: source.metadata?.page_number ?? null,
-    chunk_id: String(source.metadata?.chunk_id ?? ''),
-    document_id: String(source.metadata?.document_id ?? ''),
-    score: Number(source.metadata?.relevance_score ?? 0),
-    cited: false,
-  }));
+/** REST-only chat message shape (no WebSocket search path). */
+interface ChatMessage {
+  id: string;
+  type: 'user' | 'assistant';
+  content: string;
+  timestamp: Date;
+  metadata?: ConversationMessage['metadata'];
+  sources?: ChatSource[];
+  token_warning?: ConversationMessage['token_warning'];
 }
 
-function mapApiSourcesToChatSources(
-  sources: Array<{
-    document_name: string;
-    excerpt?: string;
-    page_number?: number | null;
-    chunk_id?: string;
-    document_id?: string;
-    score?: number;
-  }> | undefined,
-): ChatMessage['sources'] {
-  return sources?.map((source) => ({
-    document_name: source.document_name,
-    content: source.excerpt ?? '',
-    metadata: {
-      page_number: source.page_number ?? undefined,
-      chunk_id: source.chunk_id,
-      document_id: source.document_id,
-      relevance_score: source.score,
-    },
-  }));
+function mapHistoryMessage(msg: ConversationMessage): ChatMessage {
+  if (msg.role === 'user') {
+    return {
+      id: msg.id,
+      type: 'user',
+      content: msg.content,
+      timestamp: new Date(msg.created_at),
+    };
+  }
+  const mapped = toChatMessage({
+    id: msg.id,
+    content: msg.content,
+    sources: msg.sources,
+    role: msg.role,
+  });
+  return {
+    id: msg.id,
+    type: 'assistant',
+    content: mapped.content,
+    timestamp: new Date(msg.created_at),
+    sources: mapped.sources,
+    metadata: msg.metadata,
+    token_warning: msg.token_warning,
+  };
 }
 
 const LightweightSearchInterface: React.FC = () => {
@@ -65,11 +65,7 @@ const LightweightSearchInterface: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [showSources, setShowSources] = useState<{ [key: string]: boolean }>({});
   const [showTokens, setShowTokens] = useState<{ [key: string]: boolean }>({});
-  const [showCoT, setShowCoT] = useState<{ [key: string]: boolean }>({});
-  const [showCitations, setShowCitations] = useState<{ [key: string]: boolean }>({});
   const [collections, setCollections] = useState<Collection[]>([]);
-  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>({ connected: false, connecting: false });
-  const [isTyping, setIsTyping] = useState(false);
   const [currentCollectionId, setCurrentCollectionId] = useState<string>('');
   const [currentCollectionName, setCurrentCollectionName] = useState<string>('');
 
@@ -81,9 +77,6 @@ const LightweightSearchInterface: React.FC = () => {
   // Conversation management state
   const [currentConversation, setCurrentConversation] = useState<ConversationSession | null>(null);
 
-  // Structured output toggle
-  const [structuredOutputEnabled, setStructuredOutputEnabled] = useState(false);
-
   // Load specific conversation - wrapped in useCallback to fix exhaustive-deps
   const loadSpecificConversation = useCallback(async (sessionId: string) => {
     try {
@@ -93,17 +86,7 @@ const LightweightSearchInterface: React.FC = () => {
 
       // Load messages for this conversation
       const messages = await apiClient.getConversationMessages(sessionId);
-      const formattedMessages: ChatMessage[] = messages.map(msg => ({
-        id: msg.id,
-        content: msg.content,
-        type: msg.role === 'user' ? 'user' : 'assistant',
-        timestamp: new Date(msg.created_at),
-        sources: mapApiSourcesToChatSources(msg.sources),
-        metadata: msg.metadata,
-        message: msg.content,
-        severity: 'info',
-      }));
-      setMessages(formattedMessages);
+      setMessages(messages.map(mapHistoryMessage));
 
       // Load collection info
       try {
@@ -189,19 +172,7 @@ const LightweightSearchInterface: React.FC = () => {
 
             // Load messages for this conversation
             const messages = await apiClient.getConversationMessages(conversationToSelect.id);
-            // Convert to ChatMessage format
-            const chatMessages: ChatMessage[] = messages.map(msg => ({
-              id: msg.id,
-              type: msg.role === 'user' ? 'user' : 'assistant',
-              content: msg.content,
-              timestamp: new Date(msg.created_at),
-              sources: mapApiSourcesToChatSources(msg.sources),
-              metadata: msg.metadata,
-              token_warning: msg.token_warning as any,
-              message: msg.content,
-              severity: 'info',
-            }));
-            setMessages(chatMessages);
+            setMessages(messages.map(mapHistoryMessage));
           }
         }
       } catch (error) {
@@ -230,7 +201,7 @@ const LightweightSearchInterface: React.FC = () => {
     }
   }, [currentConversation?.id, location.pathname, location.search, navigate]);
 
-  // Load collections and set up WebSocket connection
+  // Load collections (search uses REST API only — slice 3f)
   useEffect(() => {
     const loadCollections = async () => {
       try {
@@ -257,31 +228,6 @@ const LightweightSearchInterface: React.FC = () => {
     };
 
     loadCollections();
-
-    // Set up WebSocket event handlers
-    const unsubscribeMessage = websocketClient.onMessage((message: ChatMessage) => {
-      setMessages(prev => [...prev, message]);
-      setIsLoading(false);
-    });
-
-    const unsubscribeStatus = websocketClient.onStatus((status: ConnectionStatus) => {
-      setConnectionStatus(status);
-      if (status.connected) {
-        addNotification('success', 'Connected', 'WebSocket connection established.');
-      } else if (status.error) {
-        addNotification('error', 'Connection Error', status.error);
-      }
-    });
-
-    const unsubscribeTyping = websocketClient.onTyping((typing: boolean) => {
-      setIsTyping(typing);
-    });
-
-    return () => {
-      unsubscribeMessage();
-      unsubscribeStatus();
-      unsubscribeTyping();
-    };
   }, [addNotification]);
 
   const handleRestApiSearch = async (query: string, collectionId: string, conversation?: ConversationSession | null) => {
@@ -298,161 +244,54 @@ const LightweightSearchInterface: React.FC = () => {
         throw new Error('Authentication required. Please ensure you are logged in.');
       }
 
-      let searchResponse: any;
-
-      // Use the passed conversation or fall back to state
       const activeConversation = conversation || currentConversation;
+      const requestMetadata = {
+        timestamp: new Date().toISOString(),
+        source: 'rest_api',
+      };
 
-      // Use conversation endpoint if we have an active conversation (saves messages)
+      let assistantId = Date.now().toString();
+      let mappedAssistant: ReturnType<typeof toChatMessage>;
+      let metadata: ConversationMessage['metadata'];
+      let tokenWarning: ConversationMessage['token_warning'];
+
       if (activeConversation) {
         const conversationMessage = await apiClient.sendConversationMessage(
           activeConversation.id,
           query,
-          {
-            timestamp: new Date().toISOString(),
-            source: 'rest_api',
-            // CoT is auto-detected by backend based on question complexity.
-            // Only send cot_enabled/show_cot_steps when structured output needs them off.
-            ...(structuredOutputEnabled ? { cot_enabled: false, show_cot_steps: false } : {}),
-            structured_output_enabled: structuredOutputEnabled,
-          }
+          requestMetadata,
         );
-
-        // Convert conversation message response to search response format
-        // Note: conversation endpoint returns sources directly, not query_results
-        searchResponse = {
-          answer: conversationMessage.content,
-          sources: conversationMessage.sources || [],
-          documents: conversationMessage.sources?.map((source: any) => ({
-            document_name: source.document_name,
-            content: source.content,
-            metadata: source.metadata
-          })) || [],
-          // Don't include query_results from conversation endpoint
-          metadata: conversationMessage.metadata,
-          token_warning: conversationMessage.token_warning,
-          cot_output: conversationMessage.metadata?.search_metadata?.cot_output,
-          structured_answer: conversationMessage.metadata?.search_metadata?.structured_answer
-        };
+        assistantId = conversationMessage.id;
+        mappedAssistant = toChatMessage({
+          content: conversationMessage.content,
+          sources: conversationMessage.sources,
+          role: 'assistant',
+        });
+        metadata = conversationMessage.metadata;
+        tokenWarning = conversationMessage.token_warning;
       } else {
-        // Fallback to stateless search (does not save conversation)
-        searchResponse = await apiClient.search({
+        const searchResponse: SearchResponse = await apiClient.search({
           question: query,
           collection_id: collectionId,
           user_id: userId,
-          config_metadata: {
-            timestamp: new Date().toISOString(),
-            source: 'rest_api',
-            // CoT is auto-detected by backend based on question complexity.
-            // Only send cot_enabled/show_cot_steps when structured output needs them off.
-            ...(structuredOutputEnabled ? { cot_enabled: false, show_cot_steps: false } : {}),
-            structured_output_enabled: structuredOutputEnabled,
-          }
+          config_metadata: requestMetadata,
         });
+        mappedAssistant = toChatMessage({
+          answer: searchResponse.answer,
+          sources: searchResponse.sources,
+        });
+        metadata = searchResponse.metadata as ConversationMessage['metadata'];
+        tokenWarning = searchResponse.token_warning;
       }
 
-      // Map API response to ChatMessage format - handle both query_result and documents/sources
-      let sources: Array<{
-        document_name: string;
-        content: string;
-        metadata: Record<string, any>;
-      }> = [];
-
-      // Prioritize sources field first (from Conversation API) - it has scores already serialized
-      if (searchResponse.sources && Array.isArray(searchResponse.sources) && searchResponse.sources.length > 0) {
-        // Use sources directly - they already have the correct format with scores
-        sources = searchResponse.sources;
-      } else if (searchResponse.query_results && Array.isArray(searchResponse.query_results) && searchResponse.query_results.length > 0) {
-        // Create a mapping of document_id to document_name from the documents array
-        // Since DocumentMetadata doesn't have document_id, we'll create a mapping based on the order
-        // This is a temporary solution until the backend provides better document_id mapping
-        const docIdToNameMap = new Map<string, string>();
-
-        if (searchResponse.documents && searchResponse.documents.length > 0) {
-          // Get all unique document IDs from query results
-          const uniqueDocIds: string[] = Array.from(new Set(searchResponse.query_results.map((r: any) => r.chunk.document_id as string)));
-
-          // Map document IDs to document names (using order as a heuristic)
-          uniqueDocIds.forEach((docId, index) => {
-            if (searchResponse.documents && index < searchResponse.documents.length) {
-              const doc = searchResponse.documents[index];
-              if (doc && doc.document_name) {
-                docIdToNameMap.set(docId, doc.document_name);
-              }
-            }
-          });
-        }
-
-        // Use query_results chunks - contains chunk-specific information with page numbers
-        sources = searchResponse.query_results.map((result: any) => {
-          // Try to get document name from our mapping
-          let documentName = 'Unknown Document';
-          if (docIdToNameMap.has(result.chunk.document_id)) {
-            documentName = docIdToNameMap.get(result.chunk.document_id)!;
-          } else {
-            // Fallback: use the first document name as a default
-            const firstDoc = searchResponse.documents?.[0];
-            if (firstDoc && firstDoc.document_name) {
-              documentName = firstDoc.document_name;
-            }
-          }
-
-          // Finally, check collections lookup
-          if (documentName === 'Unknown Document') {
-            const collection = collections.find(c => c.id === collectionId);
-            const document = collection?.documents?.find((d: CollectionDocument) => d.id === result.chunk.document_id);
-            if (document?.name) {
-              documentName = document.name;
-            }
-          }
-
-          // Clean up the document name (remove file extension for display)
-          const cleanDocumentName = documentName.replace(/\.(pdf|txt|docx?|md)$/i, '');
-
-          return {
-            document_name: `${cleanDocumentName} (Page ${result.chunk.metadata.page_number || 'Unknown'})`,
-            content: result.chunk.text,
-            metadata: {
-              ...result.chunk.metadata,
-              score: result.score,
-              chunk_id: result.chunk.chunk_id,
-              document_id: result.chunk.document_id,
-              original_document_name: documentName
-            }
-          };
-        });
-      } else if (searchResponse.documents && Array.isArray(searchResponse.documents)) {
-        // Fallback to documents format (may lack chunk-specific page numbers)
-        sources = searchResponse.documents.map((doc: any, index: number) => {
-          // Try to extract document name and page number from the document
-          const documentName = doc.document_name || doc.title || doc.name || `Document ${index + 1}`;
-          const pageNumber = doc.page_number || doc.metadata?.page_number || 'Unknown';
-          const content = doc.content || doc.text || doc.chunk_text || '';
-
-          return {
-            document_name: `${documentName} (Page ${pageNumber})`,
-            content: content,
-            metadata: {
-              ...doc.metadata,
-              page_number: pageNumber,
-              document_id: doc.document_id || doc.id,
-              score: doc.score || doc.relevance_score
-            }
-          };
-        });
-      }
-
-      // Add assistant response to messages
       const assistantMessage: ChatMessage = {
-        id: Date.now().toString(),
+        id: assistantId,
         type: 'assistant',
-        content: searchResponse.answer,
+        content: mappedAssistant.content,
         timestamp: new Date(),
-        sources: sources,
-        metadata: searchResponse.metadata,
-        token_warning: searchResponse.token_warning,
-        cot_output: searchResponse.cot_output,
-        structured_answer: searchResponse.structured_answer,
+        sources: mappedAssistant.sources,
+        metadata,
+        token_warning: tokenWarning,
       };
 
       setMessages(prev => [...prev, assistantMessage]);
@@ -485,8 +324,6 @@ const LightweightSearchInterface: React.FC = () => {
       addNotification('warning', 'Empty Query', 'Please enter a search query.');
       return;
     }
-
-    // WebSocket connection is optional - we can fall back to REST API
 
     const collectionId = currentCollectionId || selectedCollection;
     if (!collectionId || collectionId === 'all') {
@@ -536,24 +373,10 @@ const LightweightSearchInterface: React.FC = () => {
     setQuery('');
 
     try {
-      // Primary method: REST API (more reliable)
       await handleRestApiSearch(query, collectionId, activeConversation);
-    } catch (restError) {
-      // Fallback to WebSocket if available
-      if (connectionStatus.connected) {
-        try {
-          websocketClient.sendMessage(query, collectionId, {
-            selectedCollection: collectionId,
-            timestamp: new Date().toISOString()
-          }, currentConversation?.id);
-        } catch (wsError) {
-          addNotification('error', 'Search Error', 'Both REST API and WebSocket search failed. Please try again.');
-          setIsLoading(false);
-        }
-      } else {
-        addNotification('error', 'Search Error', 'Search failed and no WebSocket connection available. Please try again.');
-        setIsLoading(false);
-      }
+    } catch {
+      addNotification('error', 'Search Error', 'Search failed. Please try again.');
+      setIsLoading(false);
     }
   };
 
@@ -571,20 +394,6 @@ const LightweightSearchInterface: React.FC = () => {
     }));
   };
 
-  const toggleCitations = (messageId: string) => {
-    setShowCitations(prev => ({
-      ...prev,
-      [messageId]: !prev[messageId]
-    }));
-  };
-
-  const toggleCoT = (messageId: string) => {
-    setShowCoT(prev => ({
-      ...prev,
-      [messageId]: !prev[messageId]
-    }));
-  };
-
   return (
     <div className="flex flex-col h-screen bg-white">
       {/* Fixed Header */}
@@ -595,12 +404,7 @@ const LightweightSearchInterface: React.FC = () => {
               {currentCollectionName || 'Chat with Documents'}
             </h1>
           </div>
-          <div className="flex items-center space-x-2">
-            <div className={`w-2 h-2 rounded-full ${connectionStatus.connected ? 'bg-green-500' : connectionStatus.connecting ? 'bg-yellow-500' : 'bg-gray-400'}`}></div>
-            <span className="text-xs text-gray-500">
-              {connectionStatus.connected ? 'Connected' : connectionStatus.connecting ? 'Connecting...' : 'Disconnected'}
-            </span>
-          </div>
+          <span className="text-xs text-gray-500">REST search</span>
         </div>
       </div>
 
@@ -653,50 +457,29 @@ const LightweightSearchInterface: React.FC = () => {
                           {message.type === 'assistant' && (
                             <MessageMetadataFooter
                               sourcesCount={message.sources?.length || 0}
-                              citationsCount={message.structured_answer?.citations?.length || 0}
-                              stepsCount={message.cot_output?.steps?.length || message.cot_output?.total_steps}
-                              tokenCount={message.metadata?.token_analysis?.total_this_turn || message.token_warning?.current_tokens}
+                              tokenCount={
+                                message.metadata?.token_analysis?.total_this_turn ??
+                                (message.token_warning?.current_tokens as number | undefined)
+                              }
                               responseTime={message.metadata?.execution_time}
                               messageContent={message.content}
                               onSourcesClick={() => toggleSources(message.id)}
-                              onCitationsClick={() => toggleCitations(message.id)}
-                              onStepsClick={() => toggleCoT(message.id)}
                               onTokensClick={() => toggleTokens(message.id)}
                             />
                           )}
                         </div>
 
                         {/* Accordions below message - Only show when opened */}
-                        {message.type === 'assistant' && (showSources[message.id] || showCitations[message.id] || showCoT[message.id] || showTokens[message.id]) && (
+                        {message.type === 'assistant' && (showSources[message.id] || showTokens[message.id]) && (
                           <div className="space-y-2">
-                            {/* Sources Accordion - Only render when open */}
                             {showSources[message.id] && message.sources && message.sources.length > 0 && (
                               <SourcesAccordion
-                                sources={mapChatSourcesToSourceItems(message.sources)}
+                                sources={message.sources}
                                 isOpen={true}
                                 onToggle={() => toggleSources(message.id)}
                               />
                             )}
 
-                            {/* Citations Accordion - Only render when open and structured_answer exists */}
-                            {showCitations[message.id] && message.structured_answer?.citations && message.structured_answer.citations.length > 0 && (
-                              <CitationsAccordion
-                                citations={message.structured_answer.citations}
-                                isOpen={true}
-                                onToggle={() => toggleCitations(message.id)}
-                              />
-                            )}
-
-                            {/* Chain of Thought Accordion - Only render when open */}
-                            {showCoT[message.id] && message.cot_output && message.cot_output.steps && message.cot_output.steps.length > 0 && (
-                              <ChainOfThoughtAccordion
-                                cotOutput={message.cot_output}
-                                isOpen={true}
-                                onToggle={() => toggleCoT(message.id)}
-                              />
-                            )}
-
-                            {/* Token Analysis Accordion - Only render when open */}
                             {showTokens[message.id] && message.metadata?.token_analysis && (
                               <TokenAnalysisAccordion
                                 tokenAnalysis={message.metadata.token_analysis}
@@ -717,7 +500,7 @@ const LightweightSearchInterface: React.FC = () => {
                       <div className="flex items-center space-x-2">
                         <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-900"></div>
                         <span className="text-gray-600">
-                          {isTyping ? 'Assistant is typing...' : 'Searching your collections...'}
+                          Searching your collections...
                         </span>
                       </div>
                     </div>
@@ -729,23 +512,6 @@ const LightweightSearchInterface: React.FC = () => {
       {/* Fixed Input Area */}
       <div className="sticky bottom-0 bg-white border-t border-gray-200 px-4 py-4">
         <div className="max-w-3xl mx-auto">
-                {/* Structured Output Toggle */}
-                <div className="mb-2 flex items-center">
-                  <input
-                    type="checkbox"
-                    id="structured-output-toggle"
-                    checked={structuredOutputEnabled}
-                    onChange={(e) => setStructuredOutputEnabled(e.target.checked)}
-                    className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                  />
-                  <label
-                    htmlFor="structured-output-toggle"
-                    className="ml-2 text-sm text-gray-700 cursor-pointer"
-                  >
-                    Enable Citations (Structured Output)
-                  </label>
-                </div>
-
                 <form onSubmit={handleSearch} className="flex items-end space-x-3">
                   <div className="flex-1 flex items-center bg-white rounded-md px-4 py-3 border border-gray-300 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
                     <input
