@@ -241,11 +241,6 @@ class TestReasoningMode:
 
 
 class TestRetiredProcessRoutes:
-    @pytest.mark.xfail(
-        reason="#892: legacy /process POST remains callable",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_legacy_process_endpoint_is_not_callable(self, search_harness):
         h = search_harness
         response = h.client.post(f"/api/conversations/{h.session_id}/process", json={})
