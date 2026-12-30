@@ -18,7 +18,9 @@ from rag_solution.core.dependencies import (
     get_conversation_summarization_service,
     get_current_user,
     get_message_processing_orchestrator,
+    require_owned_session,
 )
+from rag_solution.models.conversation import ConversationSession
 from rag_solution.core.exceptions import NotFoundError, ValidationError
 from rag_solution.schemas.conversation_schema import (
     ContextSummarizationInput,
@@ -314,8 +316,7 @@ async def get_conversation_messages(
 async def process_conversation_message(
     session_id: UUID,
     message_data: ConversationMessageInput,
-    current_user: dict = Depends(get_current_user),
-    conversation_service: ConversationService = Depends(get_conversation_service),
+    session: ConversationSession = Depends(require_owned_session),
     orchestrator: MessageProcessingOrchestrator = Depends(get_message_processing_orchestrator),
 ) -> ConversationMessageOutput:
     """Process a user message and generate a response.
@@ -342,20 +343,9 @@ async def process_conversation_message(
         - Consumes LLM API tokens (protected endpoint)
     """
     try:
-        # Verify user owns the session (prevent unauthorized LLM usage)
-        user_id = UUID(current_user["uuid"])
-        session = await conversation_service.get_session(session_id, user_id)
-        if not session:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: You do not own this conversation session"
-            )
-
-        # Ensure session_id matches
-        message_data.session_id = session_id
-
-        # Process message using orchestrator (pass pre-fetched session to skip redundant DB query)
+        message_data.session_id = session.id
         response = await orchestrator.process_user_message(message_data, session=session)
-        logger.info("Processed message for session %s, user %s", str(session_id), str(user_id))
+        logger.info("Processed message for session %s, user %s", str(session.id), str(session.user_id))
         return response
 
     except HTTPException:

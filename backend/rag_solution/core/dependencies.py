@@ -5,6 +5,7 @@ and service injection that can be used across all routers.
 """
 
 import logging
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -15,6 +16,9 @@ from sqlalchemy.orm import Session
 from core.config import Settings, get_settings
 from rag_solution.core.exceptions import NotFoundError
 from rag_solution.file_management.database import get_db
+from rag_solution.models.conversation import ConversationSession
+from rag_solution.repository.conversation_repository import ConversationRepository
+from rag_solution.schemas.search_schema import SearchInput
 from rag_solution.schemas.user_schema import UserOutput
 from rag_solution.services.agent_service import AgentService
 from rag_solution.services.collection_service import CollectionService
@@ -36,6 +40,11 @@ from rag_solution.services.user_team_service import UserTeamService
 from rag_solution.services.voice_service import VoiceService
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class AuthenticatedUser:
+    user_id: UUID4
 
 
 def get_current_user(
@@ -261,6 +270,42 @@ def get_collection_service(
 ) -> CollectionService:
     """Get CollectionService instance with proper dependency injection."""
     return CollectionService(db, settings)
+
+
+async def require_authenticated_user(
+    current_user: dict[Any, Any] = Depends(get_current_user),
+) -> AuthenticatedUser:
+    user_uuid = current_user.get("uuid")
+    if not user_uuid:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return AuthenticatedUser(user_id=UUID(str(user_uuid)) if isinstance(user_uuid, str) else user_uuid)
+
+
+async def require_owned_session(
+    session_id: UUID4,
+    user: AuthenticatedUser = Depends(require_authenticated_user),
+    db: Session = Depends(get_db),
+    collection_service: CollectionService = Depends(get_collection_service),
+) -> ConversationSession:
+    session = ConversationRepository(db).get_session_for_user(session_id, user.user_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if not collection_service.user_can_query(user.user_id, session.collection_id):
+        raise HTTPException(status_code=403, detail="No access to collection")
+    return session
+
+
+async def require_collection_access_for_search(
+    search_input: SearchInput,
+    user: AuthenticatedUser = Depends(require_authenticated_user),
+    collection_service: CollectionService = Depends(get_collection_service),
+) -> UUID4:
+    collection = collection_service.get_collection(search_input.collection_id)
+    if not collection:
+        raise HTTPException(status_code=404, detail="Collection not found")
+    if not collection_service.user_can_query(user.user_id, search_input.collection_id):
+        raise HTTPException(status_code=403, detail="No access to collection")
+    return search_input.collection_id
 
 
 def get_file_service(

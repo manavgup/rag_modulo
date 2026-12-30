@@ -157,6 +157,14 @@ class ConversationRepository:
             logger.error(f"Error getting conversation session {session_id}: {e}")
             raise RepositoryError(f"Failed to get conversation session: {e}") from e
 
+    def get_session_for_user(self, session_id: UUID4, user_id: UUID4) -> ConversationSession | None:
+        """Load a session row when owned by the user."""
+        return (
+            self.db.query(ConversationSession)
+            .filter(ConversationSession.id == session_id, ConversationSession.user_id == user_id)
+            .first()
+        )
+
     def get_sessions_by_user(self, user_id: UUID4, limit: int = 50, offset: int = 0) -> list[ConversationSessionOutput]:
         """Get conversation sessions for a user with eager loading.
 
