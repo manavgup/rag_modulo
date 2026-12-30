@@ -12,17 +12,33 @@ import CitationsAccordion from './CitationsAccordion';
 import './SearchInterface.scss';
 
 // Import API client and WebSocket client
-import apiClient, {
-  Collection,
-  CollectionDocument,
-  ConversationSession,
-  CreateConversationInput,
-  SourceItem,
-} from '../../services/apiClient';
+import apiClient, { Collection, CollectionDocument, ConversationSession, CreateConversationInput } from '../../services/apiClient';
 import websocketClient, { ChatMessage as WSChatMessage, ConnectionStatus } from '../../services/websocketClient';
 
-// SourceItem from SearchResponse is not the legacy WS Source shape; keep sources loosely typed for this slice.
-type ChatMessage = Omit<WSChatMessage, 'sources'> & { sources?: SourceItem[] };
+// Use ChatMessage from WebSocket client
+type ChatMessage = WSChatMessage;
+
+function mapApiSourcesToChatSources(
+  sources: Array<{
+    document_name: string;
+    excerpt?: string;
+    page_number?: number | null;
+    chunk_id?: string;
+    document_id?: string;
+    score?: number;
+  }> | undefined,
+): ChatMessage['sources'] {
+  return sources?.map((source) => ({
+    document_name: source.document_name,
+    content: source.excerpt ?? '',
+    metadata: {
+      page_number: source.page_number ?? undefined,
+      chunk_id: source.chunk_id,
+      document_id: source.document_id,
+      relevance_score: source.score,
+    },
+  }));
+}
 
 const LightweightSearchInterface: React.FC = () => {
   const { addNotification } = useNotification();
@@ -66,9 +82,11 @@ const LightweightSearchInterface: React.FC = () => {
         id: msg.id,
         content: msg.content,
         type: msg.role === 'user' ? 'user' : 'assistant',
-        timestamp: msg.created_at,
-        sources: msg.sources,
-        metadata: msg.metadata
+        timestamp: new Date(msg.created_at),
+        sources: mapApiSourcesToChatSources(msg.sources),
+        metadata: msg.metadata,
+        message: msg.content,
+        severity: 'info',
       }));
       setMessages(formattedMessages);
 
