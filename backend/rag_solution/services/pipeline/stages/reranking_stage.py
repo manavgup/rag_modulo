@@ -9,6 +9,7 @@ import os
 
 from core.logging_utils import get_logger
 from rag_solution.services.pipeline.base_stage import BaseStage, StageResult
+from rag_solution.services.pipeline.chunk_provenance import chunk_descriptors_from_results, merge_chunk_provenance
 from rag_solution.services.pipeline.search_context import SearchContext
 
 logger = get_logger("services.pipeline.stages.reranking")
@@ -57,6 +58,8 @@ class RerankingStage(BaseStage):  # pylint: disable=too-few-public-methods
             # Check if reranking is enabled
             if not self._should_rerank(context):
                 logger.info("Reranking disabled, skipping stage")
+                if context.query_results:
+                    merge_chunk_provenance(context, ranked=chunk_descriptors_from_results(context.query_results))
                 result = StageResult(success=True, context=context)
                 self._log_stage_complete(result)
                 return result
@@ -75,6 +78,7 @@ class RerankingStage(BaseStage):  # pylint: disable=too-few-public-methods
             reranker = self.pipeline_service.get_reranker(context.user_id)
             if not reranker:
                 logger.warning("Reranker not available, skipping reranking")
+                merge_chunk_provenance(context, ranked=chunk_descriptors_from_results(context.query_results))
                 result = StageResult(success=True, context=context)
                 self._log_stage_complete(result)
                 return result
@@ -104,6 +108,7 @@ class RerankingStage(BaseStage):  # pylint: disable=too-few-public-methods
 
             # Update context
             context.query_results = reranked_results
+            merge_chunk_provenance(context, ranked=chunk_descriptors_from_results(reranked_results))
             context.add_metadata(
                 "reranking",
                 {"original_count": original_count, "reranked_count": len(reranked_results), "method": "cross_encoder"},

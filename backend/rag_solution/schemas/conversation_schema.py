@@ -65,6 +65,10 @@ class MessageMetadata(BaseModel):
         default=None,
         description="User-provided configuration overrides (e.g., structured_output_enabled, cot_enabled, show_cot_steps)",
     )
+    chunk_provenance: dict[str, Any] | None = Field(
+        default=None,
+        description="Retrieved vs prompt chunk IDs for grounding verification",
+    )
 
     model_config = ConfigDict(extra="allow")  # Allow additional fields for flexibility
 
@@ -256,6 +260,9 @@ class ConversationMessageOutput(BaseModel):
     execution_time: float | None = Field(default=None, description="Execution time in seconds")
     token_warning: dict[str, Any] | None = Field(default=None, description="Token usage warning if applicable")
     sources: list[dict[str, Any]] | None = Field(default=None, description="Source documents with full metadata")
+    chunk_provenance: dict[str, Any] | None = Field(
+        default=None, description="Retrieved vs prompt chunk IDs for grounding verification"
+    )
     cot_output: dict[str, Any] | None = Field(default=None, description="Chain of Thought reasoning output")
     token_analysis: dict[str, Any] | None = Field(default=None, description="Detailed token usage breakdown")
 
@@ -303,6 +310,10 @@ class ConversationMessageOutput(BaseModel):
         if raw_metadata and "cot_output" in raw_metadata:
             cot_output = raw_metadata["cot_output"]
 
+        chunk_provenance = None
+        if raw_metadata and "chunk_provenance" in raw_metadata:
+            chunk_provenance = raw_metadata["chunk_provenance"]
+
         data = {
             "id": message.id,
             "session_id": message.session_id,
@@ -315,6 +326,7 @@ class ConversationMessageOutput(BaseModel):
             "execution_time": message.execution_time,
             "token_analysis": token_analysis,
             "sources": sources,
+            "chunk_provenance": chunk_provenance,
             "cot_output": cot_output,
         }
 

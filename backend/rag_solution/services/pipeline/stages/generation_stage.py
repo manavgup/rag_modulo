@@ -11,6 +11,11 @@ from typing import Any
 from core.logging_utils import get_logger
 from rag_solution.schemas.structured_output_schema import StructuredOutputConfig
 from rag_solution.services.pipeline.base_stage import BaseStage, StageResult
+from rag_solution.services.pipeline.chunk_provenance import (
+    chunk_descriptors_from_results,
+    exclude_chunks_by_id,
+    merge_chunk_provenance,
+)
 from rag_solution.services.pipeline.search_context import SearchContext
 
 logger = get_logger("services.pipeline.stages.generation")
@@ -64,6 +69,8 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
             if not context.pipeline_id:
                 raise ValueError("Pipeline ID not set in context")
 
+            self._apply_chunk_exclusions(context)
+
             # Check if structured output is enabled
             structured_output_enabled = False
             if context.search_input.config_metadata:
@@ -74,6 +81,7 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
                 # Use CoT answer
                 generated_answer = context.cot_output.final_answer
                 answer_source = "cot"
+                merge_chunk_provenance(context, prompt=[], answer_source="cot")
                 logger.info("Using CoT-generated answer")
             elif structured_output_enabled:
                 # Generate structured output with citations
@@ -102,6 +110,25 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
         except (ValueError, AttributeError, TypeError, KeyError) as e:
             return await self._handle_error(context, e)
 
+    def _apply_chunk_exclusions(self, context: SearchContext) -> None:
+        """Apply exclude_chunk_ids overrides and ensure ranked provenance exists."""
+        provenance = context.metadata.get("chunk_provenance") or {}
+        if "ranked" not in provenance and context.query_results:
+            merge_chunk_provenance(context, ranked=chunk_descriptors_from_results(context.query_results))
+
+        exclude_ids: set[str] = set()
+        if context.search_input.config_metadata:
+            raw_exclude = context.search_input.config_metadata.get("exclude_chunk_ids") or []
+            exclude_ids = {str(chunk_id) for chunk_id in raw_exclude if chunk_id}
+
+        if exclude_ids:
+            context.query_results = exclude_chunks_by_id(context.query_results, exclude_ids)
+            merge_chunk_provenance(context, excluded_chunk_ids=sorted(exclude_ids))
+
+    def _record_prompt_chunks(self, context: SearchContext, prompt_results: list) -> None:
+        """Store descriptors for chunks whose text was included in the LLM prompt."""
+        merge_chunk_provenance(context, prompt=chunk_descriptors_from_results(prompt_results))
+
     async def _generate_answer_from_documents(self, context: SearchContext) -> str:
         """
         Generate answer using LLM from documents.
@@ -122,15 +149,16 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
         rag_template, _ = self.pipeline_service._get_templates(context.user_id)  # pylint: disable=protected-access
 
         # Format context from query results
-        context_text = self.pipeline_service._format_context(  # pylint: disable=protected-access
+        context_text, prompt_results = self.pipeline_service.format_context_for_generation(  # pylint: disable=protected-access
             rag_template.id, context.query_results
         )
+        self._record_prompt_chunks(context, prompt_results)
 
         # Use rewritten query if available, otherwise original question
         query = context.rewritten_query or context.search_input.question
 
         # COMPREHENSIVE DEBUG LOGGING - Log context sent to LLM
-        self._log_llm_context(query, context_text, context.query_results, context.user_id)
+        self._log_llm_context(query, context_text, prompt_results, context.user_id)
 
         # Generate answer
         answer = self.pipeline_service._generate_answer(  # pylint: disable=protected-access

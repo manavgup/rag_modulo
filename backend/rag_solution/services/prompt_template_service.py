@@ -281,6 +281,16 @@ class PromptTemplateService:
         except Exception as e:
             raise ValidationError(f"Failed to format prompt: {e!s}") from e
 
+    def get_context_selection_indices(self, template_id: UUID4, context_count: int) -> list[int]:
+        """Return indices of context chunks included when building the LLM prompt."""
+        if context_count <= 0:
+            return []
+        template = self.repository.get_by_id(template_id)
+        if not template or not template.context_strategy:
+            return list(range(context_count))
+        max_chunks = int(template.context_strategy.get("max_chunks", context_count))
+        return list(range(min(max_chunks, context_count)))
+
     def apply_context_strategy(self, template_id: UUID4, contexts: list[str]) -> str:
         """Apply context strategy to format contexts based on template settings."""
         template = self.repository.get_by_id(template_id)

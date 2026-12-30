@@ -886,6 +886,7 @@ class TestPipelineServiceExecution:
             QueryResult(chunk=mock_chunk2, score=0.8, document_id="doc-2"),
         ]
 
+        pipeline_service._prompt_template_service.get_context_selection_indices.return_value = [0, 1]
         pipeline_service._prompt_template_service.apply_context_strategy.return_value = "Formatted context"
 
         result = pipeline_service._format_context(template_id, query_results)

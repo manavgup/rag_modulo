@@ -578,13 +578,23 @@ class PipelineService:
 
     def _format_context(self, template_id: UUID4, query_results: list[QueryResult]) -> str:
         """Format retrieved contexts using template's context strategy."""
+        formatted, _selected = self.format_context_for_generation(template_id, query_results)
+        return formatted
+
+    def format_context_for_generation(
+        self, template_id: UUID4, query_results: list[QueryResult]
+    ) -> tuple[str, list[QueryResult]]:
+        """Format prompt context and return the query results whose text was sent to the LLM."""
+        valid_results = [result for result in query_results if result.chunk and result.chunk.text]
+        texts: list[str] = [result.chunk.text for result in valid_results]
         try:
-            # Filter out None chunks and extract text
-            texts: list[str] = [result.chunk.text for result in query_results if result.chunk and result.chunk.text]
-            return self.prompt_template_service.apply_context_strategy(template_id, texts)
+            indices = self.prompt_template_service.get_context_selection_indices(template_id, len(texts))
+            selected_results = [valid_results[i] for i in indices]
+            formatted = self.prompt_template_service.apply_context_strategy(template_id, texts)
+            return formatted, selected_results
         except Exception as e:  # pylint: disable=broad-exception-caught
             logger.error("Error formatting context: %s", e)
-            return "\n\n".join(texts)
+            return "\n\n".join(texts), valid_results
 
     def _validate_configuration(
         self, pipeline_id: UUID4, user_id: UUID4
