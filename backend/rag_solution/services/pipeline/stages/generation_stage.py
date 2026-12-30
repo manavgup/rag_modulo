@@ -109,7 +109,7 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
             self._log_stage_complete(result)
             return result
 
-        except (ValueError, AttributeError, TypeError, KeyError) as e:
+        except (ValueError, AttributeError, TypeError, KeyError, RuntimeError) as e:
             return await self._handle_error(context, e)
 
     async def _generate_answer_from_documents(self, context: SearchContext) -> str:
