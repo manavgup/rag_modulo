@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Close } from '@carbon/icons-react';
 import * as pdfjs from 'pdfjs-dist';
 import apiClient from '../../services/apiClient';
@@ -18,8 +18,10 @@ interface SourcePdfViewerProps {
   collectionId: string;
   documentId: string;
   pageNumber?: number;
+  pageNumbers?: number[];
   locations?: ChunkLocation[];
   documentLabel?: string;
+  embedded?: boolean;
   onClose: () => void;
 }
 
@@ -27,27 +29,41 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
   collectionId,
   documentId,
   pageNumber = 1,
+  pageNumbers = [],
   locations = [],
   documentLabel,
+  embedded = true,
   onClose,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const wrapRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [overlayRects, setOverlayRects] = useState<
     Array<{ left: number; top: number; width: number; height: number }>
   >([]);
   const scale = 1.25;
 
+  const highlightPages = useMemo(() => {
+    const fromLocs = locations.filter((loc) => loc.bbox).map((loc) => loc.page_no);
+    const fromMeta = pageNumbers.length ? pageNumbers : [];
+    const merged = Array.from(new Set([...fromMeta, ...fromLocs])).sort((a, b) => a - b);
+    return merged.length ? merged : [pageNumber];
+  }, [locations, pageNumbers, pageNumber]);
+
+  const [activePage, setActivePage] = useState(pageNumber);
+
+  useEffect(() => {
+    setActivePage(pageNumber);
+  }, [documentId, pageNumber]);
+
   useEffect(() => {
     let cancelled = false;
     const render = async () => {
       setError(null);
       try {
-        const blob = await apiClient.fetchDocumentContent(collectionId, documentId, pageNumber);
+        const blob = await apiClient.fetchDocumentContent(collectionId, documentId, activePage);
         const data = await blob.arrayBuffer();
         const pdf = await pdfjs.getDocument({ data }).promise;
-        const pageIndex = Math.min(Math.max(pageNumber, 1), pdf.numPages);
+        const pageIndex = Math.min(Math.max(activePage, 1), pdf.numPages);
         const page = await pdf.getPage(pageIndex);
         const viewport = page.getViewport({ scale });
         const canvas = canvasRef.current;
@@ -73,37 +89,64 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [collectionId, documentId, pageNumber, locations, scale]);
+  }, [collectionId, documentId, activePage, locations, scale]);
 
-  return (
-    <div className="source-pdf-viewer-backdrop" role="dialog" aria-modal="true" data-testid="source-pdf-viewer">
-      <div className="source-pdf-viewer-panel">
-        <div className="source-pdf-viewer-header">
-          <span className="source-pdf-viewer-title">
-            {documentLabel || 'Source'} — Page {pageNumber}
-          </span>
-          <button type="button" className="source-pdf-viewer-close" onClick={onClose} aria-label="Close viewer">
-            <Close size={20} />
-          </button>
-        </div>
-        {error && <p className="source-pdf-viewer-error">{error}</p>}
-        <div className="source-pdf-viewer-canvas-wrap" ref={wrapRef}>
-          <canvas ref={canvasRef} className="source-pdf-viewer-canvas" />
-          {overlayRects.map((rect, i) => (
-            <div
-              key={i}
-              className="source-pdf-highlight"
-              data-testid="source-pdf-highlight"
-              style={{
-                left: rect.left,
-                top: rect.top,
-                width: rect.width,
-                height: rect.height,
-              }}
-            />
+  const rootClass = embedded ? 'source-pdf-viewer-embedded' : 'source-pdf-viewer-backdrop';
+  const panel = (
+    <div className={`source-pdf-viewer-panel${embedded ? ' source-pdf-viewer-panel--embedded' : ''}`}>
+      <div className="source-pdf-viewer-header">
+        <span className="source-pdf-viewer-title" data-testid="source-pdf-viewer-title">
+          {documentLabel || 'Source'} — Page {activePage}
+        </span>
+        <button type="button" className="source-pdf-viewer-close" onClick={onClose} aria-label="Close viewer">
+          <Close size={20} />
+        </button>
+      </div>
+      {highlightPages.length > 1 && (
+        <div className="source-pdf-viewer-page-tabs" data-testid="source-pdf-page-tabs">
+          {highlightPages.map((p) => (
+            <button
+              key={p}
+              type="button"
+              className={p === activePage ? 'is-active' : ''}
+              onClick={() => setActivePage(p)}
+            >
+              Page {p}
+            </button>
           ))}
         </div>
+      )}
+      {error && <p className="source-pdf-viewer-error">{error}</p>}
+      <div className="source-pdf-viewer-canvas-wrap">
+        <canvas ref={canvasRef} className="source-pdf-viewer-canvas" />
+        {overlayRects.map((rect, i) => (
+          <div
+            key={i}
+            className="source-pdf-highlight"
+            data-testid="source-pdf-highlight"
+            style={{
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: rect.height,
+            }}
+          />
+        ))}
       </div>
+    </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className={rootClass} role="region" aria-label="Source document viewer" data-testid="source-pdf-viewer">
+        {panel}
+      </div>
+    );
+  }
+
+  return (
+    <div className={rootClass} role="dialog" aria-modal="true" data-testid="source-pdf-viewer">
+      {panel}
     </div>
   );
 };
