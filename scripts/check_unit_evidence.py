@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-MINIMUM_PASSES = 2323
+MINIMUM_PASSES = 2325
 DEPRECATION = "tests.unit.services.test_conversation_service_deprecation"
 PERFORMANCE = "tests.unit.services.test_conversation_service_performance"
 # Spec acceptance xfails (docs/specs/search-target-architecture.md, PR #906).
@@ -51,14 +51,6 @@ KNOWN_SKIPS = {
     (
         "tests.unit.spec.test_search_atomicity_and_grounding.TestAtomicTurn",
         "test_failed_assistant_insert_rolls_back_user_message",
-    ),
-    (
-        "tests.unit.spec.test_search_atomicity_and_grounding.TestGroundedPromptEvidence",
-        "test_omitted_chunk_cannot_be_returned_as_citation",
-    ),
-    (
-        "tests.unit.spec.test_search_atomicity_and_grounding.TestGroundedPromptEvidence",
-        "test_reported_sources_and_provenance_match_actual_prompt",
     ),
     (
         "tests.unit.spec.test_search_simple_architecture.TestConversationFlow",
