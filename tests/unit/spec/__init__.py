@@ -1,0 +1,1 @@
+"""Spec acceptance tests (target architecture; xfail until implemented)."""
