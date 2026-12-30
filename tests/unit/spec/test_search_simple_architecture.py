@@ -201,11 +201,6 @@ class TestConversationFlow:
 
 
 class TestGrounding:
-    @pytest.mark.xfail(
-        reason="G01: empty retrieved set still invokes model",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_empty_retrieval_returns_without_answer_generation(self, search_harness):
         h = search_harness
         h.retrieval.return_value = []
@@ -297,11 +292,6 @@ class TestRetiredProcessRoutes:
 
 
 class TestPromptBudget:
-    @pytest.mark.xfail(
-        reason="C05/G02: actual rendered prompt can exceed the 16384-token generation window",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_final_prompt_fits_context_and_does_not_split_oversized_chunk(self, search_harness):
         from tokenizers import Tokenizer, models, pre_tokenizers
 
@@ -342,11 +332,6 @@ class TestPromptBudget:
         )
         assert not h.rows()
 
-    @pytest.mark.xfail(
-        reason="G01: nonempty retrieval with no chunk fitting the generation window still invokes LLM",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_retrieved_but_no_chunk_fits_returns_no_evidence_without_generation(self, search_harness):
         from tokenizers import Tokenizer, models, pre_tokenizers
 

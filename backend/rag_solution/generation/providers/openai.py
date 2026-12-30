@@ -95,12 +95,24 @@ class OpenAILLM(LLMBase):
         model_parameters: LLMParametersInput | None = None,
         template: PromptTemplateBase | None = None,
         variables: dict[str, Any] | None = None,
+        request_options: dict[str, Any] | None = None,
     ) -> str | list[str]:
-        """Generate text using OpenAI model."""
+        """Generate text using OpenAI-compatible model (incl. local llama.cpp)."""
         try:
             self._ensure_client()
             model_id = self._model_id or self._default_model_id
             generation_params = self._get_generation_params(user_id, model_parameters)
+            if request_options:
+                # Merge provider-native knobs (e.g. chat_template_kwargs.enable_thinking).
+                extra_body = dict(generation_params.pop("extra_body", {}) or {})
+                incoming_extra = dict(request_options.get("extra_body") or {})
+                extra_body.update(incoming_extra)
+                for key, value in request_options.items():
+                    if key == "extra_body":
+                        continue
+                    generation_params[key] = value
+                if extra_body:
+                    generation_params["extra_body"] = extra_body
 
             # Handle batch generation
             if isinstance(prompt, list):
@@ -113,12 +125,22 @@ class OpenAILLM(LLMBase):
                 response = self.client.chat.completions.create(  # type: ignore[union-attr]
                     model=model_id, messages=[{"role": "user", "content": formatted_prompt}], **generation_params
                 )
-                content: str | None = response.choices[0].message.content
-                if content is None:
+                message = response.choices[0].message
+                content: str | None = message.content
+                reasoning = getattr(message, "reasoning_content", None)
+                if content is None and not reasoning:
                     raise LLMProviderError(
                         provider="openai", error_type="generation_failed", message="OpenAI returned empty content"
                     )
-                return content.strip()
+                if reasoning:
+                    from rag_solution.generation.reasoning_adapter import ProviderCompletion
+
+                    return ProviderCompletion(  # type: ignore[return-value]
+                        content=(content or "").strip(),
+                        reasoning_content=str(reasoning),
+                        raw=response,
+                    )
+                return (content or "").strip()
 
         except (ValidationError, NotFoundError) as e:
             raise LLMProviderError(
