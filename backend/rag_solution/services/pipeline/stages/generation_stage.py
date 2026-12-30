@@ -74,24 +74,14 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
             if not context.pipeline_id:
                 raise ValueError("Pipeline ID not set in context")
 
-            # Check if structured output is enabled
-            structured_output_enabled = False
-            if context.search_input.config_metadata:
-                structured_output_enabled = context.search_input.config_metadata.get("structured_output_enabled", False)
-
             # Determine answer source
             if context.cot_output:
                 # Use CoT answer
                 generated_answer = context.cot_output.final_answer
                 answer_source = "cot"
                 logger.info("Using CoT-generated answer")
-            elif structured_output_enabled:
-                # Generate structured output with citations
-                generated_answer = await self._generate_structured_answer(context)
-                answer_source = "structured_output"
-                logger.info("Generated structured answer with citations")
             else:
-                # Generate answer from documents
+                # Generate answer from documents (structured-output mode retired in slice 5b)
                 generated_answer = await self._generate_answer_from_documents(context)
                 answer_source = "llm"
                 logger.info("Generated answer using LLM")
