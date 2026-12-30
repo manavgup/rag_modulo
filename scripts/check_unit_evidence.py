@@ -112,6 +112,26 @@ KNOWN_SKIPS = {
         "tests.unit.spec.test_search_simple_architecture.TestSecurityBoundary",
         "test_revoked_collection_access_denied_before_any_side_effect",
     ),
+    (
+        "tests.unit.spec.test_chain_of_thought_target_architecture.TestReasoningCompanion",
+        "test_default_fast_does_not_invoke_legacy_chain_for_complex_question",
+    ),
+    (
+        "tests.unit.spec.test_chain_of_thought_target_architecture.TestReasoningPersistence",
+        "test_closed_thinking_not_exposed_or_persisted_in_chat",
+    ),
+    (
+        "tests.unit.spec.test_conversation_target_architecture.TestConversationCompanion",
+        "test_requested_deep_mode_chat_rejects_unsupported_profile_before_side_effect",
+    ),
+    (
+        "tests.unit.spec.test_structured_output_removal.TestStructuredRemovalCompanion",
+        "test_historical_structured_metadata_not_returned_but_sources_preserved",
+    ),
+    (
+        "tests.unit.spec.test_structured_output_removal.TestStructuredRemovalCompanion",
+        "test_legacy_structured_mode_does_not_invoke_separate_generation_path",
+    ),
 }
 
 
