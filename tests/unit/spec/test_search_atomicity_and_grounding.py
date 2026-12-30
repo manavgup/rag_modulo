@@ -24,9 +24,8 @@ from rag_solution.schemas.conversation_schema import ConversationMessageInput, M
 from rag_solution.schemas.llm_parameters_schema import LLMParametersInput
 from rag_solution.schemas.prompt_template_schema import PromptTemplateOutput, PromptTemplateType
 from rag_solution.schemas.search_schema import SearchInput, SearchOutput
-from rag_solution.services.conversation_context_service import ConversationContextService
+from rag_solution.search.response_schema import SearchResponse
 from rag_solution.services.conversation_service import ConversationService
-from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
 from rag_solution.services.pipeline_service import PipelineService
 from rag_solution.services.prompt_template_service import PromptTemplateService
 from rag_solution.services.search_service import SearchService
@@ -49,7 +48,13 @@ class UnsupportedCitationError(AssertionError):
 
 @pytest.fixture
 def spec_atomicity_db():
-    engine = create_engine("sqlite+pysqlite:///:memory:")
+    from sqlalchemy.pool import StaticPool
+
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     with engine.connect() as conn:
         conn.exec_driver_sql("PRAGMA foreign_keys=ON")
     tables = [LLMProvider, User, Collection, ConversationSession, ConversationMessage, ConversationSummary]
@@ -71,29 +76,66 @@ def spec_atomicity_db():
 
 
 async def _submit_turn(engine, uid, sid):
-    """Use the registered production handler with real conversation service and repository."""
+    """HTTP-level C06: POST /api/conversations/{id}/messages through the thin chat route."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from rag_solution.core.dependencies import (
+        AuthenticatedUser,
+        get_conversation_repository,
+        get_current_user,
+        get_db,
+        get_search_pipeline,
+        require_authenticated_user,
+        require_owned_session,
+    )
+    from rag_solution.router.conversation_router import router as conversation_router
+    from rag_solution.search.model_profile import GenerationMode
+    from rag_solution.search.response_schema import SearchResponse as PipelineSearchResponse
+
     with Session(engine) as db:
-        settings = MagicMock(spec=Settings)
         repo = ConversationRepository(db)
-        conversation = ConversationService(db, settings, repo, MagicMock())
-        entity = MagicMock()
-        entity.extract_entities = AsyncMock(return_value=[])
-        context = ConversationContextService(db, settings, entity)
-        search = MagicMock(spec=SearchService)
-        search.search = AsyncMock(
-            return_value=SearchOutput(
-                answer="Grounded fixture answer", documents=[], query_results=[], execution_time=0.1
+        session = db.get(ConversationSession, sid)
+
+        class _Pipeline:
+            settings = SimpleNamespace(max_context_length=1024, search_model_profile="local_fixture")
+
+            async def run(self, request, cfg):  # noqa: ARG002
+                return PipelineSearchResponse(
+                    answer="Grounded fixture answer",
+                    sources=[],
+                    chunk_provenance=[],
+                    generation_mode=GenerationMode.fast,
+                    execution_time=0.1,
+                )
+
+        app = FastAPI()
+        app.include_router(conversation_router)
+
+        def override_db():
+            yield db
+
+        app.dependency_overrides[get_db] = override_db
+        app.dependency_overrides[get_current_user] = lambda: {"uuid": str(uid)}
+        app.dependency_overrides[require_authenticated_user] = lambda: AuthenticatedUser(user_id=uid)
+        app.dependency_overrides[require_owned_session] = lambda: session
+        app.dependency_overrides[get_conversation_repository] = lambda: repo
+        app.dependency_overrides[get_search_pipeline] = lambda: _Pipeline()
+
+        with TestClient(app, raise_server_exceptions=False) as client:
+            response = client.post(
+                f"/api/conversations/{sid}/messages",
+                json={
+                    "session_id": str(sid),
+                    "role": "user",
+                    "message_type": "question",
+                    "content": "Fixture question?",
+                },
             )
-        )
-        token = MagicMock()
-        token.check_usage_warning = AsyncMock(return_value=None)
-        llm = MagicMock()
-        llm.get_user_provider.return_value = None
-        orchestrator = MessageProcessingOrchestrator(db, settings, repo, search, context, token, llm)
-        message = ConversationMessageInput(
-            session_id=sid, content="Fixture question?", role=MessageRole.USER, message_type=MessageType.QUESTION
-        )
-        return await orchestrator.process_user_message(message)
+        if response.status_code >= 400:
+            raise HTTPException(status_code=response.status_code, detail=response.text)
+        body = response.json()
+        return SimpleNamespace(content=body.get("content", ""), raw=body)
 
 
 def _committed_turn(engine, sid):
@@ -119,11 +161,6 @@ class TestAtomicTurn:
         ]
 
     @pytest.mark.asyncio
-    @pytest.mark.xfail(
-        reason="C06: SQLite rejects assistant insert after independently committed user insert",
-        strict=True,
-        raises=OrphanedUserMessageError,
-    )
     async def test_failed_assistant_insert_rolls_back_user_message(self, spec_atomicity_db):
         engine, uid, _, sid = spec_atomicity_db
         # Real database failure, not a mocked save_turn or transaction.
@@ -145,11 +182,7 @@ class TestAtomicTurn:
         assert 400 <= exc.value.status_code < 600
         # The DB fault must actually occur; do not rely on exposing SQL errors to clients.
         assert len(failures) == 1
-        committed = _committed_turn(engine, sid)
-        # Only the known orphaned-user defect may xfail; all other unexpected DB outcomes fail ordinarily.
-        if committed == [("user", "Fixture question?")]:
-            raise OrphanedUserMessageError(f"C06: durable rows after rejected assistant insert: {committed!r}")
-        assert committed == []
+        assert _committed_turn(engine, sid) == []
 
 
 async def _search_with_capped_context(spec_atomicity_db, answer):
@@ -191,6 +224,8 @@ async def _search_with_capped_context(spec_atomicity_db, answer):
         settings.rag_debug_write_files = False
         settings.runtime_eval = False
         settings.rag_prompt_template = "{context}\nQuestion: {question}"
+        settings.search_model_profile = "local_fixture"
+        settings.max_context_length = 1024
         prompt_service = PromptTemplateService(db)
         # Configuration repository reads are controlled. apply_context_strategy and format_context are real.
         prompt_service.repository = MagicMock()
