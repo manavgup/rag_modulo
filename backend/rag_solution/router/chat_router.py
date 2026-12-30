@@ -23,7 +23,6 @@ from rag_solution.core.dependencies import (
     get_conversation_service,
     get_conversation_summarization_service,
     get_current_user,
-    get_message_processing_orchestrator,
 )
 from rag_solution.schemas.conversation_schema import (
     ContextSummarizationInput,
@@ -45,7 +44,6 @@ from rag_solution.schemas.conversation_schema import (
 )
 from rag_solution.services.conversation_service import ConversationService
 from rag_solution.services.conversation_summarization_service import ConversationSummarizationService
-from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
 
 # Deprecation warning for the entire module
 warnings.warn(
@@ -190,14 +188,13 @@ async def process_user_message(
     message_data: ConversationMessageInput,
     current_user: dict = Depends(get_current_user),
     conversation_service: ConversationService = Depends(get_conversation_service),
-    orchestrator: MessageProcessingOrchestrator = Depends(get_message_processing_orchestrator),
 ) -> ConversationMessageOutput:
     """Process a user message and generate a response.
 
     SECURITY: Requires authentication. User must own the session.
     CRITICAL: This endpoint consumes LLM API tokens and must be protected.
 
-    NEW (Phase 3B): Uses MessageProcessingOrchestrator for better service separation.
+    Remaining /process compatibility path until slice 5c.
     """
     try:
         # SECURITY FIX: Verify user owns the session (prevent unauthorized LLM usage)
@@ -209,9 +206,7 @@ async def process_user_message(
         # Ensure session_id matches
         message_data.session_id = session_id
 
-        # NEW: Use MessageProcessingOrchestrator instead of ConversationService
-        # Pass pre-fetched session to skip redundant DB query
-        response = await orchestrator.process_user_message(message_data, session=session)
+        response = await conversation_service.process_user_message(message_data)
         return response
     except HTTPException:
         raise

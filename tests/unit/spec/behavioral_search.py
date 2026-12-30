@@ -21,7 +21,6 @@ from rag_solution.core.dependencies import (
     get_collection_service,
     get_conversation_service,
     get_current_user,
-    get_message_processing_orchestrator,
     get_search_pipeline,
     get_search_service,
 )
@@ -261,8 +260,6 @@ def search_harness() -> Iterator[SearchHarness]:
         app.dependency_overrides[get_current_user] = lambda: {"uuid": str(user_id)}
         app.dependency_overrides[get_collection_service] = lambda: collection_service
         app.dependency_overrides[get_conversation_service] = lambda: conversation
-        # /process remains until 5c; keep the leftover orchestrator path off Milvus in unit tests.
-        app.dependency_overrides[get_message_processing_orchestrator] = lambda: Mock()
         app.dependency_overrides[get_search_service] = lambda: search_service
         from rag_solution.search.pipeline import SearchPipeline
 
