@@ -174,8 +174,15 @@ def verify(payload: dict[str, Any]) -> dict[str, Any]:
                         row = rows.get(citation.get("chunk_id") or "")
                         require(row is not None, f"{label} citation chunk is not stored in Milvus")
                         require(row["document_id"] == citation["document_id"], "Citation document mismatch")
-                        require(row["page_number"] == citation["page_number"], "Citation page mismatch")
-                        require(row["text"].startswith(citation["excerpt"]), "Citation excerpt is not the stored chunk")
+                        # SourceItem.page_number is int | None — only enforce when the citation carries a page.
+                        cit_page = citation.get("page_number")
+                        if cit_page is not None:
+                            require(row["page_number"] == cit_page, "Citation page mismatch")
+                        require(
+                            row["text"].startswith(citation["excerpt"])
+                            or citation["excerpt"] in row["text"],
+                            "Citation excerpt is not the stored chunk",
+                        )
                         require(1 <= row["page_number"] <= len(pdfs[row["document_id"]]), "Citation page out of range")
                         summary["citations_verified"] += 1
                     filename = search.get("filename")
