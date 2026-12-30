@@ -88,6 +88,14 @@ class OpenAILLM(LLMBase):
             "top_p": params.top_p if params else 1.0,
         }
 
+    def _end_shared_db_transaction(self) -> None:
+        """Release any read txn opened by lazy provider/param lookups before HTTP I/O."""
+        db = getattr(self.llm_provider_service, "session", None) or getattr(self.llm_provider_service, "db", None)
+        if db is None:
+            return
+        if getattr(db, "in_transaction", lambda: False)():
+            db.rollback()
+
     def generate_text(
         self,
         user_id: UUID4,
@@ -113,6 +121,9 @@ class OpenAILLM(LLMBase):
                     generation_params[key] = value
                 if extra_body:
                     generation_params["extra_body"] = extra_body
+
+            # SM-01: lazy client/param DB reads must not leave a txn open across the HTTP call.
+            self._end_shared_db_transaction()
 
             # Handle batch generation
             if isinstance(prompt, list):

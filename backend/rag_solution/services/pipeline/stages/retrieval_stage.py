@@ -65,6 +65,9 @@ class RetrievalStage(BaseStage):  # pylint: disable=too-few-public-methods
             # COMPREHENSIVE DEBUG LOGGING - Log retrieval parameters BEFORE retrieval
             self._log_retrieval_params(context.rewritten_query, str(context.collection_id), top_k)
 
+            # SM-01: do not hold a read txn across embedding + Milvus network I/O.
+            self._end_db_transaction()
+
             # Retrieve documents using collection_id (PipelineService handles the lookup)
             query_results = self.pipeline_service.retrieve_documents_by_id(
                 query=context.rewritten_query, collection_id=context.collection_id, top_k=top_k
@@ -75,6 +78,9 @@ class RetrievalStage(BaseStage):  # pylint: disable=too-few-public-methods
             # Generate document metadata for UI display (sources)
             document_metadata = self.pipeline_service.generate_document_metadata(query_results, context.collection_id)
             logger.debug("Generated metadata for %d documents", len(document_metadata))
+
+            # Release any txn opened by metadata lookups before later stages / LLM.
+            self._end_db_transaction()
 
             # Update context
             context.query_results = query_results
@@ -95,6 +101,13 @@ class RetrievalStage(BaseStage):  # pylint: disable=too-few-public-methods
 
         except (ValueError, AttributeError, TypeError, KeyError) as e:
             return await self._handle_error(context, e)
+
+    def _end_db_transaction(self) -> None:
+        db = getattr(self.pipeline_service, "db", None)
+        if db is None:
+            return
+        if getattr(db, "in_transaction", lambda: False)():
+            db.rollback()
 
     def _get_top_k(self, context: SearchContext) -> int:
         """
