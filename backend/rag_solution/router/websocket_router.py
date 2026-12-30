@@ -198,7 +198,8 @@ async def _process_chat_message(
     }
     await websocket.send_text(json.dumps(processing_response))
 
-    # Process the message and get AI response
+    # Spec: REST is the primary chat path; /ws still works but routes through the same
+    # SearchPipeline + save_turn via ConversationService.process_user_message.
     response_message = await conversation_service.process_user_message(message_input)
 
     # Extract sources from metadata
