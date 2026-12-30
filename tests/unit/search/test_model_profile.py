@@ -4,9 +4,9 @@ import pytest
 
 from core.custom_exceptions import ConfigurationError
 from rag_solution.search.model_profile import (
+    QWEN3_LOCAL_E2E_PROFILE,
     GenerationMode,
     ModelProfile,
-    QWEN3_LOCAL_E2E_PROFILE,
     profile_for_runtime,
     question_exceeds_profile_context,
     reserved_output_tokens,
