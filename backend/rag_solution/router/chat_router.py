@@ -8,7 +8,7 @@ This router will be removed in a future release. Please migrate to /api/conversa
 Migration Guide:
 - /api/chat/sessions → /api/conversations
 - /api/chat/sessions/{id}/messages → /api/conversations/{id}/messages
-- /api/chat/sessions/{id}/process → /api/conversations/{id}/process
+- /api/chat/sessions/{id}/process → removed; use POST /api/conversations/{id}/messages
 - All other endpoints follow the same pattern
 
 See: docs/development/conversation-router-migration.md
@@ -180,40 +180,6 @@ async def get_messages(
     user_id = UUID(current_user["uuid"])
     messages = await conversation_service.get_messages(session_id, user_id, limit, offset)
     return messages
-
-
-@router.post("/sessions/{session_id}/process", response_model=ConversationMessageOutput)
-async def process_user_message(
-    session_id: UUID,
-    message_data: ConversationMessageInput,
-    current_user: dict = Depends(get_current_user),
-    conversation_service: ConversationService = Depends(get_conversation_service),
-) -> ConversationMessageOutput:
-    """Process a user message and generate a response.
-
-    SECURITY: Requires authentication. User must own the session.
-    CRITICAL: This endpoint consumes LLM API tokens and must be protected.
-
-    Remaining /process compatibility path until slice 5c.
-    """
-    try:
-        # SECURITY FIX: Verify user owns the session (prevent unauthorized LLM usage)
-        user_id = UUID(current_user["uuid"])
-        session = await conversation_service.get_session(session_id, user_id)
-        if not session:
-            raise HTTPException(status_code=403, detail="Access denied")
-
-        # Ensure session_id matches
-        message_data.session_id = session_id
-
-        response = await conversation_service.process_user_message(message_data)
-        return response
-    except HTTPException:
-        raise
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from e
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/sessions/{session_id}/statistics", response_model=SessionStatistics)
