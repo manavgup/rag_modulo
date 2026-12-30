@@ -114,6 +114,12 @@ class LLMProviderFactory:
         try:
             # Normalize provider name and get cache key
             provider_name = provider_name.lower()
+            if provider_name.strip().replace("-", "").replace("_", "") == "watsonx":
+                raise LLMProviderError(
+                    provider=provider_name,
+                    error_type="retired_provider",
+                    message="Provider retired; explicitly reconfigure the pipeline and reindex affected collections",
+                )
             cache_key = self._get_cache_key(provider_name, model_id)
 
             # Check for cached instance

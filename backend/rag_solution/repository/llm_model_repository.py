@@ -18,6 +18,9 @@ class LLMModelRepository:
         try:
             model = LLMModel(**model_input.model_dump(exclude_unset=True))
             self.session.add(model)
+            if model_input.is_default and model_input.is_active:
+                self.session.flush()
+                self._clear_other_defaults_for_model(model)
             self.session.commit()
             self.session.refresh(model)
             return LLMModelOutput.model_validate(model)
@@ -91,6 +94,8 @@ class LLMModelRepository:
             for key, value in update_data.items():
                 setattr(model, key, value)
 
+            if updates.is_default is True and model.is_active:
+                self._clear_other_defaults_for_model(model)
             self.session.commit()
             self.session.refresh(model)
             return LLMModelOutput.model_validate(model)
@@ -123,6 +128,15 @@ class LLMModelRepository:
         except Exception as e:
             self.session.rollback()
             raise Exception(f"Failed to delete model: {e!s}") from e
+
+    def _clear_other_defaults_for_model(self, model: LLMModel) -> None:
+        """Clear competing defaults in the same transaction as model selection."""
+        self.session.query(LLMModel).filter(
+            LLMModel.provider_id == model.provider_id,
+            LLMModel.model_type == model.model_type,
+            LLMModel.id != model.id,
+            LLMModel.is_default.is_(True),
+        ).update({"is_default": False})
 
     def clear_other_defaults(self, provider_id: UUID4, model_type: ModelType) -> None:
         """Clear default flag from other models of the same type and provider."""

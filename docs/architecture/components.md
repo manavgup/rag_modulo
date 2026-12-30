@@ -1,5 +1,7 @@
 # System Components
 
+> Legacy provider references: WatsonX has been retired in #919; any remaining examples or measurements involving it are historical and must not be used as current instructions. See the [LLM integration guide](/features/llm-integration/) for current setup.
+
 This document describes the core components and architecture of RAG Modulo, a production-ready Retrieval-Augmented Generation (RAG) platform.
 
 ## Overview
@@ -80,7 +82,7 @@ class SearchService:
 **LLMProviderService** (`llm_provider_service.py`)
 - Manages LLM provider instances
 - Handles provider configuration and credentials
-- Supports multiple providers (WatsonX, OpenAI, Anthropic)
+- Supports multiple providers (OpenAI-compatible endpoints, OpenAI, Anthropic)
 - Provides provider factory for dynamic instantiation
 
 **TokenTrackingService** (`token_tracking_service.py`)

@@ -34,11 +34,10 @@ interface SystemConfig {
     indexType: string;
   };
   llm: {
-    defaultProvider: 'openai' | 'anthropic' | 'watsonx';
+    defaultProvider: 'openai' | 'anthropic';
     apiKeys: {
       openai: string;
       anthropic: string;
-      watsonx: string;
     };
     models: {
       chat: string;
@@ -129,7 +128,6 @@ const LightweightSystemConfiguration: React.FC = () => {
             apiKeys: {
               openai: 'sk-*********************',
               anthropic: 'sk-ant-***************',
-              watsonx: 'watson-***************',
             },
             models: {
               chat: 'gpt-4',
@@ -521,7 +519,6 @@ const LightweightSystemConfiguration: React.FC = () => {
                     >
                       <option value="openai">OpenAI</option>
                       <option value="anthropic">Anthropic</option>
-                      <option value="watsonx">IBM WatsonX</option>
                     </select>
                   </div>
 
@@ -564,24 +561,6 @@ const LightweightSystemConfiguration: React.FC = () => {
                       </div>
                     </div>
 
-                    <div>
-                      <label className="block text-sm font-medium text-gray-100 mb-2">WatsonX API Key</label>
-                      <div className="flex items-center space-x-2">
-                        <input
-                          type="password"
-                          value={config.llm.apiKeys.watsonx}
-                          onChange={(e) => handleNestedConfigChange('llm', 'apiKeys', 'watsonx', e.target.value)}
-                          className="input-field flex-1"
-                          placeholder="watson-..."
-                        />
-                        <button
-                          onClick={() => testConnection('watsonx')}
-                          className="btn-secondary px-3 py-2"
-                        >
-                          Test
-                        </button>
-                      </div>
-                    </div>
                   </div>
                 </div>
 

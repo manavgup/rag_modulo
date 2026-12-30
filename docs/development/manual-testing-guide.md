@@ -1,5 +1,7 @@
 # Manual Testing Guide
 
+> Legacy provider references: WatsonX has been retired in #919; any remaining examples or measurements involving it are historical and must not be used as current instructions. See the [LLM integration guide](/features/llm-integration/) for current setup.
+
 **Last Updated**: 2025-11-05
 **Purpose**: Guide for using manual test scripts in `backend/dev_tests/manual/`
 
@@ -473,10 +475,6 @@ python backend/dev_tests/manual/compare_search.py \
 Some scripts require environment variables:
 
 ```bash
-# WatsonX API (for embedding tests)
-export WATSONX_URL="https://..."
-export WATSONX_APIKEY="..."
-export WATSONX_PROJECT_ID="..."
 
 # Database (for retrieval tests)
 export COLLECTIONDB_HOST="localhost"
@@ -523,8 +521,6 @@ make local-dev-status     # Check status
 **Fix**:
 ```bash
 # Add to .env file
-WATSONX_APIKEY=your_api_key_here
-WATSONX_PROJECT_ID=your_project_id_here
 ```
 
 ### Search tests return no results

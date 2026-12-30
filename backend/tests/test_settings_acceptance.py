@@ -25,9 +25,6 @@ from core.config import settings
 # Should not crash and should have values
 assert settings.jwt_secret_key is not None
 assert settings.rag_llm is not None
-assert settings.wx_project_id is not None
-assert settings.wx_api_key is not None
-assert settings.wx_url is not None
 
 print("✓ Settings works without environment variables")
 """

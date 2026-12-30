@@ -159,8 +159,8 @@ def sample_pipeline_output():
         provider_id=provider_id,
         provider=LLMProviderInfo(
             id=provider_id,
-            name="watsonx",
-            base_url="https://test.watsonx.ai",
+            name="openai",
+            base_url="https://test.example.com",
             is_active=True,
             is_default=True,
         ),
@@ -537,7 +537,7 @@ class TestPipelineServiceValidation:
 
         mock_provider_output = Mock()
         mock_provider_output.id = sample_pipeline_output.provider_id
-        mock_provider_output.name = "watsonx"
+        mock_provider_output.name = "openai"
         pipeline_service._llm_provider_service.get_provider_by_id.return_value = mock_provider_output
 
         mock_llm_provider = Mock()

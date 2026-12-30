@@ -7,6 +7,7 @@ from core.config import Settings
 from core.logging_utils import get_logger
 from rag_solution.core.exceptions import NotFoundError, ValidationError
 from rag_solution.repository.user_repository import UserRepository
+from rag_solution.schemas.llm_provider_schema import RetiredProviderError
 from rag_solution.schemas.user_schema import UserInput, UserOutput
 from rag_solution.services.prompt_template_service import PromptTemplateService
 from rag_solution.services.user_provider_service import UserProviderService
@@ -115,6 +116,10 @@ class UserService:
                         len(reinit_templates),
                         "created" if parameters else "failed",
                     )
+                except RetiredProviderError:
+                    # Authentication must remain available so an existing user can
+                    # explicitly change provider/pipeline. Generation still fails closed.
+                    logger.warning("User %s requires provider reconfiguration", existing_user.id)
                 except Exception as e:
                     logger.error("❌ Failed to recover user %s: %s", existing_user.id, str(e))
                     raise ValidationError(
@@ -173,6 +178,10 @@ class UserService:
                         len(reinit_templates),
                         "created" if parameters else "failed",
                     )
+                except RetiredProviderError:
+                    # Authentication must remain available so an existing user can
+                    # explicitly change provider/pipeline. Generation still fails closed.
+                    logger.warning("User %s requires provider reconfiguration", existing_user.id)
                 except Exception as e:
                     logger.error("❌ Failed to recover user %s: %s", existing_user.id, str(e))
                     raise ValidationError(

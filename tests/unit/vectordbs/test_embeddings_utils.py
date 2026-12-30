@@ -18,7 +18,7 @@ from vectordbs.utils.embeddings import get_embeddings_for_vector_store
 def mock_settings() -> Settings:
     """Create mock settings for testing."""
     settings = Mock(spec=Settings)
-    settings.llm_provider_name = "watsonx"
+    settings.embedding_provider = "openai"
     settings.embedding_dim = 768
     return settings
 
@@ -74,7 +74,7 @@ class TestGetEmbeddingsForVectorStore:
             assert result == [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]]
 
             # Verify factory was called with correct provider
-            mock_factory.get_provider.assert_called_once_with("watsonx")
+            mock_factory.get_provider.assert_called_once_with("openai")
 
             # Verify provider was called with text
             mock_factory.get_provider.return_value.get_embeddings.assert_called_once_with("test query")
@@ -122,42 +122,25 @@ class TestGetEmbeddingsForVectorStore:
             mock_db_session.close.assert_called_once()
 
     @pytest.mark.unit
-    def test_provider_name_fallback_to_settings(
-        self, mock_settings, mock_session_factory, mock_factory, mock_db_session
-    ):
-        """Test provider name falls back to settings.llm_provider_name."""
-        mock_settings.llm_provider_name = "anthropic"
-
+    def test_generation_provider_is_not_implicit_embedding_fallback(self, mock_settings, mock_session_factory):
+        mock_settings.embedding_provider = None
+        mock_settings.llm_provider = "anthropic"
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
-            patch("vectordbs.utils.embeddings.LLMProviderFactory", return_value=mock_factory),
+            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory) as factory,
+            pytest.raises(ValueError, match="no implicit embedding fallback"),
         ):
-            result = get_embeddings_for_vector_store("test query", mock_settings)
-
-            # Verify factory was called with settings provider
-            mock_factory.get_provider.assert_called_once_with("anthropic")
-
-            # Verify result
-            assert result == [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]]
+            get_embeddings_for_vector_store("test query", mock_settings)
+        factory.assert_not_called()
 
     @pytest.mark.unit
-    def test_provider_name_default_to_watsonx(self, mock_session_factory, mock_factory, mock_db_session):
-        """Test provider name defaults to watsonx when not in settings."""
-        # Create settings without llm_provider_name attribute
+    def test_provider_name_unconfigured_fails_closed(self, mock_session_factory):
         mock_settings = Mock(spec=Settings)
-        del mock_settings.llm_provider_name  # Remove the attribute
-
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
-            patch("vectordbs.utils.embeddings.LLMProviderFactory", return_value=mock_factory),
+            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory) as factory,
+            pytest.raises(ValueError, match="no implicit embedding fallback"),
         ):
-            result = get_embeddings_for_vector_store("test query", mock_settings)
-
-            # Verify factory was called with default watsonx
-            mock_factory.get_provider.assert_called_once_with("watsonx")
-
-            # Verify result
-            assert result == [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]]
+            get_embeddings_for_vector_store("test query", mock_settings)
+        factory.assert_not_called()
 
     @pytest.mark.unit
     def test_llm_provider_error_handling(self, mock_settings, mock_session_factory, mock_factory, mock_db_session):

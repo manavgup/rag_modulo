@@ -1,5 +1,7 @@
 # ADR-002: Audio Generation Provider Selection (TTS vs Multi-Modal LLMs)
 
+> Historical record: WatsonX was retired in #919. Provider-specific observations and instructions below describe the earlier implementation; do not use them as current deployment instructions.
+
 - **Status:** Proposed
 - **Date:** 2025-10-02
 - **Deciders:** Engineering Team, Product

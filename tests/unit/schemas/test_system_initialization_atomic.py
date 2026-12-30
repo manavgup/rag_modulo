@@ -12,24 +12,10 @@ from pydantic import SecretStr
 class TestSystemInitializationServiceAtomic:
     """Atomic tests for SystemInitializationService - no external dependencies."""
 
-    def test_provider_config_validation_watsonx(self):
-        """Test WatsonX provider configuration validation."""
-        # Valid WatsonX config
-        valid_config = LLMProviderInput(
-            name="watsonx",
-            base_url="https://us-south.ml.cloud.ibm.com",
-            api_key=SecretStr("test-api-key"),
-            project_id="test-project-id",
-            is_default=True,
-            is_active=True,
-        )
-
-        assert valid_config.name == "watsonx"
-        assert valid_config.base_url == "https://us-south.ml.cloud.ibm.com"
-        assert valid_config.api_key.get_secret_value() == "test-api-key"
-        assert valid_config.project_id == "test-project-id"
-        assert valid_config.is_default is True
-        assert valid_config.is_active is True
+    def test_retired_provider_config_rejected(self):
+        """A removed provider cannot be recreated as an active configuration."""
+        with pytest.raises(ValueError, match="Provider retired"):
+            LLMProviderInput(name="watsonx", base_url="https://example.invalid")
 
     def test_provider_config_validation_openai(self):
         """Test OpenAI provider configuration validation."""
@@ -184,10 +170,10 @@ class TestSystemInitializationServiceAtomic:
         # Test provider config creation logic
         provider_configs = {}
 
-        # Simulate WatsonX config creation
+        # Simulate a custom provider config creation
         if "test-wx-key" and "test-project":
-            provider_configs["watsonx"] = {
-                "name": "watsonx",
+            provider_configs["test-provider"] = {
+                "name": "test-provider",
                 "base_url": "https://us-south.ml.cloud.ibm.com",
                 "api_key": "test-wx-key",
                 "project_id": "test-project",
@@ -204,10 +190,10 @@ class TestSystemInitializationServiceAtomic:
 
         # Test logic flow
         assert len(provider_configs) == 2
-        assert "watsonx" in provider_configs
+        assert "test-provider" in provider_configs
         assert "openai" in provider_configs
-        assert provider_configs["watsonx"]["is_default"] is True
-        assert provider_configs["watsonx"]["project_id"] == "test-project"
+        assert provider_configs["test-provider"]["is_default"] is True
+        assert provider_configs["test-provider"]["project_id"] == "test-project"
 
     def test_error_handling_logic(self):
         """Test error handling logic without external dependencies."""
@@ -229,12 +215,12 @@ class TestSystemInitializationServiceAtomic:
         """Test provider update vs create decision logic."""
         # Simulate existing provider check
         existing_providers = {
-            "watsonx": {"id": uuid4(), "name": "watsonx"},
+            "test-provider": {"id": uuid4(), "name": "test-provider"},
             "openai": {"id": uuid4(), "name": "openai"},
         }
 
         # Test update logic
-        provider_name = "watsonx"
+        provider_name = "test-provider"
         if provider_name in existing_providers:
             operation = "update"
             provider_id = existing_providers[provider_name]["id"]

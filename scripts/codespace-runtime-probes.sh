@@ -28,14 +28,13 @@ printf 'Backend health HTTP status: %s\n' "$http_status"
 # service credentials or internal exception details).
 summary=$(jq -er '
   .components | objects | . as $components |
-  ["vectordb", "datastore", "file_system", "watsonx"][] as $name |
+  ["vectordb", "datastore", "file_system"][] as $name |
   ($components[$name].status // "missing") as $status |
   "Component \($name): \(if (["healthy","unhealthy","unknown","skipped","missing"] | index($status)) != null then $status else "unrecognized" end)"
 ' 2>/dev/null <<<"$health") || fail "Backend health response lacks valid component JSON"
 printf '%s\n' "$summary"
 
-# The endpoint may legitimately skip a nonconfigured external LLM provider;
-# that is not verification of that provider. Require the local app dependencies.
+# This infrastructure health probe does not verify generation. Require the local app dependencies.
 jq -e '.status == "healthy" and .components.vectordb.status == "healthy"
        and .components.datastore.status == "healthy"
        and .components.file_system.status == "healthy"' >/dev/null 2>&1 <<<"$health" \

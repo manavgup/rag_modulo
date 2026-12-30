@@ -50,7 +50,7 @@ class BaseReranker(ABC):
 
 
 class LLMReranker(BaseReranker):
-    """LLM-based reranker using WatsonX or other LLM providers."""
+    """LLM-based reranker using the configured LLM provider."""
 
     # pylint: disable=too-many-arguments,too-many-positional-arguments
     def __init__(

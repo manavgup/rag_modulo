@@ -44,7 +44,6 @@ RAG Modulo is designed for containerized deployment with support for:
 
 ### External Services
 
-- **IBM WatsonX**: For AI/ML capabilities
 - **PostgreSQL**: Database (included in deployment)
 - **Milvus**: Vector database (included in deployment)
 - **MinIO**: Object storage (included in deployment)
@@ -151,9 +150,6 @@ COLLECTIONDB_USER=rag_user
 COLLECTIONDB_PASS=secure-password
 
 # AI Services
-WATSONX_APIKEY=your-watsonx-api-key
-WATSONX_URL=https://us-south.ml.cloud.ibm.com
-WATSONX_INSTANCE_ID=your-instance-id
 ```
 
 #### Security Hardening
@@ -284,8 +280,6 @@ class Settings(BaseSettings):
     collectiondb_name: str = Field(default="rag_modulo", env="COLLECTIONDB_NAME")
 
     # AI Services
-    watsonx_apikey: str = Field(env="WATSONX_APIKEY")
-    watsonx_url: str = Field(env="WATSONX_URL")
 ```
 
 #### Frontend Configuration
@@ -430,7 +424,7 @@ make logs
 - **Document Processing**: Documents processed per hour
 - **Search Performance**: Search query response time
 - **User Activity**: Active users, session duration
-- **AI Service Usage**: WatsonX API calls, costs
+- **AI Service Usage**: optional hosted-provider usage and costs
 
 ### Alerting
 
@@ -494,14 +488,10 @@ docker logs rag_modulo-postgres-1
 #### AI Service Issues
 
 ```bash
-# Test WatsonX connectivity
-curl -H "Authorization: Bearer $WATSONX_APIKEY" \
-     -H "Content-Type: application/json" \
-     "$WATSONX_URL/v1/embeddings" \
-     -d '{"input": "test", "model": "sentence-transformers/all-MiniLM-L6-v2"}'
+# Configure and test the explicitly selected local endpoint.
 
 # Check AI service logs
-docker logs rag_modulo-backend-1 | grep -i watson
+docker logs rag_modulo-backend-1 | grep -Ei "provider|generation"
 ```
 
 #### Performance Issues

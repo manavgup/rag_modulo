@@ -229,7 +229,7 @@ gitleaks detect --source . --verbose
 
 **Supported Secret Types**:
 - Cloud: AWS, Azure, GCP
-- LLM APIs: OpenAI, Anthropic, WatsonX, Gemini
+- LLM APIs: OpenAI-compatible endpoints and Anthropic
 - Infrastructure: PostgreSQL, MinIO, MLFlow, JWT
 - Version Control: GitHub, GitLab tokens
 
@@ -244,7 +244,6 @@ services:
     secrets:
       - postgres_password
       - jwt_secret
-      - watsonx_api_key
     environment:
       - COLLECTIONDB_PASS_FILE=/run/secrets/postgres_password
       - JWT_SECRET_KEY_FILE=/run/secrets/jwt_secret
@@ -254,8 +253,6 @@ secrets:
     file: ./secrets/postgres_password.txt
   jwt_secret:
     file: ./secrets/jwt_secret.txt
-  watsonx_api_key:
-    file: ./secrets/watsonx_api_key.txt
 ```
 
 **Docker Swarm Secrets**:

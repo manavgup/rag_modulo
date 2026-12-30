@@ -164,7 +164,7 @@ def ensure_mock_user_exists(db, settings, user_key="default") -> UUID:
    - Sets default search/generation behavior
 
 4. **Provider Assignment:**
-   - Links user to default LLM provider (WatsonX, OpenAI, or Anthropic)
+   - Links user to default LLM provider (OpenAI-compatible endpoints or Anthropic)
 
 **Method:** `UserProviderService.initialize_user_defaults()`
 

@@ -23,14 +23,14 @@ class TestConfigCache:
     def test_caches_on_second_call(self, mock_provider_cls: MagicMock) -> None:
         """Second call returns cached value without querying the service again."""
         mock_service = MagicMock()
-        mock_service.get_default_provider.return_value = {"name": "watsonx"}
+        mock_service.get_default_provider.return_value = {"name": "openai"}
         mock_provider_cls.return_value = mock_service
 
         result1 = self.cache.get_default_provider()
         result2 = self.cache.get_default_provider()
 
-        assert result1 == {"name": "watsonx"}
-        assert result2 == {"name": "watsonx"}
+        assert result1 == {"name": "openai"}
+        assert result2 == {"name": "openai"}
         # Service constructor called only once (first call), not on the cached second call
         mock_provider_cls.assert_called_once_with(self.mock_db)
         mock_service.get_default_provider.assert_called_once()
@@ -59,18 +59,18 @@ class TestConfigCache:
         """invalidate() with no key clears entire cache, forcing re-query."""
         mock_service = MagicMock()
         mock_service.get_default_provider.side_effect = [
-            {"name": "watsonx"},
-            {"name": "watsonx-v2"},
+            {"name": "openai"},
+            {"name": "openai-v2"},
         ]
         mock_provider_cls.return_value = mock_service
 
         result1 = self.cache.get_default_provider()
-        assert result1 == {"name": "watsonx"}
+        assert result1 == {"name": "openai"}
 
         self.cache.invalidate()
 
         result2 = self.cache.get_default_provider()
-        assert result2 == {"name": "watsonx-v2"}
+        assert result2 == {"name": "openai-v2"}
         assert mock_service.get_default_provider.call_count == 2
 
     @patch("rag_solution.services.llm_provider_service.LLMProviderService")

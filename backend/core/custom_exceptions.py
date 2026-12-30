@@ -305,7 +305,7 @@ class LLMProviderError(BaseCustomError):
         """Initialize LLM provider error.
 
         Args:
-            provider: Name of the LLM provider (e.g., watsonx, openai, anthropic)
+            provider: Name of the LLM provider (e.g., openai, anthropic)
                       OR if this is the only argument, it's treated as the message for backward compatibility
             error_type: Type of error (e.g., initialization, authentication, rate_limit)
             message: Error message

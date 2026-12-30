@@ -1,5 +1,7 @@
 # Issue #773: RAG Quality Investigation
 
+> Historical record: WatsonX was retired in #919. Provider-specific observations and instructions below describe the earlier implementation; do not use them as current deployment instructions.
+
 ## Problem Statement
 
 Query: "what were the ibm results in 2020?"

@@ -26,9 +26,7 @@ class TestSystemInitializationServiceUnit:
     def mock_settings(self) -> Mock:
         """Mock settings with provider configurations."""
         settings = Mock(spec=Settings)
-        settings.wx_api_key = "test-wx-key"
-        settings.wx_project_id = "test-project-id"
-        settings.wx_url = "https://test-wx.com"
+        settings.llm_provider = "openai"
         settings.openai_api_key = "test-openai-key"
         settings.anthropic_api_key = "test-anthropic-key"
         settings.rag_llm = "ibm/granite-3-8b-instruct"
@@ -75,22 +73,15 @@ class TestSystemInitializationServiceUnit:
         result = service._get_provider_configs()
 
         assert isinstance(result, dict)
-        assert "watsonx" in result
+        assert "watsonx" not in result
         assert "openai" in result
         assert "anthropic" in result
-
-        # Check WatsonX config
-        watsonx_config = result["watsonx"]
-        assert watsonx_config.name == "watsonx"
-        assert watsonx_config.base_url == "https://test-wx.com"
-        assert watsonx_config.project_id == "test-project-id"
-        assert watsonx_config.is_default is True
 
         # Check OpenAI config
         openai_config = result["openai"]
         assert openai_config.name == "openai"
         assert openai_config.base_url == "https://api.openai.com"
-        assert openai_config.is_default is False
+        assert openai_config.is_default is True
 
         # Check Anthropic config
         anthropic_config = result["anthropic"]
@@ -101,8 +92,6 @@ class TestSystemInitializationServiceUnit:
     def test_get_provider_configs_with_partial_providers(self, service, mock_settings):
         """Test _get_provider_configs with only some providers configured."""
         # Only OpenAI configured
-        mock_settings.wx_api_key = None
-        mock_settings.wx_project_id = None
         mock_settings.anthropic_api_key = None
 
         result = service._get_provider_configs()
@@ -115,8 +104,6 @@ class TestSystemInitializationServiceUnit:
 
     def test_get_provider_configs_with_no_providers(self, service, mock_settings):
         """Test _get_provider_configs with no providers configured."""
-        mock_settings.wx_api_key = None
-        mock_settings.wx_project_id = None
         mock_settings.openai_api_key = None
         mock_settings.anthropic_api_key = None
 
@@ -133,7 +120,7 @@ class TestSystemInitializationServiceUnit:
         # Mock provider configs
         mock_provider = LLMProviderOutput(
             id=uuid4(),
-            name="watsonx",
+            name="openai",
             base_url="https://test-wx.com",
             org_id=None,
             project_id="test-project",
@@ -148,7 +135,7 @@ class TestSystemInitializationServiceUnit:
             patch.object(service, "_initialize_single_provider") as mock_init_single,
         ):
             mock_get_configs.return_value = {
-                "watsonx": LLMProviderInput(name="watsonx", base_url="https://test.com", api_key="test-key")
+                "openai": LLMProviderInput(name="openai", base_url="https://test.com", api_key="test-key")
             }
             mock_init_single.return_value = mock_provider
 
@@ -165,7 +152,7 @@ class TestSystemInitializationServiceUnit:
         # Mock existing provider
         existing_provider = LLMProviderOutput(
             id=uuid4(),
-            name="watsonx",
+            name="openai",
             base_url="https://old-url.com",
             org_id=None,
             project_id="old-project",
@@ -180,7 +167,7 @@ class TestSystemInitializationServiceUnit:
         # Mock updated provider
         updated_provider = LLMProviderOutput(
             id=existing_provider.id,
-            name="watsonx",
+            name="openai",
             base_url="https://test-wx.com",
             org_id=None,
             project_id="test-project",
@@ -195,7 +182,7 @@ class TestSystemInitializationServiceUnit:
             patch.object(service, "_initialize_single_provider") as mock_init_single,
         ):
             mock_get_configs.return_value = {
-                "watsonx": LLMProviderInput(name="watsonx", base_url="https://test-wx.com", api_key="test-key")
+                "openai": LLMProviderInput(name="openai", base_url="https://test-wx.com", api_key="test-key")
             }
             mock_init_single.return_value = updated_provider
 
@@ -204,7 +191,7 @@ class TestSystemInitializationServiceUnit:
             assert len(result) == 1
             assert result[0] is updated_provider
             mock_init_single.assert_called_once_with(
-                "watsonx", mock_get_configs.return_value["watsonx"], existing_provider, False
+                "openai", mock_get_configs.return_value["openai"], existing_provider, False
             )
 
     def test_initialize_providers_get_providers_error_no_raise(self, service):
@@ -247,7 +234,7 @@ class TestSystemInitializationServiceUnit:
             patch.object(service, "_initialize_single_provider") as mock_init_single,
         ):
             mock_get_configs.return_value = {
-                "watsonx": LLMProviderInput(name="watsonx", base_url="https://test.com", api_key="invalid-key")
+                "openai": LLMProviderInput(name="openai", base_url="https://test.com", api_key="invalid-key")
             }
             mock_init_single.side_effect = Exception("Invalid API key")
 
@@ -265,7 +252,7 @@ class TestSystemInitializationServiceUnit:
             patch.object(service, "_initialize_single_provider") as mock_init_single,
         ):
             mock_get_configs.return_value = {
-                "watsonx": LLMProviderInput(name="watsonx", base_url="https://test.com", api_key="invalid-key")
+                "openai": LLMProviderInput(name="openai", base_url="https://test.com", api_key="invalid-key")
             }
             mock_init_single.side_effect = Exception("Invalid API key")
 
@@ -360,39 +347,8 @@ class TestSystemInitializationServiceUnit:
 
         assert "Invalid API key" in str(exc_info.value)
 
-    def test_initialize_single_provider_watsonx_with_models(self, service):
-        """Test _initialize_single_provider for WatsonX creates models."""
-        provider_id = uuid4()
-        config = LLMProviderInput(
-            name="watsonx", base_url="https://test-wx.com", api_key="test-key", project_id="test-project"
-        )
-
-        mock_provider = LLMProviderOutput(
-            id=provider_id,
-            name="watsonx",
-            base_url="https://test-wx.com",
-            org_id=None,
-            project_id="test-project",
-            is_active=True,
-            is_default=True,
-            created_at=datetime.now(),
-            updated_at=datetime.now(),
-        )
-
-        service.llm_provider_service.create_provider.return_value = mock_provider
-
-        with patch.object(service, "_setup_watsonx_models") as mock_setup_models:
-            result = service._initialize_single_provider("watsonx", config, None, False)
-
-            assert result is mock_provider
-            mock_setup_models.assert_called_once_with(provider_id, False)
-
-    # WatsonX model setup tests removed - require complex mocking
-    # Add integration tests for watsonx model setup if needed
-
     def test_local_openai_base_url_becomes_default_provider(self, service, mock_settings):
         """A self-hosted OpenAI-compatible endpoint is registered as the default provider."""
-        mock_settings.wx_api_key = ""
         mock_settings.openai_api_key = None
         mock_settings.anthropic_api_key = None
         mock_settings.openai_base_url = "http://generation.example.internal:8081/v1"

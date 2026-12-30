@@ -3,6 +3,19 @@ from datetime import datetime
 from pydantic import UUID4, BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 
+class RetiredProviderError(ValueError):
+    """A historical provider reference requires explicit user reconfiguration."""
+
+
+def reject_retired_provider(name: str | None) -> str | None:
+    """Retain historical IDs, but never allow a retired provider to be selected or recreated."""
+    if isinstance(name, str) and name.strip().lower().replace("-", "").replace("_", "") == "watsonx":
+        raise RetiredProviderError(
+            "Provider retired: explicitly configure a supported provider and reindex affected collections"
+        )
+    return name
+
+
 class LLMProviderInput(BaseModel):
     """Schema for creating an LLM Provider."""
 
@@ -14,6 +27,12 @@ class LLMProviderInput(BaseModel):
     is_active: bool = Field(True, description="Indicates if the provider is active")
     is_default: bool = Field(False, description="Indicates if this is the default provider")
     user_id: UUID4 | None = Field(None, description="User ID who owns this provider")
+
+    @field_validator("name")
+    @classmethod
+    def validate_provider_name(cls, name: str) -> str:
+        reject_retired_provider(name)
+        return name
 
 
 class LLMProviderUpdate(BaseModel):
@@ -31,6 +50,11 @@ class LLMProviderUpdate(BaseModel):
     is_active: bool | None = None
     is_default: bool | None = None
     user_id: UUID4 | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_provider_name(cls, name: str | None) -> str | None:
+        return reject_retired_provider(name)
 
 
 class LLMProviderOutput(BaseModel):

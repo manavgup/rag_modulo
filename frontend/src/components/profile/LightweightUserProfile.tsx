@@ -45,7 +45,7 @@ import type {
 interface LLMProvider {
   id: string;
   name: string;
-  type: 'watsonx' | 'openai' | 'anthropic';
+  type: 'openai' | 'anthropic';
   description: string;
   isActive: boolean;
 }
@@ -257,18 +257,18 @@ const LightweightUserProfile: React.FC = () => {
           },
           aiPreferences: {
             currentProvider: {
-              id: 'watsonx-1',
-              name: 'WatsonX',
-              type: 'watsonx',
-              description: 'IBM WatsonX LLM Service',
+              id: 'openai-local',
+              name: 'OpenAI-compatible',
+              type: 'openai',
+              description: 'Configured OpenAI-compatible endpoint',
               isActive: true,
             },
             availableProviders: [
               {
-                id: 'watsonx-1',
-                name: 'WatsonX',
-                type: 'watsonx',
-                description: 'IBM WatsonX LLM Service',
+                id: 'openai-local',
+                name: 'OpenAI-compatible',
+                type: 'openai',
+                description: 'Configured OpenAI-compatible endpoint',
                 isActive: true,
               },
               {
@@ -315,9 +315,9 @@ const LightweightUserProfile: React.FC = () => {
             pipelineConfig: {
               id: 'pipeline-1',
               name: 'Default RAG Pipeline',
-              provider: 'WatsonX',
-              model: 'granite-13b-chat-v2',
-              embeddingModel: 'bge-large-en',
+              provider: 'OpenAI-compatible',
+              model: 'Qwen/Qwen3-1.7B',
+              embeddingModel: 'Qwen/Qwen3-Embedding-0.6B',
               retrievalLimit: 5,
               isDefault: true,
             },

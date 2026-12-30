@@ -81,10 +81,6 @@ MILVUS_COLLECTION_PREFIX=collection_  # Collection name prefix
 ### AI Services Configuration
 
 ```bash
-# IBM WatsonX Settings
-WATSONX_INSTANCE_ID=your-instance-id     # WatsonX instance ID
-WATSONX_APIKEY=your-api-key              # WatsonX API key
-WATSONX_URL=https://us-south.ml.cloud.ibm.com  # WatsonX URL
 
 # Embedding Configuration
 EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2  # Embedding model
@@ -207,9 +203,6 @@ class Settings(BaseSettings):
     collectiondb_pass: str = Field(env="COLLECTIONDB_PASS")
 
     # AI Services
-    watsonx_instance_id: str = Field(env="WATSONX_INSTANCE_ID")
-    watsonx_apikey: str = Field(env="WATSONX_APIKEY")
-    watsonx_url: str = Field(env="WATSONX_URL")
 
     class Config:
         env_file = ".env"
@@ -435,12 +428,6 @@ class ConfigValidator(BaseModel):
             raise ValueError('JWT secret key must be at least 32 characters')
         return v
 
-    @validator('watsonx_apikey')
-    def validate_watsonx_key(cls, v):
-        """Validate WatsonX API key format."""
-        if not v or len(v) < 20:
-            raise ValueError('WatsonX API key is required and must be valid')
-        return v
 ```
 
 ## Configuration Management

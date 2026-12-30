@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session, joinedload
 from core.custom_exceptions import RepositoryError
 from core.logging_utils import get_logger
 from rag_solution.core.exceptions import AlreadyExistsError, NotFoundError, ValidationError
+from rag_solution.models.llm_provider import LLMProvider
 from rag_solution.models.user import User
+from rag_solution.schemas.llm_provider_schema import reject_retired_provider
 from rag_solution.schemas.user_schema import UserInput, UserOutput
 
 logger = get_logger(__name__)
@@ -20,6 +22,16 @@ class UserRepository:
         """Initialize with database session."""
         self.db = db
 
+    def _validate_preferred_provider(self, provider_id: UUID4 | None) -> None:
+        if provider_id is None:
+            return
+        provider = self.db.get(LLMProvider, provider_id)
+        if provider:
+            try:
+                reject_retired_provider(provider.name)
+            except ValueError as exc:
+                raise ValidationError(str(exc), field="preferred_provider_id") from exc
+
     def create(self, user_input: UserInput) -> UserOutput:
         """Create a new user.
 
@@ -28,6 +40,7 @@ class UserRepository:
             RepositoryError: For other database errors
         """
         try:
+            self._validate_preferred_provider(user_input.preferred_provider_id)
             user = User(**user_input.model_dump())
             self.db.add(user)
             self.db.commit()
@@ -118,8 +131,13 @@ class UserRepository:
             if not user:
                 raise NotFoundError("User", resource_id=str(user_id))
 
+            # Historical references remain intact for unrelated user edits; reject
+            # newly selecting a retired provider before any write.
+            updates = user_update.model_dump(exclude_unset=True)
+            if "preferred_provider_id" in updates and updates["preferred_provider_id"] != user.preferred_provider_id:
+                self._validate_preferred_provider(updates["preferred_provider_id"])
             # Update fields
-            for key, value in user_update.model_dump(exclude_unset=True).items():
+            for key, value in updates.items():
                 setattr(user, key, value)
 
             self.db.commit()

@@ -1,5 +1,7 @@
 # 🔧 Fixture Migration Mapping
 
+> Historical record: WatsonX was retired in #919. Provider-specific observations and instructions below describe the earlier implementation; do not use them as current deployment instructions.
+
 ## Overview
 
 This document provides detailed file-level mapping for migrating fixtures from the current structure to the new layered testing architecture.

@@ -148,7 +148,7 @@ case "$*" in
     if [[ "$MODE" == unknown-database ]]; then
       echo '{"status":"healthy","components":{"datastore":{"status":"unknown"}}}'; echo 200
     else
-      echo '{"status":"healthy","components":{"vectordb":{"status":"healthy"},"datastore":{"status":"healthy"},"file_system":{"status":"healthy"},"watsonx":{"status":"skipped"}}}'; echo 200
+      echo '{"status":"healthy","components":{"vectordb":{"status":"healthy"},"datastore":{"status":"healthy"},"file_system":{"status":"healthy"}}}'; echo 200
     fi ;;
   *3000*)
     if [[ "$MODE" == frontend-http-failure ]]; then exit 22; fi
@@ -179,7 +179,7 @@ esac
     assert (result.returncode == 0) == (mode == "success")
     assert (f"CODESPACE_RUNTIME_SMOKE_OK={SHA}" in result.stdout) == (mode == "success")
     if mode == "success":
-        assert "Component watsonx: skipped" in result.stdout
+        assert "Component file_system: healthy" in result.stdout
     else:
         reason = {
             "wrong-sha": "checkout differs from workflow SHA",

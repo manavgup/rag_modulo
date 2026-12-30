@@ -11,10 +11,7 @@ def mock_env_vars() -> dict[str, str]:
     """Provide a standard set of mocked environment variables for testing."""
     return {
         "JWT_SECRET_KEY": "test-secret-key",
-        "RAG_LLM": "watsonx",
-        "WX_API_KEY": "test-api-key",
-        "WX_PROJECT_ID": "test-project-id",
-        "WX_URL": "https://test.watsonx.ai",
+        "RAG_LLM": "Qwen/Qwen3-1.7B",
         "VECTOR_DB": "milvus",
         "MILVUS_HOST": "localhost",
         "MILVUS_PORT": "19530",
@@ -58,10 +55,7 @@ def mock_settings():
     """Create a mock settings object for testing."""
     settings = Mock()
     settings.jwt_secret_key = "test-secret-key"
-    settings.rag_llm = "watsonx"
-    settings.wx_api_key = "test-api-key"
-    settings.wx_project_id = "test-project-id"
-    settings.wx_url = "https://test.watsonx.ai"
+    settings.rag_llm = "Qwen/Qwen3-1.7B"
     settings.vector_db = "milvus"
     settings.milvus_host = "localhost"
     settings.milvus_port = 19530

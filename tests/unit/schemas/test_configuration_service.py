@@ -18,8 +18,8 @@ class TestConfigurationDataValidation:
         """Test LLMProviderInput schema validation."""
         # Valid provider input
         valid_provider = LLMProviderInput(
-            name="test-watsonx",
-            base_url="https://test.watsonx.ai/api",
+            name="test-openai",
+            base_url="https://test.example.com/api",
             api_key=SecretStr("test-key"),
             project_id="test-project",
             org_id="test-org",
@@ -28,8 +28,8 @@ class TestConfigurationDataValidation:
             user_id=uuid4(),
         )
 
-        assert valid_provider.name == "test-watsonx"
-        assert str(valid_provider.base_url) == "https://test.watsonx.ai/api"
+        assert valid_provider.name == "test-openai"
+        assert str(valid_provider.base_url) == "https://test.example.com/api"
         assert valid_provider.project_id == "test-project"
         assert valid_provider.org_id == "test-org"
         assert valid_provider.is_active is True
@@ -39,7 +39,7 @@ class TestConfigurationDataValidation:
     def test_llm_provider_name_validation(self):
         """Test LLM provider name validation rules."""
         # Valid provider names
-        valid_names = ["watsonx", "openai", "anthropic", "test-provider-123", "provider_with_underscores"]
+        valid_names = ["openai", "anthropic", "test-provider-123", "provider_with_underscores"]
 
         for name in valid_names:
             provider = LLMProviderInput(
@@ -61,7 +61,7 @@ class TestConfigurationDataValidation:
         # Valid URLs
         valid_urls = [
             "https://api.openai.com/v1",
-            "https://test.watsonx.ai/api",
+            "https://test.example.com/api",
             "https://api.anthropic.com",
             "http://localhost:8000/api",
             "https://api.example.com/v1/chat",

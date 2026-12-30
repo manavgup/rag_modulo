@@ -88,7 +88,6 @@ RAG Modulo detects 20+ secret types:
 ### LLM Provider Keys
 - **OpenAI**: API keys (sk-*), Project keys (sk-proj-*)
 - **Anthropic**: API keys (sk-ant-*)
-- **WatsonX**: API keys, instance IDs
 - **Google Gemini**: API keys (AIza*)
 
 ### Infrastructure Secrets
@@ -124,9 +123,7 @@ vim .env
 **`.env` structure**:
 ```bash
 # LLM Provider (choose one)
-RAG_LLM=watsonx
-WATSONX_APIKEY=your_actual_api_key_here
-WATSONX_INSTANCE_ID=your_instance_id
+RAG_LLM=Qwen/Qwen3-1.7B
 
 # Or use OpenAI
 RAG_LLM=openai
@@ -368,7 +365,6 @@ git push origin --force --all
 # OpenAI
 https://platform.openai.com/api-keys → Revoke → Create new
 
-# WatsonX
 IBM Cloud Console → API Keys → Delete → Create new
 
 # GitHub

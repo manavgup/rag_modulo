@@ -5,10 +5,6 @@
       "integration/test_document_processors.py",
       "data_ingestion/test_pdf_processor.py"
     ],
-    "mock_watsonx_imports": [
-      "evaluation/test_evaluator.py",
-      "evaluation/test_evaluation.py"
-    ],
     "base_llm_parameters": [
       "fixtures/llm_parameter.py",
       "fixtures/llm.py"
@@ -58,9 +54,7 @@
     "api/base_test.py": [
       "setup"
     ],
-    "evaluation/test_evaluation.py": [
-      "mock_watsonx_imports"
-    ],
+    "evaluation/test_evaluation.py": [],
     "fixtures/llm_parameter.py": [
       "default_llm_parameters_input"
     ],

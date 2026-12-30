@@ -81,4 +81,4 @@ def test_environment_variables(mock_env_vars, isolated_test_env) -> None:
     assert "JWT_SECRET_KEY" in mock_env_vars
     assert "RAG_LLM" in mock_env_vars
     assert mock_env_vars["JWT_SECRET_KEY"] == "test-secret-key"
-    assert mock_env_vars["RAG_LLM"] == "watsonx"
+    assert mock_env_vars["RAG_LLM"] == "Qwen/Qwen3-1.7B"

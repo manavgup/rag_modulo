@@ -38,7 +38,6 @@ dependencies = [
     "authlib>=1.3.3",  # Security: CVE-2025-59420, CVE-2025-61920, CVE-2025-62706
     "httpx",
     "itsdangerous>=2.1.2",
-    "ibm-watsonx-ai>=1.1.22",
     "json-repair>=0.30.3",
     "validators>=0.34.0",
     "psutil (>=7.0.0,<8.0.0)",

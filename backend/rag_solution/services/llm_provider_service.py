@@ -15,6 +15,7 @@ from rag_solution.schemas.llm_provider_schema import (
     LLMProviderInput,
     LLMProviderOutput,
     LLMProviderUpdate,
+    reject_retired_provider,
 )
 
 logger = logging.getLogger("services.llm_provider")
@@ -36,7 +37,7 @@ class LLMProviderService:
                 field="name",
             )
 
-        if not validators.url(provider_input.base_url):
+        if not validators.url(provider_input.base_url, simple_host=True):
             raise ProviderValidationError(
                 provider_name=provider_input.name, validation_error="Invalid base URL format", field="base_url"
             )
@@ -53,6 +54,7 @@ class LLMProviderService:
     def get_provider_by_name(self, name: str) -> LLMProviderConfig | None:
         """Get provider configuration by name."""
         try:
+            reject_retired_provider(name)
             provider = self.repository.get_provider_by_name_with_credentials(name)
             return LLMProviderConfig.model_validate(provider) if provider else None
         except Exception as e:
@@ -61,12 +63,30 @@ class LLMProviderService:
     def get_provider_by_id(self, provider_id: UUID4) -> LLMProviderOutput | None:
         """Get provider by ID."""
         provider = self.repository.get_provider_by_id(provider_id)
-        return LLMProviderOutput.model_validate(provider) if provider else None
+        if not provider:
+            return None
+        output = LLMProviderOutput.model_validate(provider)
+        try:
+            reject_retired_provider(output.name)
+        except ValueError:
+            raise LLMProviderError(
+                output.name,
+                "retired_provider",
+                "Provider retired; explicitly reconfigure the pipeline and reindex affected collections",
+            ) from None
+        return output
 
     def get_all_providers(self, is_active: bool | None = None) -> list[LLMProviderOutput]:
         """Get all providers."""
         providers = self.repository.get_all_providers(is_active)
-        return [LLMProviderOutput.model_validate(p) for p in providers]
+        available = []
+        for provider in providers:
+            try:
+                reject_retired_provider(provider.name)
+            except ValueError:
+                continue
+            available.append(LLMProviderOutput.model_validate(provider))
+        return available
 
     def update_provider(self, provider_id: UUID4, updates: LLMProviderUpdate) -> LLMProviderOutput:
         """Update provider details with partial updates.
@@ -83,6 +103,8 @@ class LLMProviderService:
             LLMProviderError: If update fails
         """
         try:
+            existing = self.repository.get_provider_by_id(provider_id)
+            reject_retired_provider(existing.name)
             provider = self.repository.update_provider(provider_id, updates)
             return LLMProviderOutput.model_validate(provider)
         except Exception as e:
@@ -114,19 +136,29 @@ class LLMProviderService:
             if user and user.preferred_provider_id:
                 provider = self.repository.get_provider_by_id(user.preferred_provider_id)
                 if provider:
+                    try:
+                        reject_retired_provider(provider.name)
+                    except ValueError as e:
+                        raise LLMProviderError(provider.name, "retired_provider", str(e)) from e
                     return LLMProviderOutput.model_validate(provider)
 
             # Fall back to system default provider
             default_provider = self.repository.get_default_provider()
             if default_provider:
+                try:
+                    reject_retired_provider(default_provider.name)
+                except ValueError as e:
+                    raise LLMProviderError(default_provider.name, "retired_provider", str(e)) from e
                 return LLMProviderOutput.model_validate(default_provider)
 
             # Return first active provider if no default
-            providers = self.repository.get_all_providers(is_active=True)
+            providers = self.get_all_providers(is_active=True)
             if providers:
-                return LLMProviderOutput.model_validate(providers[0])
+                return providers[0]
 
             return None
+        except LLMProviderError:
+            raise
         except Exception as e:
             logger.error(f"Error getting user provider: {e!s}")
             return None
@@ -139,49 +171,48 @@ class LLMProviderService:
         """
         try:
             default_provider = self.repository.get_default_provider()
+            if default_provider:
+                try:
+                    reject_retired_provider(default_provider.name)
+                except ValueError as e:
+                    raise LLMProviderError(default_provider.name, "retired_provider", str(e)) from e
             return LLMProviderOutput.model_validate(default_provider) if default_provider else None
+        except LLMProviderError:
+            raise
         except Exception as e:
-            logger.warning(f"Error getting default provider, falling back to first active: {e!s}")
-            # Fall back to first active provider if no default
-            providers = self.repository.get_all_providers(is_active=True)
-            if providers:
-                return LLMProviderOutput.model_validate(providers[0])
+            logger.warning(f"Error getting default provider: {e!s}")
+            # An existing retired default is a migration requirement, never permission
+            # to route queries to another stored provider or paid API.
+            providers = self.repository.get_all_providers(True)
+            for provider in providers:
+                if provider.is_default:
+                    try:
+                        reject_retired_provider(provider.name)
+                    except ValueError as retired_error:
+                        raise LLMProviderError(provider.name, "retired_provider", str(retired_error)) from retired_error
+            for provider in providers:
+                try:
+                    reject_retired_provider(provider.name)
+                except ValueError:
+                    continue
+                return LLMProviderOutput.model_validate(provider)
             return None
 
     def get_provider_models(self, provider_id: UUID4) -> list[LLMModelOutput]:
         """Get available models for a specific provider."""
-        # For now, return predefined models based on provider
-        # In a real implementation, this would query the provider's API
         provider = self.repository.get_provider_by_id(provider_id)
         if not provider:
             return []
+        reject_retired_provider(provider.name)
+        from rag_solution.services.llm_model_service import LLMModelService
 
-        # Return IBM Watson models as default
-        from datetime import datetime
-
-        return [
-            LLMModelOutput(
-                id=IdentityService.MOCK_LLM_PROVIDER_ID,
-                provider_id=provider_id,
-                model_id="meta-llama/llama-3-3-70b-instruct",
-                default_model_id="meta-llama/llama-3-3-70b-instruct",
-                model_type=ModelType.GENERATION,
-                timeout=30,
-                max_retries=3,
-                batch_size=10,
-                retry_delay=1.0,
-                concurrency_limit=10,
-                stream=False,
-                rate_limit=10,
-                is_default=True,
-                is_active=True,
-                created_at=datetime.fromisoformat("2024-01-01T00:00:00"),
-                updated_at=datetime.fromisoformat("2024-01-01T00:00:00"),
-            )
-        ]
+        return LLMModelService(self.session).get_models_by_provider(provider_id)
 
     def create_provider_model(self, provider_id: UUID4, model_data: dict[str, Any]) -> LLMModelOutput:
         """Create a new model for a provider."""
+        existing = self.repository.get_provider_by_id(provider_id)
+        if existing:
+            reject_retired_provider(existing.name)
         # This would typically create a model record in the database
         # For now, return the model data with an ID
         from datetime import datetime

@@ -1,5 +1,7 @@
 # RAG Modulo: Master Issues & Unified Execution Plan
 
+> Historical record: WatsonX was retired in #919. Provider-specific observations and instructions below describe the earlier implementation; do not use them as current deployment instructions.
+
 **Created**: 2025-10-30
 **Last Updated**: 2025-10-31 (Issue #540 updated to reflect all completed work)
 **Status**: ✅ **PERFORMANCE TARGET ACHIEVED** - <15s queries with production-grade reranking

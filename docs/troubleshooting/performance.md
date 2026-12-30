@@ -1,5 +1,7 @@
 # Performance Troubleshooting Guide
 
+> Legacy provider references: WatsonX has been retired in #919; any remaining examples or measurements involving it are historical and must not be used as current instructions. See the [LLM integration guide](/features/llm-integration/) for current setup.
+
 This guide covers performance profiling, bottleneck analysis, and optimization techniques for RAG Modulo in development and production environments.
 
 ## Table of Contents
@@ -19,7 +21,7 @@ RAG Modulo performance depends on multiple factors:
 
 1. **Database Performance**: PostgreSQL query optimization
 2. **Vector Search**: Milvus index types and search parameters
-3. **LLM API Latency**: WatsonX/OpenAI/Anthropic response times
+3. **LLM API Latency**: OpenAI-compatible/Anthropic response times
 4. **Network I/O**: API calls, database connections
 5. **Application Logic**: Python code efficiency
 6. **Resource Allocation**: CPU, memory, disk I/O

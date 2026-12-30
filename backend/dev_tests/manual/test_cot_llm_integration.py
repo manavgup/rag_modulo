@@ -23,9 +23,6 @@ def setup_test_environment():
         {
             "JWT_SECRET_KEY": "test",
             "RAG_LLM": "openai",
-            "WATSONX_INSTANCE_ID": "test",
-            "WATSONX_APIKEY": "test",
-            "WATSONX_URL": "https://test.com",
         }
     )
 

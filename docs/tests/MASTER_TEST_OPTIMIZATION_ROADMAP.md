@@ -1,5 +1,7 @@
 # 🚀 Master Test Optimization Roadmap
 
+> Historical record: WatsonX was retired in #919. Provider-specific observations and instructions below describe the earlier implementation; do not use them as current deployment instructions.
+
 ## Overview
 
 This document provides a comprehensive, unified roadmap for optimizing the RAG Modulo test infrastructure, consolidating all test optimization strategies into a single, actionable plan. This addresses both [Issue #187](https://github.com/manavgup/rag_modulo/issues/187) and [Issue #176](https://github.com/manavgup/rag_modulo/issues/176).

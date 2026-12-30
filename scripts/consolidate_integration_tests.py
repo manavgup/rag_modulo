@@ -43,8 +43,7 @@ def analyze_test_files() -> Dict[str, List[str]]:
         "llm_integration": [
             "test_llm_provider_service.py",
             "test_llm_parameters_service.py",
-            "test_llm_model_service.py",
-            "test_watsonx_integration.py"
+            "test_llm_model_service.py"
         ],
         "data_processing": [
             "test_document_processors.py",

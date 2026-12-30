@@ -56,7 +56,7 @@ class TestLLMProviderServiceUnit:
     def valid_provider_input(self) -> LLMProviderInput:
         """Create valid provider input for testing."""
         return LLMProviderInput(
-            name="watsonx-test",
+            name="openai-test",
             base_url="https://us-south.ml.cloud.ibm.com",
             api_key=SecretStr("test-api-key-12345"),
             org_id="test-org",
@@ -70,7 +70,7 @@ class TestLLMProviderServiceUnit:
         """Create a mock provider database object."""
         provider = Mock()
         provider.id = uuid4()
-        provider.name = "watsonx-test"
+        provider.name = "openai-test"
         provider.base_url = "https://us-south.ml.cloud.ibm.com"
         provider.api_key = "test-api-key-12345"
         provider.org_id = "test-org"
@@ -115,7 +115,7 @@ class TestLLMProviderServiceUnit:
     def test_validate_provider_name_invalid_characters(self, service):
         """Test validation fails with invalid provider name characters."""
         invalid_input = LLMProviderInput(
-            name="watsonx test!",  # Contains space and special char
+            name="openai test!",  # Contains space and special char
             base_url="https://us-south.ml.cloud.ibm.com",
             api_key=SecretStr("test-key"),
         )
@@ -129,7 +129,7 @@ class TestLLMProviderServiceUnit:
     def test_validate_provider_name_with_hyphens_underscores(self, service):
         """Test validation succeeds with valid special characters in name."""
         valid_input = LLMProviderInput(
-            name="watsonx-test_provider",
+            name="openai-test_provider",
             base_url="https://us-south.ml.cloud.ibm.com",
             api_key=SecretStr("test-key"),
         )
@@ -140,7 +140,7 @@ class TestLLMProviderServiceUnit:
     def test_validate_provider_invalid_url(self, service):
         """Test validation fails with invalid base URL."""
         invalid_input = LLMProviderInput(
-            name="watsonx-test",
+            name="openai-test",
             base_url="not-a-valid-url",
             api_key=SecretStr("test-key"),
         )
@@ -153,7 +153,7 @@ class TestLLMProviderServiceUnit:
     def test_validate_provider_empty_url(self, service):
         """Test validation fails with empty URL."""
         invalid_input = LLMProviderInput(
-            name="watsonx-test",
+            name="openai-test",
             base_url="",
             api_key=SecretStr("test-key"),
         )
@@ -174,7 +174,7 @@ class TestLLMProviderServiceUnit:
         result = service.create_provider(valid_provider_input)
 
         assert isinstance(result, LLMProviderOutput)
-        assert result.name == "watsonx-test"
+        assert result.name == "openai-test"
         assert result.base_url == "https://us-south.ml.cloud.ibm.com"
         mock_repository.create_provider.assert_called_once_with(valid_provider_input)
 
@@ -209,7 +209,7 @@ class TestLLMProviderServiceUnit:
         from core.custom_exceptions import DuplicateEntryError
 
         mock_repository.create_provider.side_effect = DuplicateEntryError(
-            param_name="watsonx-test"
+            param_name="openai-test"
         )
 
         with pytest.raises(LLMProviderError):
@@ -223,11 +223,11 @@ class TestLLMProviderServiceUnit:
         """Test successful provider retrieval by name."""
         mock_repository.get_provider_by_name_with_credentials.return_value = mock_provider_db_object
 
-        result = service.get_provider_by_name("watsonx-test")
+        result = service.get_provider_by_name("openai-test")
 
         assert isinstance(result, LLMProviderConfig)
-        assert result.name == "watsonx-test"
-        mock_repository.get_provider_by_name_with_credentials.assert_called_once_with("watsonx-test")
+        assert result.name == "openai-test"
+        mock_repository.get_provider_by_name_with_credentials.assert_called_once_with("openai-test")
 
     def test_get_provider_by_name_not_found(self, service, mock_repository):
         """Test retrieving non-existent provider by name."""
@@ -243,7 +243,7 @@ class TestLLMProviderServiceUnit:
         mock_repository.get_provider_by_name_with_credentials.side_effect = Exception("Database error")
 
         with pytest.raises(LLMProviderError) as exc_info:
-            service.get_provider_by_name("watsonx-test")
+            service.get_provider_by_name("openai-test")
 
         error_msg = str(exc_info.value)
         assert "retrieval" in error_msg or "database" in error_msg.lower()
@@ -256,7 +256,7 @@ class TestLLMProviderServiceUnit:
         result = service.get_provider_by_id(provider_id)
 
         assert isinstance(result, LLMProviderOutput)
-        assert result.name == "watsonx-test"
+        assert result.name == "openai-test"
         mock_repository.get_provider_by_id.assert_called_once_with(provider_id)
 
     def test_get_provider_by_id_not_found(self, service, mock_repository):
@@ -287,7 +287,7 @@ class TestLLMProviderServiceUnit:
 
         assert len(result) == 2
         assert all(isinstance(p, LLMProviderOutput) for p in result)
-        assert result[0].name == "watsonx-test"
+        assert result[0].name == "openai-test"
         assert result[1].name == "openai-test"
         mock_repository.get_all_providers.assert_called_once_with(None)
 
@@ -327,11 +327,11 @@ class TestLLMProviderServiceUnit:
         from rag_solution.schemas.llm_provider_schema import LLMProviderUpdate
 
         provider_id = mock_provider_db_object.id
-        updates = LLMProviderUpdate(name="watsonx-updated", is_active=False)
+        updates = LLMProviderUpdate(name="openai-updated", is_active=False)
 
         updated_provider = Mock()
         updated_provider.id = provider_id
-        updated_provider.name = "watsonx-updated"
+        updated_provider.name = "openai-updated"
         updated_provider.base_url = mock_provider_db_object.base_url
         updated_provider.org_id = "test-org"
         updated_provider.project_id = "test-project"
@@ -345,7 +345,7 @@ class TestLLMProviderServiceUnit:
         result = service.update_provider(provider_id, updates)
 
         assert isinstance(result, LLMProviderOutput)
-        assert result.name == "watsonx-updated"
+        assert result.name == "openai-updated"
         assert result.is_active is False
         mock_repository.update_provider.assert_called_once_with(provider_id, updates)
 
@@ -450,7 +450,7 @@ class TestLLMProviderServiceUnit:
             result = service.get_user_provider(mock_user.id)
 
             assert isinstance(result, LLMProviderOutput)
-            assert result.name == "watsonx-test"
+            assert result.name == "openai-test"
             mock_repository.get_provider_by_id.assert_called_once_with(mock_user.preferred_provider_id)
 
     def test_get_user_provider_fallback_to_default(self, service, mock_repository, mock_user, mock_provider_db_object):
@@ -464,7 +464,7 @@ class TestLLMProviderServiceUnit:
             result = service.get_user_provider(mock_user.id)
 
             assert isinstance(result, LLMProviderOutput)
-            assert result.name == "watsonx-test"
+            assert result.name == "openai-test"
             mock_repository.get_default_provider.assert_called_once()
 
     def test_get_user_provider_fallback_to_first_active(self, service, mock_repository, mock_user, mock_provider_db_object):
@@ -479,8 +479,8 @@ class TestLLMProviderServiceUnit:
             result = service.get_user_provider(mock_user.id)
 
             assert isinstance(result, LLMProviderOutput)
-            assert result.name == "watsonx-test"
-            mock_repository.get_all_providers.assert_called_once_with(is_active=True)
+            assert result.name == "openai-test"
+            mock_repository.get_all_providers.assert_called_once_with(True)
 
     def test_get_user_provider_no_providers_available(self, service, mock_repository, mock_user):
         """Test when no providers are available."""
@@ -528,7 +528,7 @@ class TestLLMProviderServiceUnit:
         result = service.get_default_provider()
 
         assert isinstance(result, LLMProviderOutput)
-        assert result.name == "watsonx-test"
+        assert result.name == "openai-test"
         mock_repository.get_default_provider.assert_called_once()
 
     def test_get_default_provider_not_found_fallback(self, service, mock_repository, mock_provider_db_object):
@@ -539,7 +539,7 @@ class TestLLMProviderServiceUnit:
         result = service.get_default_provider()
 
         assert isinstance(result, LLMProviderOutput)
-        mock_repository.get_all_providers.assert_called_once_with(is_active=True)
+        mock_repository.get_all_providers.assert_called_once_with(True)
 
     def test_get_default_provider_no_providers(self, service, mock_repository):
         """Test when no default or active providers exist."""
@@ -558,7 +558,7 @@ class TestLLMProviderServiceUnit:
         result = service.get_default_provider()
 
         assert isinstance(result, LLMProviderOutput)
-        mock_repository.get_all_providers.assert_called_once_with(is_active=True)
+        mock_repository.get_all_providers.assert_called_once_with(True)
 
     # ============================================================================
     # MODEL MANAGEMENT TESTS
@@ -722,7 +722,7 @@ class TestLLMProviderServiceUnit:
             result = service.get_provider_with_models(provider_id)
 
             assert isinstance(result, dict)
-            assert result["name"] == "watsonx-test"
+            assert result["name"] == "openai-test"
             assert "models" in result
             assert isinstance(result["models"], list)
 

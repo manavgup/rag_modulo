@@ -162,10 +162,14 @@ services:
 
       # API keys (use test values or from environment)
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-e2e-test-secret-key}
-      WATSONX_APIKEY: ${WATSONX_APIKEY:-}
-      WATSONX_URL: ${WATSONX_URL:-}
-      WATSONX_PROJECT_ID: ${WATSONX_PROJECT_ID:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      RAG_LLM: ${RAG_LLM:-Qwen/Qwen3-1.7B}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-openai-compatible}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-Qwen/Qwen3-Embedding-0.6B}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-1024}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     depends_on:
       postgres-e2e:

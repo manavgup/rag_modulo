@@ -1,5 +1,7 @@
 # Docker Troubleshooting Guide
 
+> Legacy provider references: WatsonX has been retired in #919; any remaining examples or measurements involving it are historical and must not be used as current instructions. See the [LLM integration guide](/features/llm-integration/) for current setup.
+
 This guide covers common Docker and container-related issues in RAG Modulo, including networking problems, volume issues, and container debugging techniques.
 
 ## Table of Contents
@@ -779,7 +781,6 @@ backend:
 ```python
 # Disable CPU-intensive operations
 # File: .env
-WATSONX_USE_GPU=false  # Already default in container
 
 # Reduce worker count
 WEB_CONCURRENCY=2  # Default is 4

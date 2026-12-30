@@ -251,8 +251,13 @@ def get_embeddings_for_vector_store(
     if profile is not None:
         return _get_local_embeddings(text, settings, profile)
 
-    # Existing database-backed providers are unchanged unless explicitly selected.
-    # llm_provider_name is retained as the historical helper fallback.
+    # Database-backed embedding providers must be selected explicitly.
+    # Never fall back to the generation provider: its model may be incompatible.
+    selected_provider = provider_name or configured
+    if selected_provider != "openai":
+        raise ValueError(
+            "Configure EMBEDDING_PROVIDER and reindex affected collections; no implicit embedding fallback"
+        )
     # Create session and get embeddings in one clean flow
     session_factory = create_session_factory()
     db = None  # Initialize to None to prevent NameError in finally block
@@ -260,10 +265,7 @@ def get_embeddings_for_vector_store(
     try:
         db = session_factory()
         factory = LLMProviderFactory(db, settings)
-        # Use provided provider name, fall back to settings, default to watsonx
-        provider = factory.get_provider(
-            provider_name or configured or getattr(settings, "llm_provider_name", "watsonx")
-        )
+        provider = factory.get_provider(selected_provider)
         return provider.get_embeddings(text)
     except LLMProviderError as e:
         logger.error("LLM provider error during embedding generation: %s", e)

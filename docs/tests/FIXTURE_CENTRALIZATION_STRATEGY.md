@@ -1,5 +1,7 @@
 # 🔧 Fixture Centralization Strategy
 
+> Historical record: WatsonX was retired in #919. Provider-specific observations and instructions below describe the earlier implementation; do not use them as current deployment instructions.
+
 ## Overview
 
 This document provides a comprehensive strategy for centralizing, organizing, and managing pytest fixtures across the RAG Modulo test suite to ensure atomic design, easy identification, and elimination of duplication.

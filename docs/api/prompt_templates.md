@@ -62,7 +62,7 @@ from rag_solution.schemas.prompt_template_schema import (
 
 template = PromptTemplateInput(
     name="rag-query-template",
-    provider="watsonx",
+    provider="openai",
     template_type=PromptTemplateType.RAG_QUERY,
     system_prompt="You are a helpful AI assistant.",
     template_format=(

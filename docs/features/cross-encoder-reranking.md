@@ -16,7 +16,7 @@ Cross-Encoder reranking is a production-ready feature that provides **250x faste
 
 | Reranking Method | 20 Documents | 50 Documents | 100 Documents |
 |------------------|--------------|--------------|---------------|
-| **LLM-Based** (WatsonX) | ~20-30s | ~60-100s | ~180-300s |
+| **Historical LLM-Based** (prior provider) | ~20-30s | ~60-100s | ~180-300s |
 | **Cross-Encoder** (MiniLM-L-6) | ~80ms | ~150ms | ~250ms |
 | **Speedup** | **250x** | **400-600x** | **720-1200x** |
 

@@ -18,7 +18,7 @@ def test_settings_import_without_env_vars():
     print("Testing Settings import without env vars...")
 
     # Remove all potentially required env vars
-    for var in ["JWT_SECRET_KEY", "RAG_LLM", "WATSONX_INSTANCE_ID", "WATSONX_APIKEY", "WATSONX_URL"]:
+    for var in ["JWT_SECRET_KEY", "RAG_LLM", "OPENAI_BASE_URL"]:
         os.environ.pop(var, None)
 
     try:
@@ -28,10 +28,9 @@ def test_settings_import_without_env_vars():
         assert settings.jwt_secret_key.startswith("dev-secret-key"), (
             f"Expected dev-secret-key, got {settings.jwt_secret_key[:20]}"
         )
-        assert settings.rag_llm == "openai", f"Expected openai, got {settings.rag_llm}"
-        assert settings.wx_project_id == "", f"Expected empty string, got {settings.wx_project_id}"
-        assert settings.wx_api_key == "", f"Expected empty string, got {settings.wx_api_key}"
-        assert "us-south.ml.cloud.ibm.com" in settings.wx_url, f"Expected default URL, got {settings.wx_url}"
+        assert settings.rag_llm == "Qwen/Qwen3-1.7B"
+        assert settings.embedding_provider == "openai-compatible"
+        assert settings.embedding_dim == 1024
 
         # Test lazy initialization
         assert get_settings() is not None, "get_settings() should return Settings instance"
@@ -56,9 +55,6 @@ def test_settings_with_env_vars():
     # Set test env vars
     os.environ["JWT_SECRET_KEY"] = "test-secret-key"
     os.environ["RAG_LLM"] = "anthropic"
-    os.environ["WATSONX_INSTANCE_ID"] = "test-instance"
-    os.environ["WATSONX_APIKEY"] = "test-api-key"
-    os.environ["WATSONX_URL"] = "https://test.watsonx.com"
 
     try:
         # Need to reload the module to pick up new env vars
@@ -72,9 +68,7 @@ def test_settings_with_env_vars():
         # Validate env vars override defaults
         assert settings.jwt_secret_key == "test-secret-key"
         assert settings.rag_llm == "anthropic"
-        assert settings.wx_project_id == "test-instance"
-        assert settings.wx_api_key == "test-api-key"
-        assert settings.wx_url == "https://test.watsonx.com"
+        assert settings.llm_provider == "openai"
 
         print("✅ SUCCESS: Settings respect environment variables")
         return True
@@ -87,7 +81,7 @@ def test_settings_with_env_vars():
         return False
     finally:
         # Clean up env vars
-        for var in ["JWT_SECRET_KEY", "RAG_LLM", "WATSONX_INSTANCE_ID", "WATSONX_APIKEY", "WATSONX_URL"]:
+        for var in ["JWT_SECRET_KEY", "RAG_LLM", "OPENAI_BASE_URL"]:
             os.environ.pop(var, None)
 
 

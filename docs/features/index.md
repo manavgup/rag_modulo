@@ -1,5 +1,7 @@
 # 🧠 Features Overview
 
+> Legacy provider references: WatsonX has been retired in #919; any remaining examples or measurements involving it are historical and must not be used as current instructions. See the [LLM integration guide](/features/llm-integration/) for current setup.
+
 RAG Modulo provides a comprehensive set of features for building production-ready Retrieval-Augmented Generation applications.
 
 ## 🎯 Core Features
@@ -28,7 +30,7 @@ RAG Modulo provides a comprehensive set of features for building production-read
 
     ---
 
-    Seamless switching between WatsonX, OpenAI, Anthropic, and other LLM providers
+    Seamless switching between OpenAI-compatible endpoints, OpenAI, Anthropic, and other LLM providers
 
     [:octicons-arrow-right-24: Learn more](llm-integration.md)
 

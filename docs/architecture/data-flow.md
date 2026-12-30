@@ -82,7 +82,7 @@ RAG Modulo uses a **6-stage pipeline architecture** for processing search querie
 │  ┌────────────────────────────────────────────┐ │
 │  │ - Build context from retrieved docs        │ │
 │  │ - Load prompt template                     │ │
-│  │ - Call LLM provider (WatsonX/OpenAI/etc)   │ │
+│  │ - Call LLM provider (OpenAI-compatible/Anthropic)   │ │
 │  │ - Parse structured output (XML/JSON)       │ │
 │  │ - Extract answer and thinking              │ │
 │  │ - Track token usage                        │ │

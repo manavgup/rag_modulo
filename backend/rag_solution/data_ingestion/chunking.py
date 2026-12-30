@@ -9,7 +9,7 @@ import logging
 import operator
 import re
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -23,9 +23,6 @@ from rag_solution.data_ingestion.hierarchical_chunking import (
 # Import shared embedding utility for modern factory-based pattern
 from vectordbs.utils.embeddings import get_embeddings_for_vector_store
 
-# Keep legacy import for backward compatibility (deprecated function)
-from vectordbs.utils.watsonx import get_tokenization
-
 if TYPE_CHECKING:
     from sklearn.metrics.pairwise import cosine_similarity
 else:
@@ -36,6 +33,20 @@ else:
 
 logging.basicConfig(level=logging.DEBUG)
 logger = logging.getLogger(__name__)
+
+
+@functools.lru_cache(maxsize=2)
+def _load_chunk_tokenizer(model_name: str) -> Any:
+    """Load an explicitly configured cached tokenizer without remote provider calls."""
+    from transformers import AutoTokenizer
+
+    return AutoTokenizer.from_pretrained(model_name, local_files_only=True, trust_remote_code=False)
+
+
+def get_tokenization(texts: list[str]) -> list[list[str]]:
+    """Tokenize locally; require the configured tokenizer to have been prefetched."""
+    tokenizer = _load_chunk_tokenizer(get_settings().chunking_tokenizer_model)
+    return [tokenizer.tokenize(text) for text in texts]
 
 
 def split_sentences(text: str) -> list[str]:
@@ -275,7 +286,7 @@ def sentence_based_chunking(
 def token_based_chunking(text: str, max_tokens: int = 100, overlap: int = 20) -> list[str]:
     """DEPRECATED: Use efficient_token_chunking() instead.
 
-    This function makes WatsonX API calls for every sentence - very slow.
+    This compatibility implementation uses the configured cached tokenizer.
     Kept for backward compatibility only.
 
     Args:
@@ -426,7 +437,7 @@ def sentence_chunker(text: str, settings: Settings = get_settings()) -> list[str
 def token_chunker(text: str, settings: Settings = get_settings()) -> list[str]:
     """DEPRECATED: Use sentence_chunker() instead - it's faster and safer.
 
-    This function makes WatsonX API calls which is very slow.
+    This compatibility implementation uses the configured cached tokenizer.
 
     Args:
         text: Input text to chunk

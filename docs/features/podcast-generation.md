@@ -13,7 +13,7 @@ The RAG Modulo podcast generation feature creates AI-powered podcasts from docum
    └─> RAG Search → Retrieve relevant chunks from collection
 
 2. Script Generation (30-40%)
-   └─> LLM (WatsonX) → Generate HOST/EXPERT dialogue
+   └─> LLM (configured provider) → Generate HOST/EXPERT dialogue
 
 3. Script Parsing (40-50%)
    └─> Parser → Extract turns with speaker labels
@@ -306,7 +306,7 @@ Question here
 
 ### Template is required for text generation
 
-**Cause**: WatsonX provider requires template parameter
+**Cause**: provider requires template parameter
 
 **Solution**: Create `PromptTemplateBase` with required fields:
 

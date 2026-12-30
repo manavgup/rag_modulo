@@ -25,6 +25,9 @@ class LLMProviderRepository:
 
             provider = LLMProvider(**provider_data)
             self.session.add(provider)
+            if provider_input.is_default and provider_input.is_active:
+                self.session.flush()
+                self._clear_other_defaults(provider.id)
             self.session.commit()
             self.session.refresh(provider)
             return provider
@@ -131,6 +134,10 @@ class LLMProviderRepository:
             for key, value in update_data.items():
                 setattr(provider, key, value)
 
+            # Explicit default selection replaces the previous default in the
+            # same transaction. Historical provider rows/foreign keys remain intact.
+            if updates.is_default is True and provider.is_active:
+                self._clear_other_defaults(provider.id)
             self.session.commit()
             self.session.refresh(provider)
             return provider
@@ -182,10 +189,16 @@ class LLMProviderRepository:
         except Exception:
             raise
 
+    def _clear_other_defaults(self, provider_id: UUID4) -> None:
+        """Update other defaults without committing the caller's transaction."""
+        self.session.query(LLMProvider).filter(LLMProvider.id != provider_id, LLMProvider.is_default.is_(True)).update(
+            {"is_default": False}
+        )
+
     def clear_other_default_providers(self, provider_id: UUID4) -> None:
         """Clear default flag from other providers."""
         try:
-            self.session.query(LLMProvider).filter(LLMProvider.id != provider_id).update({"is_default": False})
+            self._clear_other_defaults(provider_id)
             self.session.commit()
         except (NotFoundError, AlreadyExistsError, ValidationError):
             raise

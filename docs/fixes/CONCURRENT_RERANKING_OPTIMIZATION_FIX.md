@@ -1,5 +1,7 @@
 # Concurrent Reranking Optimization Fix (Issue #545)
 
+> Historical record: WatsonX was retired in #919. Provider-specific observations and instructions below describe the earlier implementation; do not use them as current deployment instructions.
+
 ## Overview
 
 Implemented concurrent batch processing for LLM-based reranking, achieving **50-60% performance improvement** by processing document batches in parallel instead of sequentially.

@@ -113,8 +113,6 @@
     "DEVELOPMENT_MODE": "true",
     "TESTING": "true",
     "SKIP_AUTH": "true",
-    "WATSONX_APIKEY": "${localEnv:WATSONX_APIKEY}",
-    "WATSONX_INSTANCE_ID": "${localEnv:WATSONX_INSTANCE_ID}",
     "IBM_CLIENT_ID": "${localEnv:IBM_CLIENT_ID}",
     "IBM_CLIENT_SECRET": "${localEnv:IBM_CLIENT_SECRET}"
   },

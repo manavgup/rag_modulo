@@ -79,29 +79,6 @@ class TestSystemInitializationServiceIntegration:
             # Integration test may fail due to environment setup
             pytest.skip(f"Integration environment not ready: {e}")
 
-    def test_watsonx_model_creation_integration(self, service):
-        """Test WatsonX model creation in integration environment."""
-        try:
-            # This test requires WatsonX credentials in environment
-            provider_configs = service._get_provider_configs()
-
-            if "watsonx" in provider_configs:
-                # Initialize only WatsonX provider
-                result = service.initialize_providers(raise_on_error=False)
-
-                # Check if WatsonX models were created
-                watsonx_providers = [p for p in result if p.name == "watsonx"]
-                if watsonx_providers:
-                    watsonx_provider = watsonx_providers[0]
-
-                    # Verify models were created for WatsonX
-                    models = service.llm_model_service.get_models_by_provider(watsonx_provider.id)
-                    # Should have generation and embedding models
-                    assert len(models) >= 0  # May be 0 if creation failed
-
-        except Exception as e:
-            pytest.skip(f"WatsonX integration not available: {e}")
-
     def test_provider_error_handling_integration(self, service):
         """Test provider error handling with real database."""
         # Test with invalid provider configuration

@@ -78,10 +78,6 @@ RUNTIME_EVAL=false
 # Development-specific JWT Secret
 JWT_SECRET_KEY=dev-jwt-secret-key-for-local-development-only
 
-# IBM WatsonX Credentials (required)
-WATSONX_INSTANCE_ID=your-dev-watsonx-instance-id
-WATSONX_APIKEY=your-dev-watsonx-apikey
-WATSONX_URL=https://us-south.ml.cloud.ibm.com
 
 # Development OIDC Configuration
 OIDC_DISCOVERY_ENDPOINT=http://localhost:8080/.well-known/openid_configuration

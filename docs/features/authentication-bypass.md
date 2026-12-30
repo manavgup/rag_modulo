@@ -175,7 +175,7 @@ def get_or_create_user(self, user_input: UserInput) -> UserOutput:
    - Default RAG pipeline linking templates and parameters
 
 4. **Provider Assignment:**
-   - Links user to default LLM provider (usually WatsonX)
+   - Links user to default LLM provider (explicit configured provider)
 
 #### Mock User Creation (Simplified)
 
