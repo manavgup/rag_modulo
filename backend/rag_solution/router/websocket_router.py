@@ -109,8 +109,7 @@ async def _reject_retired_chat_message(websocket: WebSocket, session_id: str | N
         "type": "error",
         "code": "chat_message_retired",
         "message": (
-            "WebSocket chat_message is retired. "
-            "Send messages via POST /api/conversations/{session_id}/messages."
+            "WebSocket chat_message is retired. Send messages via POST /api/conversations/{session_id}/messages."
         ),
     }
     if session_id:
@@ -228,9 +227,7 @@ async def websocket_endpoint(
                 if message_type == "chat_message":
                     # INV-14: /ws never checked session ownership. Chat is REST-only since stage 3f.
                     session_id = message_data.get("session_id")
-                    await _reject_retired_chat_message(
-                        websocket, str(session_id) if session_id else None
-                    )
+                    await _reject_retired_chat_message(websocket, str(session_id) if session_id else None)
 
                 else:
                     # Unknown message type

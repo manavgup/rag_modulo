@@ -21,16 +21,17 @@ def validate_inline_citations(answer: str, sources: list[SourceItem]) -> tuple[s
     cited_ids: set[str] = set()
 
     while True:
-        cited_ids = set()
+        batch: set[str] = set()
 
-        def replacer(match: re.Match[str]) -> str:
+        def replacer(match: re.Match[str], *, _batch: set[str] = batch) -> str:
             sid = f"S{match.group(1)}"
             if sid in valid_ids:
-                cited_ids.add(sid)
+                _batch.add(sid)
                 return match.group(0)
             return ""
 
         next_cleaned = _CITATION_RE.sub(replacer, cleaned)
+        cited_ids = batch
         if next_cleaned == cleaned:
             break
         cleaned = next_cleaned
