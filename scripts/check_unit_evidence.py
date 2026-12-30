@@ -53,14 +53,6 @@ KNOWN_SKIPS = {
         "test_failed_assistant_insert_rolls_back_user_message",
     ),
     (
-        "tests.unit.spec.test_search_atomicity_and_grounding.TestGroundedPromptEvidence",
-        "test_omitted_chunk_cannot_be_returned_as_citation",
-    ),
-    (
-        "tests.unit.spec.test_search_atomicity_and_grounding.TestGroundedPromptEvidence",
-        "test_reported_sources_and_provenance_match_actual_prompt",
-    ),
-    (
         "tests.unit.spec.test_search_simple_architecture.TestConversationFlow",
         "test_first_turn_executes_pipeline_without_rewrite",
     ),
