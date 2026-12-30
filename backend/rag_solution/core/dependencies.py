@@ -27,6 +27,7 @@ from rag_solution.services.conversation_summarization_service import Conversatio
 from rag_solution.services.file_management_service import FileManagementService
 from rag_solution.services.llm_parameters_service import LLMParametersService
 from rag_solution.services.llm_provider_service import LLMProviderService
+from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
 from rag_solution.services.pipeline_service import PipelineService
 from rag_solution.services.podcast_service import PodcastService
 from rag_solution.services.prompt_template_service import PromptTemplateService
@@ -428,6 +429,89 @@ def get_conversation_repository(db: Session = Depends(get_db)) -> "ConversationR
     from rag_solution.repository.conversation_repository import ConversationRepository
 
     return ConversationRepository(db)
+
+
+def get_message_processing_orchestrator(
+    db: Session = Depends(get_db),
+) -> MessageProcessingOrchestrator:
+    """Get MessageProcessingOrchestrator instance with all dependencies.
+
+    This factory method creates a MessageProcessingOrchestrator with all required
+    services, following dependency injection best practices.
+
+    Args:
+        db: Database session dependency
+
+    Returns:
+        MessageProcessingOrchestrator: Orchestrator for processing user messages
+    """
+    from rag_solution.generation.providers.factory import LLMProviderFactory
+    from rag_solution.repository.conversation_repository import ConversationRepository
+    from rag_solution.services.chain_of_thought_service import ChainOfThoughtService
+    from rag_solution.services.conversation_context_service import ConversationContextService
+    from rag_solution.services.entity_extraction_service import EntityExtractionService
+    from rag_solution.services.llm_model_service import LLMModelService
+    from rag_solution.services.token_tracking_service import TokenTrackingService
+
+    settings = get_settings()
+
+    # Create repository layer
+    repository = ConversationRepository(db)
+
+    # Shared leaf services — created ONCE, injected into all consumers
+    llm_provider_service = LLMProviderService(db)
+    prompt_template_service = PromptTemplateService(db)
+    llm_parameters_service = LLMParametersService(db, settings)
+    llm_provider_factory = LLMProviderFactory(db, settings)
+    llm_model_service = LLMModelService(db)
+
+    # Composed services — receive shared leaves (no internal re-creation)
+    token_tracking_service = TokenTrackingService(db, settings, llm_model_service=llm_model_service)
+    pipeline_service = PipelineService(
+        db,
+        settings,
+        llm_provider_service=llm_provider_service,
+        prompt_template_service=prompt_template_service,
+        llm_parameters_service=llm_parameters_service,
+    )
+    search_service = SearchService(
+        db,
+        settings,
+        llm_provider_service=llm_provider_service,
+        llm_provider_factory=llm_provider_factory,
+        pipeline_service=pipeline_service,
+    )
+    entity_extraction_service = EntityExtractionService(db, settings, provider_factory=llm_provider_factory)
+    context_service = ConversationContextService(db, settings, entity_extraction_service)
+
+    # Create CoT service (optional)
+    cot_service = None
+    try:
+        provider = llm_provider_service.get_default_provider()
+        if provider and hasattr(provider, "llm_base"):
+            cot_service = ChainOfThoughtService(
+                settings,
+                provider.llm_base,
+                search_service,
+                db,
+                llm_provider_service=llm_provider_service,
+                prompt_template_service=prompt_template_service,
+                token_tracking_service=token_tracking_service,
+            )
+    except Exception as e:
+        # CoT is optional, continue without it
+        logger.warning("Failed to initialize Chain of Thought service: %s", str(e))
+
+    return MessageProcessingOrchestrator(
+        db=db,
+        settings=settings,
+        conversation_repository=repository,
+        search_service=search_service,
+        context_service=context_service,
+        token_tracking_service=token_tracking_service,
+        llm_provider_service=llm_provider_service,
+        chain_of_thought_service=cot_service,
+    )
 
 
 def get_conversation_summarization_service(db: Session = Depends(get_db)) -> ConversationSummarizationService:

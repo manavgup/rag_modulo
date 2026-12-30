@@ -12,11 +12,6 @@ search_harness = _search_harness
 
 
 class TestConversationCompanion:
-    @pytest.mark.xfail(
-        reason="R01: chat endpoint has no explicit unsupported-profile response for deep",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_requested_deep_mode_chat_rejects_unsupported_profile_before_side_effect(self, search_harness):
         h = search_harness
         response = h.client.post(

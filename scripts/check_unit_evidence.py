@@ -53,10 +53,6 @@ KNOWN_SKIPS = {
         "test_legacy_process_endpoint_is_not_callable",
     ),
     (
-        "tests.unit.spec.test_conversation_target_architecture.TestConversationCompanion",
-        "test_requested_deep_mode_chat_rejects_unsupported_profile_before_side_effect",
-    ),
-    (
         "tests.unit.spec.test_structured_output_removal.TestStructuredRemovalCompanion",
         "test_historical_structured_metadata_not_returned_but_sources_preserved",
     ),
