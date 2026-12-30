@@ -18,16 +18,15 @@ from core.custom_exceptions import RepositoryError
 from rag_solution.core.dependencies import (
     AuthenticatedUser,
     get_collection_service,
-    require_collection_ready,
     get_conversation_repository,
     get_conversation_service,
     get_conversation_summarization_service,
     get_current_user,
     get_search_pipeline,
     require_authenticated_user,
+    require_collection_ready,
     require_owned_session,
 )
-from rag_solution.services.collection_service import CollectionService
 from rag_solution.core.exceptions import NotFoundError, ValidationError
 from rag_solution.file_management.database import get_db
 from rag_solution.models.conversation import ConversationSession
@@ -52,6 +51,7 @@ from rag_solution.schemas.conversation_schema import (
 from rag_solution.search.model_profile import GenerationMode, profile_for_runtime
 from rag_solution.search.pipeline import PipelineRequest, SearchPipeline
 from rag_solution.search.pipeline_config import RagPipelineConfig
+from rag_solution.services.collection_service import CollectionService
 from rag_solution.services.conversation_service import ConversationService
 from rag_solution.services.conversation_summarization_service import ConversationSummarizationService
 

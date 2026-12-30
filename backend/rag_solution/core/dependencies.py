@@ -291,8 +291,7 @@ def require_collection_ready(collection: Any, collection_id: UUID4) -> None:
         raise HTTPException(
             status_code=400,
             detail=(
-                f"Collection {collection_id} is still processing documents. "
-                "Please wait for processing to complete."
+                f"Collection {collection_id} is still processing documents. Please wait for processing to complete."
             ),
         )
     if status == CollectionStatus.CREATED or status == CollectionStatus.CREATED.value:
@@ -304,8 +303,7 @@ def require_collection_ready(collection: Any, collection_id: UUID4) -> None:
         raise HTTPException(
             status_code=400,
             detail=(
-                f"Collection {collection_id} encountered errors during processing. "
-                "Please check collection status."
+                f"Collection {collection_id} encountered errors during processing. Please check collection status."
             ),
         )
     raise HTTPException(
