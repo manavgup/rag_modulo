@@ -220,16 +220,16 @@ class TestTokenTrackingE2ETDD:
         }
         logger.info(f"   📝 User message: {user_message}")
 
-        # Use the process endpoint which integrates with search service
-        logger.info(f"   🚀 Making POST request to: /api/chat/sessions/{session_id}/process")
-        process_response = client.post(f"/api/chat/sessions/{session_id}/process", json=user_message)
+        # Use the messages endpoint which integrates with search service
+        logger.info(f"   🚀 Making POST request to: /api/conversations/{session_id}/messages")
+        process_response = client.post(f"/api/conversations/{session_id}/messages", json=user_message)
         logger.info(f"   📊 Process response status: {process_response.status_code}")
 
-        if process_response.status_code != 200:
+        if process_response.status_code != 201:
             logger.error(f"   ❌ Process response failed with status {process_response.status_code}")
             logger.error(f"   📄 Error response body: {process_response.text}")
 
-        assert process_response.status_code == 200
+        assert process_response.status_code == 201
 
         response_data = process_response.json()
         logger.info(f"   📄 Full response data: {response_data}")
@@ -330,10 +330,10 @@ class TestTokenTrackingE2ETDD:
                 "metadata": None,
             }
 
-            process_response = client.post(f"/api/chat/sessions/{session_id}/process", json=user_message)
+            process_response = client.post(f"/api/conversations/{session_id}/messages", json=user_message)
 
             # All requests should succeed (even if warnings are present)
-            assert process_response.status_code == 200
+            assert process_response.status_code == 201
             response_data = process_response.json()
             assert "id" in response_data
             assert "content" in response_data
@@ -388,8 +388,8 @@ class TestTokenTrackingE2ETDD:
                 "metadata": None,
             }
 
-            process_response = client.post(f"/api/chat/sessions/{session_id}/process", json=user_message)
-            assert process_response.status_code == 200
+            process_response = client.post(f"/api/conversations/{session_id}/messages", json=user_message)
+            assert process_response.status_code == 201
 
         # Get token statistics
         stats_response = client.get(f"/api/chat/sessions/{session_id}/statistics?user_id={test_user_id}")
@@ -489,9 +489,9 @@ class TestTokenTrackingE2ETDD:
             "metadata": None,
         }
 
-        process_response = client.post(f"/api/chat/sessions/{session_id}/process", json=complex_question)
+        process_response = client.post(f"/api/conversations/{session_id}/messages", json=complex_question)
 
-        if process_response.status_code == 200:
+        if process_response.status_code == 201:
             response_data = process_response.json()
             assert "id" in response_data
             assert "content" in response_data
@@ -546,13 +546,13 @@ class TestTokenTrackingE2ETDD:
             "metadata": None,
         }
 
-        process_response = client.post(f"/api/chat/sessions/{session_id}/process", json=user_message)
+        process_response = client.post(f"/api/conversations/{session_id}/messages", json=user_message)
 
         # The request should still succeed even if token tracking has issues
         # (This tests graceful degradation)
-        assert process_response.status_code in [200, 500]  # Either works or fails gracefully
+        assert process_response.status_code in [201, 500]  # Either works or fails gracefully
 
-        if process_response.status_code == 200:
+        if process_response.status_code == 201:
             response_data = process_response.json()
             # Response should be valid even if token data is missing
             assert "id" in response_data
@@ -592,9 +592,9 @@ class TestTokenTrackingE2ETDD:
             "metadata": None,
         }
 
-        process_response = client.post(f"/api/chat/sessions/{session_id}/process", json=user_message)
+        process_response = client.post(f"/api/conversations/{session_id}/messages", json=user_message)
 
-        if process_response.status_code == 200:
+        if process_response.status_code == 201:
             message = process_response.json()
 
             if message.get("metadata"):
