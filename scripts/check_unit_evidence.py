@@ -77,18 +77,6 @@ KNOWN_SKIPS = {
         "test_provider_failure_does_not_return_successful_answer",
     ),
     (
-        "tests.unit.spec.test_search_simple_architecture.TestGrounding",
-        "test_empty_retrieval_returns_without_answer_generation",
-    ),
-    (
-        "tests.unit.spec.test_search_simple_architecture.TestPromptBudget",
-        "test_final_prompt_fits_context_and_does_not_split_oversized_chunk",
-    ),
-    (
-        "tests.unit.spec.test_search_simple_architecture.TestPromptBudget",
-        "test_retrieved_but_no_chunk_fits_returns_no_evidence_without_generation",
-    ),
-    (
         "tests.unit.spec.test_search_simple_architecture.TestReasoningMode",
         "test_closed_native_thinking_is_stripped_from_answer",
     ),
