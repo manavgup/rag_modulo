@@ -213,7 +213,8 @@ async function jsonOf(pending, label) {
   return JSON.parse(body);
 }
 
-async function assertViewerOpen(expectedDoc, expectedSource = null, allowedPages = null) {
+async function assertViewerOpen(expectedDoc, expectedSource = null, _allowedPages = null) {
+  // Viewer page must match the clicked source (audit4). fact.pages are optional extras only.
   const viewer = page.getByTestId('source-pdf-viewer');
   await viewer.waitFor({ timeout: 60000 });
   await page.getByTestId('source-pdf-viewer-ready').waitFor({ timeout: 60000 });
@@ -229,18 +230,34 @@ async function assertViewerOpen(expectedDoc, expectedSource = null, allowedPages
       `viewer title ${title} does not mention ${expectedDoc}`);
   }
   const sourcePages = expectedPagesFromSource(expectedSource);
-  const pagesToMatch = (allowedPages && allowedPages.length) ? allowedPages : sourcePages;
-  if (pagesToMatch.length) {
+  if (sourcePages.length) {
     assert.ok(
-      pagesToMatch.includes(pageNumber),
-      `viewer opened page ${pageNumber} but clicked source expects page(s) ${pagesToMatch.join(',')}`,
+      sourcePages.includes(pageNumber),
+      `viewer opened page ${pageNumber} but clicked source expects page(s) ${sourcePages.join(',')}`,
     );
   }
   const highlight = page.getByTestId('source-pdf-highlight').first();
   await highlight.waitFor({ timeout: 60000 });
   assert.ok(await highlight.isVisible(), 'source highlight is not visible');
   const box = await highlight.boundingBox();
-  return { title, page_number: pageNumber, highlight_box: box, expected_pages: pagesToMatch };
+  assert.ok(box && box.width > 2 && box.height > 2, 'source highlight has no measurable size');
+  // When the citation stores a bbox on this page, require the overlay style to reflect it.
+  const loc = (expectedSource?.locations || []).find((l) => {
+    const p = l?.page_no ?? l?.page_number ?? l?.page;
+    return Number(p) === pageNumber && l?.bbox;
+  });
+  if (loc?.bbox) {
+    const style = await highlight.evaluate((el) => ({
+      left: parseFloat(el.style.left) || 0,
+      top: parseFloat(el.style.top) || 0,
+      width: parseFloat(el.style.width) || 0,
+      height: parseFloat(el.style.height) || 0,
+    }));
+    assert.ok(style.width > 0 && style.height > 0, 'highlight style missing size for stored bbox');
+    // Overlay uses PDF.js viewport coords; only require positive placement matching a real bbox.
+    assert.ok(Number.isFinite(style.left) && Number.isFinite(style.top), 'highlight style missing position');
+  }
+  return { title, page_number: pageNumber, highlight_box: box, expected_pages: sourcePages, bbox_checked: Boolean(loc?.bbox) };
 }
 
 async function openSources() {
@@ -254,36 +271,44 @@ async function openSources() {
   return accordion;
 }
 
-async function findSourceCard(accordion, { documentId, filenameHint, citation } = {}) {
+async function findSourceCard(accordion, { documentId, filenameHint, citation, preferPages = [] } = {}) {
+  // Match by data-document-id / data-chunk-id / index — not title text (audit4).
   const cards = accordion.locator('.source-card');
   const n = await cards.count();
-  const hints = [
-    filenameHint,
-    citation?.filename,
-    citation?.document_name,
-    citation?.original_document_name,
-  ].filter(Boolean).map((h) => String(h).toLowerCase());
+  const prefer = new Set((preferPages || []).map(Number).filter((p) => Number.isInteger(p) && p >= 1));
+  const candidates = [];
 
   for (let i = 0; i < n; i += 1) {
     const card = cards.nth(i);
-    const title = ((await card.locator('.source-card-title').innerText().catch(() => '')) || '').toLowerCase();
     const dataDoc = ((await card.getAttribute('data-document-id')) || '').toLowerCase();
-    if (documentId && (dataDoc === String(documentId).toLowerCase() || title.includes(String(documentId).toLowerCase()))) {
-      return { card, index: i, title };
+    const chunk = await card.getAttribute('data-chunk-id');
+    const pageAttr = await card.getAttribute('data-page-number');
+    const dataName = ((await card.getAttribute('data-document-name')) || '').toLowerCase();
+    const title = ((await card.locator('.source-card-title').innerText().catch(() => '')) || '').toLowerCase();
+    const pageNum = pageAttr ? Number(pageAttr) : null;
+    let score = 0;
+    if (citation?.chunk_id && chunk && chunk === citation.chunk_id) score += 100;
+    if (documentId && dataDoc === String(documentId).toLowerCase()) score += 50;
+    if (prefer.has(pageNum)) score += 20;
+    if (filenameHint) {
+      const hint = path.basename(String(filenameHint)).toLowerCase();
+      if (dataName.includes(hint) || dataName.includes(hint.replace(/\.pdf$/i, ''))) score += 10;
     }
-    if (hints.some((h) => title.includes(path.basename(h).toLowerCase()) || title.includes(h.replace(/\.pdf$/i, '')))) {
-      return { card, index: i, title };
-    }
+    if (citation?.document_id && dataDoc === String(citation.document_id).toLowerCase()) score += 40;
+    if (score > 0) candidates.push({ card, index: i, title: title || dataName, score, pageNum, chunk });
   }
-  // Fall back: card index matching citation order when titles are opaque.
-  if (citation?.chunk_id) {
-    for (let i = 0; i < n; i += 1) {
-      const card = cards.nth(i);
-      const chunk = await card.getAttribute('data-chunk-id');
-      if (chunk && chunk === citation.chunk_id) return { card, index: i, title: await card.innerText() };
-    }
+
+  candidates.sort((a, b) => b.score - a.score || a.index - b.index);
+  if (candidates.length) return candidates[0];
+
+  // Last resort: citation order index when attributes are missing.
+  if (citation && Number.isInteger(citation._index) && citation._index >= 0 && citation._index < n) {
+    const card = cards.nth(citation._index);
+    return { card, index: citation._index, title: await card.getAttribute('data-document-name') || '' };
   }
-  throw new Error(`no source card matched documentId=${documentId || ''} hints=${hints.join('|')} among ${n} cards`);
+  throw new Error(
+    `no source card matched documentId=${documentId || ''} chunk=${citation?.chunk_id || ''} among ${n} cards`,
+  );
 }
 
 async function clickSourceAndAssert(card, expectedDoc, expectedSource = null, allowedPages = null) {
@@ -411,25 +436,64 @@ async function openConversationFromCollection(record, { fresh }) {
   return input;
 }
 
-async function askInUi(query) {
+async function askInUi(query, { searchId = null, recordMeta = null } = {}) {
   const input = page.getByPlaceholder('Ask a question about your documents...');
   await input.waitFor();
   await input.fill(query);
-  const answered = waitForApi('POST', /^\/api\/(search|conversations\/[0-9a-f-]{36}\/messages)$/i, 180000);
+  // Long local-LLM answers regularly exceed 2 minutes; keep the waiter aligned with nginx/axios (5 min).
+  const answered = waitForApi('POST', /^\/api\/(search|conversations\/[0-9a-f-]{36}\/messages)$/i, 300000);
   const started = Date.now();
   await input.press('Enter');
   const data = await jsonOf(answered, 'Search');
-  return { data, seconds: Math.round((Date.now() - started) / 100) / 10 };
+  const seconds = Math.round((Date.now() - started) / 100) / 10;
+  // Record every search response as soon as it arrives — even if a later assertion fails.
+  if (searchId) {
+    const files = recordMeta?.files || [];
+    recordSearch({
+      id: searchId,
+      collection_id: recordMeta?.id || null,
+      query,
+      answer: String(data.content ?? data.answer ?? '').trim(),
+      citations: citationsFrom(data, files),
+      rewritten_question: rewrittenFrom(data),
+      seconds,
+      recorded_at: new Date().toISOString(),
+      passed: false,
+      raw: data,
+      ...(recordMeta?.extra || {}),
+    });
+  }
+  return { data, seconds };
 }
 
 function recordSearch(partial) {
-  results.searches.push(partial);
+  // Upsert by id so the ASAP response record can be enriched after assertions.
+  const idx = results.searches.findIndex((s) => s.id === partial.id);
+  const merged = idx >= 0 ? { ...results.searches[idx], ...partial } : { ...partial };
+  if (idx >= 0) results.searches[idx] = merged;
+  else results.searches.push(merged);
   fs.writeFileSync(
-    path.join(EVIDENCE_DIR, 'searches', `${partial.id}.json`),
-    JSON.stringify(partial, null, 2),
+    path.join(EVIDENCE_DIR, 'searches', `${merged.id}.json`),
+    JSON.stringify(merged, null, 2),
   );
   save();
-  return partial;
+  return merged;
+}
+
+function pickSupportingCitation(citations, documentId, { amount = null, preferPages = [] } = {}) {
+  const prefer = new Set((preferPages || []).map(Number));
+  const forDoc = citations
+    .map((c, i) => ({ ...c, _index: i }))
+    .filter((c) => c.document_id === documentId);
+  if (!forDoc.length) return null;
+  const withAmount = amount ? forDoc.filter((c) => hasAmount(c.excerpt, amount)) : forDoc;
+  const pool = withAmount.length ? withAmount : forDoc;
+  pool.sort((a, b) => {
+    const aPrefer = prefer.has(Number(a.page_number)) ? 1 : 0;
+    const bPrefer = prefer.has(Number(b.page_number)) ? 1 : 0;
+    return bPrefer - aPrefer || a._index - b._index;
+  });
+  return pool[0];
 }
 
 async function runCheck(id, fn, { record = null } = {}) {
@@ -530,13 +594,42 @@ async function dryRun(docs) {
   console.log('DRY_RUN passed — SourceItem shape, stage7 doc filter, and rewrite detection OK');
 }
 
+async function loadExistingCollection(collectionId, docs) {
+  const current = await api(`/api/collections/${collectionId}`, 180000);
+  assert.equal(String(current.status).toLowerCase(), 'completed', `reuse collection status=${current.status}`);
+  const record = {
+    company: 'IBM+RBC',
+    id: current.id,
+    name: current.name,
+    vector_db_name: current.vector_db_name,
+    status: String(current.status).toLowerCase(),
+    files: docs.map((doc) => {
+      const row = (current.files || []).find((f) => f.filename === doc.filename);
+      assert.ok(row?.document_id, `reuse collection missing ${doc.filename}`);
+      return {
+        filename: doc.filename,
+        year: doc.year,
+        company: doc.company,
+        document_id: row.document_id,
+        bytes: row.file_size_bytes,
+        chunk_count: row.chunk_count || 0,
+      };
+    }),
+    reused: true,
+  };
+  results.collections = [record];
+  results.collection = record;
+  save();
+  return record;
+}
+
 async function liveRun(docs) {
   const { chromium } = require('playwright');
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     page = await context.newPage();
-    page.setDefaultTimeout(120000);
+    page.setDefaultTimeout(300000);
 
     const user = await api('/api/auth/userinfo');
     assert.ok(user.uuid, 'userinfo did not return a user id');
@@ -545,25 +638,48 @@ async function liveRun(docs) {
     await page.getByText(user.email).first().waitFor();
     await screenshot('dashboard', 'RAG Modulo dashboard');
 
-    const record = await createCollection();
-    await uploadReports(record, docs);
-    await waitForIngestion(record);
+    const reuseId = process.env.STAGE7_COLLECTION_ID || '';
+    const record = reuseId
+      ? await loadExistingCollection(reuseId, docs)
+      : await (async () => {
+        const created = await createCollection();
+        await uploadReports(created, docs);
+        await waitForIngestion(created);
+        return created;
+      })();
     await screenshot('stage7-collection', 'One collection: IBM 2024/2025 + RBC 2025');
 
     const ibm2025 = docs.find((d) => d.company === 'IBM' && d.year === 2025);
     const ibm2024 = docs.find((d) => d.company === 'IBM' && d.year === 2024);
+    const rbc2025 = docs.find((d) => d.company === 'RBC' && d.year === 2025);
     const ibm2025File = record.files.find((f) => f.filename === ibm2025.filename);
     const ibm2024File = record.files.find((f) => f.filename === ibm2024.filename);
+    const rbc2025File = record.files.find((f) => f.filename === rbc2025.filename);
 
+    let ibm2025CheckPassed = false;
     await runCheck('ibm-2025-revenue-viewer', async () => {
       await openConversationFromCollection(record, { fresh: true });
-      const { data, seconds } = await askInUi(ibm2025.fact.query);
+      const { data, seconds } = await askInUi(ibm2025.fact.query, {
+        searchId: 'ibm-2025',
+        recordMeta: {
+          id: record.id,
+          files: record.files,
+          extra: {
+            company: 'IBM',
+            year: 2025,
+            filename: ibm2025.filename,
+            expected_amount: ibm2025.fact.amount,
+          },
+        },
+      });
       const answer = String(data.content ?? data.answer ?? '').trim();
       assert.ok(answerHasAmount(answer, ibm2025.fact.amount), `IBM 2025 answer missing ${ibm2025.fact.amount}: ${answer}`);
       const citations = citationsFrom(data, record.files);
       assert.ok(citations.length, 'IBM 2025 answer returned no citations');
-      const supporting = citations.find((c) => c.document_id === ibm2025File.document_id && hasAmount(c.excerpt, ibm2025.fact.amount))
-        || citations.find((c) => c.document_id === ibm2025File.document_id);
+      const supporting = pickSupportingCitation(citations, ibm2025File.document_id, {
+        amount: ibm2025.fact.amount,
+        preferPages: ibm2025.fact.pages || [],
+      });
       assert.ok(supporting, 'no citation from ibm-2025-full.pdf');
       const shot = await screenshot('stage7-ibm-2025-answer', 'IBM 2025 revenue 67,535 with [S#] citations');
       const accordion = await openSources();
@@ -571,42 +687,49 @@ async function liveRun(docs) {
         documentId: ibm2025File.document_id,
         filenameHint: ibm2025.filename,
         citation: supporting,
+        preferPages: ibm2025.fact.pages || [],
       });
-      const viewer = await clickSourceAndAssert(
-        matched.card,
-        'ibm-2025',
-        supporting,
-        ibm2025.fact.pages || expectedPagesFromSource(supporting),
-      );
+      const viewer = await clickSourceAndAssert(matched.card, 'ibm-2025', supporting);
       const viewerShot = await screenshot('stage7-ibm-2025-viewer', `IBM 2025 source page ${viewer.page_number} with highlight`);
       recordSearch({
         id: 'ibm-2025',
-        company: 'IBM',
-        year: 2025,
-        filename: ibm2025.filename,
-        collection_id: record.id,
-        query: ibm2025.fact.query,
-        expected_amount: ibm2025.fact.amount,
-        answer,
-        citations,
-        rewritten_question: rewrittenFrom(data),
-        supporting_citation: { chunk_id: supporting.chunk_id, filename: ibm2025.filename, page_number: supporting.page_number },
+        supporting_citation: {
+          chunk_id: supporting.chunk_id,
+          filename: ibm2025.filename,
+          page_number: supporting.page_number,
+        },
         screenshot: shot,
         citations_screenshot: viewerShot,
         viewer,
         seconds,
         passed: true,
-        raw: data,
       });
+      ibm2025CheckPassed = true;
       return { viewer_page: viewer.page_number };
     }, { record });
 
     await runCheck('followup-ibm-2024', async (attempt) => {
-      // Retries start a fresh session above; re-seed context then ask the follow-up.
-      if (attempt > 1) {
-        await askInUi(ibm2025.fact.query);
+      // Seed IBM 2025 context on attempt 1 when the prior check failed, and on every retry.
+      if (attempt > 1 || !ibm2025CheckPassed) {
+        await openConversationFromCollection(record, { fresh: true });
+        await askInUi(ibm2025.fact.query, {
+          searchId: `ibm-2025-seed-for-followup-a${attempt}`,
+          recordMeta: { id: record.id, files: record.files, extra: { filename: ibm2025.filename } },
+        });
       }
-      const { data, seconds } = await askInUi(FOLLOW_UP);
+      const { data, seconds } = await askInUi(FOLLOW_UP, {
+        searchId: 'ibm-2024-followup',
+        recordMeta: {
+          id: record.id,
+          files: record.files,
+          extra: {
+            company: 'IBM',
+            year: 2024,
+            filename: ibm2024.filename,
+            expected_amount: ibm2024.fact.amount,
+          },
+        },
+      });
       const answer = String(data.content ?? data.answer ?? '').trim();
       let rewritten = rewrittenFrom(data);
       if (!rewriteHappened(FOLLOW_UP, rewritten)) {
@@ -621,8 +744,10 @@ async function liveRun(docs) {
         `follow-up rewrite missing or unchanged: rewritten_question=${JSON.stringify(rewritten)}`);
       assert.ok(answerHasAmount(answer, ibm2024.fact.amount), `follow-up answer missing ${ibm2024.fact.amount}: ${answer}`);
       const citations = citationsFrom(data, record.files);
-      const supporting = citations.find((c) => c.document_id === ibm2024File.document_id && hasAmount(c.excerpt, ibm2024.fact.amount))
-        || citations.find((c) => c.document_id === ibm2024File.document_id);
+      const supporting = pickSupportingCitation(citations, ibm2024File.document_id, {
+        amount: ibm2024.fact.amount,
+        preferPages: ibm2024.fact.pages || [],
+      });
       assert.ok(supporting, 'follow-up has no citation from ibm-2024-full.pdf');
       const shot = await screenshot('stage7-followup-rewrite', 'Follow-up rewritten; IBM 2024 62,753');
       const accordion = await openSources();
@@ -630,30 +755,22 @@ async function liveRun(docs) {
         documentId: ibm2024File.document_id,
         filenameHint: ibm2024.filename,
         citation: supporting,
+        preferPages: ibm2024.fact.pages || [],
       });
-      const viewer = await clickSourceAndAssert(
-        matched.card,
-        'ibm-2024',
-        supporting,
-        ibm2024.fact.pages || expectedPagesFromSource(supporting),
-      );
+      const viewer = await clickSourceAndAssert(matched.card, 'ibm-2024', supporting);
       await screenshot('stage7-followup-viewer', `Follow-up IBM 2024 source page ${viewer.page_number}`);
       recordSearch({
         id: 'ibm-2024-followup',
-        company: 'IBM',
-        year: 2024,
-        filename: ibm2024.filename,
-        collection_id: record.id,
-        query: FOLLOW_UP,
-        expected_amount: ibm2024.fact.amount,
-        answer,
-        citations,
         rewritten_question: rewritten,
-        supporting_citation: { chunk_id: supporting.chunk_id, filename: ibm2024.filename, page_number: supporting.page_number },
+        supporting_citation: {
+          chunk_id: supporting.chunk_id,
+          filename: ibm2024.filename,
+          page_number: supporting.page_number,
+        },
         screenshot: shot,
+        viewer,
         seconds,
         passed: true,
-        raw: data,
       });
       return { rewritten_question: rewritten, viewer_page: viewer.page_number };
     }, { record });
@@ -661,40 +778,53 @@ async function liveRun(docs) {
     await runCheck('rbc-multi-source', async () => {
       await openConversationFromCollection(record, { fresh: true });
       const query = 'What were the key risks and earnings highlights in the RBC 2025 annual report?';
-      const { data, seconds } = await askInUi(query);
+      const { data, seconds } = await askInUi(query, {
+        searchId: 'rbc-2025-broad',
+        recordMeta: {
+          id: record.id,
+          files: record.files,
+          extra: { company: 'RBC', year: 2025, filename: rbc2025.filename },
+        },
+      });
       const citations = citationsFrom(data, record.files);
+      const rbcCitations = citations
+        .map((c, i) => ({ ...c, _index: i }))
+        .filter((c) => c.document_id === rbc2025File.document_id);
+      assert.ok(rbcCitations.length >= 2, `expected ≥2 RBC citations, got ${rbcCitations.length}`);
+      // Prefer distinct pages for the two clicks.
+      const byPage = new Map();
+      for (const c of rbcCitations) {
+        const p = c.page_number;
+        if (Number.isInteger(p) && !byPage.has(p)) byPage.set(p, c);
+      }
+      const distinct = [...byPage.values()];
+      assert.ok(distinct.length >= 2, `expected RBC sources on ≥2 pages, got pages ${[...byPage.keys()]}`);
+      const toClick = distinct.slice(0, 2);
       const accordion = await openSources();
-      const cards = accordion.locator('.source-card');
-      const n = await cards.count();
-      assert.ok(n >= 1, 'expected at least one RBC source card');
       const clicked = [];
-      const limit = Math.min(n, 3);
-      for (let i = 0; i < limit; i += 1) {
-        const citation = citations[i] || citations[0];
-        const viewer = await clickSourceAndAssert(cards.nth(i), 'rbc-2025', citation);
+      for (let i = 0; i < toClick.length; i += 1) {
+        const citation = toClick[i];
+        const matched = await findSourceCard(accordion, {
+          documentId: rbc2025File.document_id,
+          filenameHint: rbc2025.filename,
+          citation,
+        });
+        const viewer = await clickSourceAndAssert(matched.card, 'rbc-2025', citation);
         clicked.push(viewer);
         await screenshot(`stage7-rbc-source-${i + 1}`, `RBC source card ${i + 1} viewer page ${viewer.page_number}`);
       }
-      if (clicked.length >= 2) {
-        const pages = new Set(clicked.map((c) => c.page_number));
-        assert.ok(pages.size >= 2, `expected RBC sources on different pages, got ${[...pages]}`);
-      }
+      const pages = new Set(clicked.map((c) => c.page_number));
+      assert.ok(pages.size >= 2, `expected RBC sources on different pages, got ${[...pages]}`);
       recordSearch({
         id: 'rbc-2025-broad',
-        company: 'RBC',
-        year: 2025,
-        filename: 'rbc-2025-full.pdf',
-        collection_id: record.id,
-        query,
-        answer: String(data.content ?? data.answer ?? '').trim(),
-        citations,
-        rewritten_question: rewrittenFrom(data),
-        supporting_citation: citations[0]
-          ? { chunk_id: citations[0].chunk_id, filename: citations[0].filename, page_number: citations[0].page_number }
-          : null,
+        supporting_citation: {
+          chunk_id: toClick[0].chunk_id,
+          filename: rbc2025.filename,
+          page_number: toClick[0].page_number,
+        },
         seconds,
         passed: true,
-        raw: data,
+        viewers: clicked,
       });
       return { sources_clicked: clicked.length, viewers: clicked };
     }, { record });
@@ -702,56 +832,58 @@ async function liveRun(docs) {
     await runCheck('ibm-rbc-cross', async () => {
       await openConversationFromCollection(record, { fresh: true });
       const query = 'Compare IBM 2025 total revenue with RBC 2025 reported net income.';
-      const { data, seconds } = await askInUi(query);
+      const { data, seconds } = await askInUi(query, {
+        searchId: 'ibm-rbc-cross',
+        recordMeta: { id: record.id, files: record.files, extra: { company: 'IBM+RBC' } },
+      });
       const answer = String(data.content ?? data.answer ?? '').trim();
       const citations = citationsFrom(data, record.files);
+      const ibmCitation = pickSupportingCitation(citations, ibm2025File.document_id, {
+        amount: ibm2025.fact.amount,
+        preferPages: ibm2025.fact.pages || [],
+      }) || citations.find((c) => c.document_id === ibm2025File.document_id);
+      const rbcCitation = pickSupportingCitation(citations, rbc2025File.document_id, {
+        amount: rbc2025.fact.amount,
+        preferPages: rbc2025.fact.pages || [],
+      }) || citations.find((c) => c.document_id === rbc2025File.document_id);
+      assert.ok(ibmCitation, 'cross-doc response missing an IBM source');
+      assert.ok(rbcCitation, 'cross-doc response missing an RBC source');
       const accordion = await openSources();
-      const cards = accordion.locator('.source-card');
-      const titles = await cards.locator('.source-card-title').allInnerTexts();
-      let ibmCard;
-      let rbcCard;
-      try {
-        ibmCard = await findSourceCard(accordion, { filenameHint: 'ibm', citation: citations.find((c) => /ibm/i.test(c.filename || c.document_name || '')) });
-      } catch {
-        ibmCard = null;
-      }
-      try {
-        rbcCard = await findSourceCard(accordion, { filenameHint: 'rbc', citation: citations.find((c) => /rbc/i.test(c.filename || c.document_name || '')) });
-      } catch {
-        rbcCard = null;
-      }
-      // Keep factual answer screenshot even when source mix is incomplete (model variance).
-      await screenshot('stage7-cross-answer', `Cross-doc answer (${titles.length} source titles)`);
+      await screenshot('stage7-cross-answer', 'Cross-doc answer with IBM and RBC sources');
       assert.ok(answer.length > 0, 'cross-document answer was empty');
-      assert.ok(ibmCard || rbcCard, `expected at least one IBM or RBC source card, got ${titles.join(' | ')}`);
+      const ibmCard = await findSourceCard(accordion, {
+        documentId: ibm2025File.document_id,
+        filenameHint: ibm2025.filename,
+        citation: ibmCitation,
+      });
+      const rbcCard = await findSourceCard(accordion, {
+        documentId: rbc2025File.document_id,
+        filenameHint: rbc2025.filename,
+        citation: rbcCitation,
+      });
       const viewers = {};
-      if (ibmCard) {
-        viewers.ibm = await clickSourceAndAssert(ibmCard.card, 'ibm', citations.find((c) => /ibm/i.test(c.filename || '')));
-        await screenshot('stage7-cross-doc-1', `Cross-collection IBM source page ${viewers.ibm.page_number}`);
-      }
-      if (rbcCard) {
-        viewers.rbc = await clickSourceAndAssert(rbcCard.card, 'rbc', citations.find((c) => /rbc/i.test(c.filename || '')));
-        await screenshot('stage7-cross-doc-2', `Cross-collection RBC source page ${viewers.rbc.page_number} (document switch)`);
-      }
-      if (viewers.ibm && viewers.rbc) {
-        assert.notEqual(viewers.ibm.title, viewers.rbc.title, 'clicking IBM then RBC sources did not switch documents');
-      }
+      viewers.ibm = await clickSourceAndAssert(ibmCard.card, 'ibm', ibmCitation);
+      await screenshot('stage7-cross-doc-1', `Cross-collection IBM source page ${viewers.ibm.page_number}`);
+      viewers.rbc = await clickSourceAndAssert(rbcCard.card, 'rbc', rbcCitation);
+      await screenshot('stage7-cross-doc-2', `Cross-collection RBC source page ${viewers.rbc.page_number} (document switch)`);
+      assert.notEqual(
+        viewers.ibm.title,
+        viewers.rbc.title,
+        'clicking IBM then RBC sources did not switch documents',
+      );
       recordSearch({
         id: 'ibm-rbc-cross',
-        company: 'IBM+RBC',
-        collection_id: record.id,
-        query,
-        answer,
-        citations,
-        rewritten_question: rewrittenFrom(data),
-        supporting_citation: citations[0]
-          ? { chunk_id: citations[0].chunk_id, filename: citations[0].filename, page_number: citations[0].page_number }
-          : null,
+        supporting_citation: {
+          chunk_id: ibmCitation.chunk_id,
+          filename: ibmCitation.filename,
+          page_number: ibmCitation.page_number,
+        },
         seconds,
         passed: true,
-        raw: data,
+        ibm_viewer: viewers.ibm,
+        rbc_viewer: viewers.rbc,
       });
-      return { ibm_viewer: viewers.ibm || null, rbc_viewer: viewers.rbc || null, source_titles: titles };
+      return { ibm_viewer: viewers.ibm, rbc_viewer: viewers.rbc };
     }, { record });
 
     if (DEEP_ENABLED) {
