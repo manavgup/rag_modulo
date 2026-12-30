@@ -225,14 +225,19 @@ class MessageProcessingOrchestrator:
                 # Continue without user config on unexpected errors
 
         # 7. Execute search with context and user config
+        history_pairs = self.repository.complete_qa_pairs_newest_first(message_input.session_id)
+        # Close read scope before retrieval/LLM (slice 3a).
+        self.db.expire_all()
         search_result = await self._coordinate_search(
-            enhanced_question=enhanced_question,
+            _enhanced_question=enhanced_question,
+            original_question=message_input.content,
             session_id=message_input.session_id,
             collection_id=session.collection_id,
             user_id=session.user_id,
             context=context,
             messages=messages_output,
             user_config_metadata=user_config_metadata,
+            history_pairs=history_pairs,
         )
 
         # 8. Serialize response and calculate tokens
@@ -257,13 +262,15 @@ class MessageProcessingOrchestrator:
 
     async def _coordinate_search(
         self,
-        enhanced_question: str,
+        _enhanced_question: str,
+        original_question: str,
         session_id: UUID,
         collection_id: UUID,
         user_id: UUID,
         context: Any,
         messages: list[ConversationMessageOutput],
         user_config_metadata: dict[str, Any] | None = None,
+        history_pairs: list[Any] | None = None,
     ) -> SearchResult:
         """Coordinate search with conversation context.
 
@@ -294,7 +301,11 @@ class MessageProcessingOrchestrator:
             "conversation_aware": True,
         }
 
-        # Merge user-provided config (user config takes precedence over base config)
+        if history_pairs:
+            base_config["history_pairs"] = [pair.model_dump() for pair in history_pairs]
+        if not (user_config_metadata or {}).get("cot_enabled"):
+            base_config["cot_enabled"] = False
+
         conversation_config = {**base_config, **(user_config_metadata or {})}
 
         if user_config_metadata:
@@ -302,7 +313,7 @@ class MessageProcessingOrchestrator:
 
         # Create search input with merged config
         search_input = SearchInput(
-            question=enhanced_question,
+            question=original_question,
             collection_id=collection_id,
             user_id=user_id,
             config_metadata=conversation_config,

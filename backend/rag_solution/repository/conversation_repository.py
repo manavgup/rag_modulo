@@ -31,8 +31,10 @@ from rag_solution.schemas.conversation_schema import (
     ConversationSessionOutput,
     ConversationSummaryInput,
     ConversationSummaryOutput,
+    MessageRole,
     SummarizationStrategy,
 )
+from rag_solution.search.conversation_history import QAPair
 
 logger = get_logger(__name__)
 
@@ -448,6 +450,21 @@ class ConversationRepository:
         except Exception as e:
             logger.error(f"Error getting conversation message {message_id}: {e}")
             raise RepositoryError(f"Failed to get conversation message: {e}") from e
+
+    def complete_qa_pairs_newest_first(self, session_id: UUID4) -> list[QAPair]:
+        """Return complete user/assistant pairs newest-first (prompt history slice)."""
+        messages = self.get_messages_by_session(session_id, limit=1000)
+        pairs: list[QAPair] = []
+        pending_user: str | None = None
+        for message in messages:
+            role = message.role.value if isinstance(message.role, MessageRole) else str(message.role)
+            if role == MessageRole.USER.value:
+                pending_user = message.content
+            elif role == MessageRole.ASSISTANT.value and pending_user:
+                pairs.append(QAPair(user=pending_user, assistant=message.content))
+                pending_user = None
+        pairs.reverse()
+        return pairs
 
     def get_messages_by_session(
         self, session_id: UUID4, limit: int = 100, offset: int = 0
