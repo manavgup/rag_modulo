@@ -18,6 +18,21 @@ import websocketClient, { ChatMessage as WSChatMessage, ConnectionStatus } from 
 // Use ChatMessage from WebSocket client
 type ChatMessage = WSChatMessage;
 
+function mapChatSourcesToSourceItems(
+  sources: NonNullable<ChatMessage['sources']>,
+): import('../../services/apiClient').SourceItem[] {
+  return sources.map((source, index) => ({
+    source_id: `S${index + 1}`,
+    document_name: source.document_name,
+    excerpt: source.content,
+    page_number: source.metadata?.page_number ?? null,
+    chunk_id: String(source.metadata?.chunk_id ?? ''),
+    document_id: String(source.metadata?.document_id ?? ''),
+    score: Number(source.metadata?.relevance_score ?? 0),
+    cited: false,
+  }));
+}
+
 function mapApiSourcesToChatSources(
   sources: Array<{
     document_name: string;
@@ -180,9 +195,11 @@ const LightweightSearchInterface: React.FC = () => {
               type: msg.role === 'user' ? 'user' : 'assistant',
               content: msg.content,
               timestamp: new Date(msg.created_at),
-              sources: msg.sources,
+              sources: mapApiSourcesToChatSources(msg.sources),
               metadata: msg.metadata,
               token_warning: msg.token_warning as any,
+              message: msg.content,
+              severity: 'info',
             }));
             setMessages(chatMessages);
           }
@@ -655,7 +672,7 @@ const LightweightSearchInterface: React.FC = () => {
                             {/* Sources Accordion - Only render when open */}
                             {showSources[message.id] && message.sources && message.sources.length > 0 && (
                               <SourcesAccordion
-                                sources={message.sources}
+                                sources={mapChatSourcesToSourceItems(message.sources)}
                                 isOpen={true}
                                 onToggle={() => toggleSources(message.id)}
                               />
