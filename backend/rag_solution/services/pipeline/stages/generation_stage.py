@@ -60,6 +60,16 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
             if context.query_results is None:
                 raise ValueError("Query results not set in context")
 
+            if not context.query_results:
+                from rag_solution.search.no_evidence import NO_EVIDENCE_ANSWER
+
+                context.generated_answer = NO_EVIDENCE_ANSWER
+                context.document_metadata = []
+                context.add_metadata("generation", {"source": "no_evidence", "answer_length": len(NO_EVIDENCE_ANSWER)})
+                result = StageResult(success=True, context=context)
+                self._log_stage_complete(result)
+                return result
+
             # Ensure we have pipeline_id
             if not context.pipeline_id:
                 raise ValueError("Pipeline ID not set in context")
@@ -121,18 +131,48 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
         # Get templates
         rag_template, _ = self.pipeline_service._get_templates(context.user_id)  # pylint: disable=protected-access
 
-        # Format context from query results
-        context_text = self.pipeline_service._format_context(  # pylint: disable=protected-access
-            rag_template.id, context.query_results
+        from rag_solution.search.model_profile import GenerationMode, profile_for_runtime
+        from rag_solution.search.no_evidence import NO_EVIDENCE_ANSWER
+        from rag_solution.search.prompt_assembly import AssembledPrompt, PromptTemplateView, assemble_generation_prompt
+        from rag_solution.search.tokenizer_loader import load_generation_tokenizer
+
+        settings = self.pipeline_service.settings  # pylint: disable=protected-access
+        profile = profile_for_runtime(settings)
+        tokenizer = load_generation_tokenizer(profile)
+        fmt = getattr(rag_template, "template_format", None) or getattr(settings, "rag_prompt_template", None)
+        template_view = PromptTemplateView(template_format=str(fmt or "EVIDENCE:\n{context}\nQUESTION:\n{question}"))
+        mode = GenerationMode.fast
+        assembled: AssembledPrompt = assemble_generation_prompt(
+            profile=profile,
+            tokenizer=tokenizer,
+            template=template_view,
+            original_question=context.search_input.question,
+            history_pairs=[],
+            candidate_chunks=context.query_results,
+            generation_mode=mode,
         )
+        context.query_results = assembled.selected_chunks
+        context.add_metadata("prompt_selected_chunk_ids", [c.chunk.chunk_id for c in assembled.selected_chunks if c.chunk])
 
-        # Use rewritten query if available, otherwise original question
-        query = context.rewritten_query or context.search_input.question
+        if assembled.no_evidence:
+            context.query_results = []
+            context.document_metadata = []
+            return NO_EVIDENCE_ANSWER
 
-        # COMPREHENSIVE DEBUG LOGGING - Log context sent to LLM
-        self._log_llm_context(query, context_text, context.query_results, context.user_id)
+        from rag_solution.search.prompt_assembly import _format_chunks
 
-        # Generate answer
+        context_text = _format_chunks(assembled.selected_chunks)
+        query = context.search_input.question
+        override = getattr(settings, "rag_prompt_template", None) or template_view.template_format
+        provider_prompt = override.format(context=context_text, question=query)
+        if assembled.history_included:
+            history_block = "\n".join(
+                f"User: {p.user}\nAssistant: {p.assistant}" for p in assembled.history_included
+            )
+            provider_prompt = f"{history_block}\n{provider_prompt}"
+
+        self._log_llm_context(query, provider_prompt, assembled.selected_chunks, context.user_id)
+
         answer = self.pipeline_service._generate_answer(  # pylint: disable=protected-access
             context.user_id, query, context_text, provider, llm_parameters, rag_template
         )
