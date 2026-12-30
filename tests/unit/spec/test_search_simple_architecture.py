@@ -105,10 +105,10 @@ class TestConversationFlow:
         # Controlled semantic rewrite outputs depend on the actual query supplied
         # by the product. This is a pipeline contract, not an LLM quality claim.
         def rewrite(query: str) -> str:
-            if query.startswith(QUESTION_COMPARE):
+            if QUESTION_COMPARE in query:
                 assert "2024" in query and "2025" in query, f"comparison lost history: {query!r}"
                 return "Atlas FY2024 FY2025 net income increase"
-            if query.startswith(QUESTION_2025):
+            if QUESTION_2025 in query:
                 assert "2024" in query, f"follow-up lost history: {query!r}"
                 return "Atlas FY2025 net income"
             return query
