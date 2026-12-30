@@ -5,7 +5,8 @@ import remarkGfm from 'remark-gfm';
 import { PaperAirplaneIcon } from '@heroicons/react/24/outline';
 import { useNotification } from '../../contexts/NotificationContext';
 import MessageMetadataFooter from './MessageMetadataFooter';
-import SourcesAccordion from './SourcesAccordion';
+import SourcesAccordion, { Source } from './SourcesAccordion';
+import SourcePdfViewer from './SourcePdfViewer';
 import ChainOfThoughtAccordion from './ChainOfThoughtAccordion';
 import TokenAnalysisAccordion from './TokenAnalysisAccordion';
 import CitationsAccordion from './CitationsAccordion';
@@ -46,6 +47,7 @@ const LightweightSearchInterface: React.FC = () => {
 
   // Structured output toggle
   const [structuredOutputEnabled, setStructuredOutputEnabled] = useState(false);
+  const [viewerSource, setViewerSource] = useState<Source | null>(null);
 
   // Load specific conversation - wrapped in useCallback to fix exhaustive-deps
   const loadSpecificConversation = useCallback(async (sessionId: string) => {
@@ -634,6 +636,7 @@ const LightweightSearchInterface: React.FC = () => {
                                 sources={message.sources}
                                 isOpen={true}
                                 onToggle={() => toggleSources(message.id)}
+                                onSourceOpen={(source) => setViewerSource(source)}
                               />
                             )}
 
@@ -839,6 +842,17 @@ const LightweightSearchInterface: React.FC = () => {
               </div>
             </div>
           </div>
+        )}
+
+        {viewerSource && currentCollectionId && viewerSource.metadata?.document_id && (
+          <SourcePdfViewer
+            collectionId={currentCollectionId}
+            documentId={String(viewerSource.metadata.document_id)}
+            pageNumber={Number(viewerSource.metadata.page_number) || 1}
+            locations={viewerSource.metadata.locations}
+            documentLabel={viewerSource.metadata.original_document_name || viewerSource.document_name}
+            onClose={() => setViewerSource(null)}
+          />
         )}
     </div>
   );

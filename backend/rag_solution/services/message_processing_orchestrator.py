@@ -718,9 +718,20 @@ class MessageProcessingOrchestrator:
                 chunk_id = getattr(result.chunk, "chunk_id", None)
                 if not isinstance(chunk_id, str):
                     chunk_id = None
+                page_numbers = None
+                locations = None
                 if result.chunk.metadata:
                     if hasattr(result.chunk.metadata, "page_number"):
                         page_number = result.chunk.metadata.page_number
+                    if hasattr(result.chunk.metadata, "page_numbers"):
+                        page_numbers = result.chunk.metadata.page_numbers
+                    if hasattr(result.chunk.metadata, "locations"):
+                        locations = [
+                            loc.model_dump(exclude_none=True)
+                            if hasattr(loc, "model_dump")
+                            else loc
+                            for loc in (result.chunk.metadata.locations or [])
+                        ]
                     if hasattr(result.chunk.metadata, "chunk_id"):
                         chunk_id = result.chunk.metadata.chunk_id
 
@@ -737,6 +748,8 @@ class MessageProcessingOrchestrator:
                     "metadata": {
                         "score": score if score is not None else 0.0,  # Relevance score
                         "page_number": page_number,
+                        "page_numbers": page_numbers,
+                        "locations": locations,
                         "chunk_id": chunk_id,
                         "document_id": doc_id,
                     },

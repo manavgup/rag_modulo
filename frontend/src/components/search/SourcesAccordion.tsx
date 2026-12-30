@@ -15,9 +15,10 @@ interface SourcesAccordionProps {
   sources: Source[];
   isOpen: boolean;
   onToggle: () => void;
+  onSourceOpen?: (source: Source) => void;
 }
 
-const SourcesAccordion: React.FC<SourcesAccordionProps> = ({ sources, isOpen, onToggle }) => {
+const SourcesAccordion: React.FC<SourcesAccordionProps> = ({ sources, isOpen, onToggle, onSourceOpen }) => {
   const getConfidenceLevel = (score: number): 'high' | 'medium' | 'low' => {
     if (score >= 0.7) return 'high';
     if (score >= 0.5) return 'medium';
@@ -53,7 +54,14 @@ const SourcesAccordion: React.FC<SourcesAccordionProps> = ({ sources, isOpen, on
             const confidenceLevel = getConfidenceLevel(confidence);
 
             return (
-              <div key={index} className="source-card">
+              <button
+                type="button"
+                key={index}
+                className="source-card source-card--clickable"
+                data-testid="source-card"
+                onClick={() => onSourceOpen?.(source)}
+                disabled={!onSourceOpen}
+              >
                 <div className="source-card-header">
                   <div className="source-card-title-section">
                     <Document className="source-card-icon" />
@@ -84,7 +92,7 @@ const SourcesAccordion: React.FC<SourcesAccordionProps> = ({ sources, isOpen, on
                     </div>
                   </div>
                 )}
-              </div>
+              </button>
             );
           })}
         </div>
@@ -94,3 +102,4 @@ const SourcesAccordion: React.FC<SourcesAccordionProps> = ({ sources, isOpen, on
 };
 
 export default SourcesAccordion;
+export type { Source };
