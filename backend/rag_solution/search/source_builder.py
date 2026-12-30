@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import UUID4
 
 from rag_solution.search.inline_citations import assign_source_ids
-from rag_solution.search.response_schema import ChunkProvenanceItem, SourceBBox, SourceItem, SourceLocation
+from rag_solution.search.response_schema import ChunkProvenanceItem, SourceItem
 from vectordbs.data_types import DocumentMetadata, QueryResult
 
 
@@ -30,28 +30,14 @@ def build_sources_from_chunks(
         doc_uuid = _coerce_document_uuid(doc_id)
         original_name = meta_by_doc.get(str(doc_id), chunk.chunk_id or "document")
         page = None
-        page_numbers: list[int] | None = None
-        locations: list[SourceLocation] | None = None
-        if chunk.metadata:
-            if chunk.metadata.page_number is not None:
-                page = int(chunk.metadata.page_number)
-            raw_pages = getattr(chunk.metadata, "page_numbers", None)
-            if raw_pages:
-                page_numbers = [int(p) for p in raw_pages]
-                if page is None and page_numbers:
-                    page = min(page_numbers)
-            raw_locations = getattr(chunk.metadata, "locations", None)
-            if raw_locations:
-                locations = [_to_source_location(loc) for loc in raw_locations]
+        if chunk.metadata and chunk.metadata.page_number is not None:
+            page = int(chunk.metadata.page_number)
         sources.append(
             SourceItem(
                 source_id="",
                 document_name=original_name,
                 excerpt=chunk.text or "",
                 page_number=page,
-                page_numbers=page_numbers,
-                locations=locations,
-                original_document_name=original_name,
                 chunk_id=chunk.chunk_id or "",
                 document_id=doc_uuid,
                 score=float(result.score or 0.0),
@@ -67,39 +53,6 @@ def build_sources_from_chunks(
         )
     sources = assign_source_ids(sources)
     return sources, provenance
-
-
-def _to_source_location(loc: object) -> SourceLocation:
-    if hasattr(loc, "model_dump"):
-        data = loc.model_dump()
-    elif isinstance(loc, dict):
-        data = loc
-    else:
-        data = {
-            "page_no": getattr(loc, "page_no", 0),
-            "char_start": getattr(loc, "char_start", None),
-            "char_end": getattr(loc, "char_end", None),
-            "bbox": getattr(loc, "bbox", None),
-        }
-    bbox = data.get("bbox")
-    source_bbox = None
-    if bbox is not None:
-        if hasattr(bbox, "model_dump"):
-            bbox = bbox.model_dump()
-        if isinstance(bbox, dict):
-            source_bbox = SourceBBox(
-                l=float(bbox["l"]),
-                t=float(bbox["t"]),
-                r=float(bbox["r"]),
-                b=float(bbox["b"]),
-                coord_origin=bbox.get("coord_origin", "BOTTOMLEFT"),
-            )
-    return SourceLocation(
-        page_no=int(data.get("page_no") or 0),
-        char_start=data.get("char_start"),
-        char_end=data.get("char_end"),
-        bbox=source_bbox,
-    )
 
 
 def _coerce_document_uuid(document_id: str | None) -> UUID4:
