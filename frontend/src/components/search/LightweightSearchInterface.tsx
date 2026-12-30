@@ -78,7 +78,8 @@ const LightweightSearchInterface: React.FC = () => {
   // Conversation management state
   const [currentConversation, setCurrentConversation] = useState<ConversationSession | null>(null);
 
-  const [viewerSource, setViewerSource] = useState<Source | null>(null);
+  const [viewerContext, setViewerContext] = useState<{ messageId: string; source: Source } | null>(null);
+
   // Load specific conversation - wrapped in useCallback to fix exhaustive-deps
   const loadSpecificConversation = useCallback(async (sessionId: string) => {
     try {
@@ -479,9 +480,36 @@ const LightweightSearchInterface: React.FC = () => {
                                 sources={message.sources}
                                 isOpen={true}
                                 onToggle={() => toggleSources(message.id)}
-                                onSourceOpen={(source) => setViewerSource(source)}
+                                onSourceOpen={(source) => setViewerContext({ messageId: message.id, source })}
                               />
                             )}
+
+                            {viewerContext?.messageId === message.id &&
+                              currentCollectionId &&
+                              viewerContext.source.document_id && (
+                                <SourcePdfViewer
+                                  embedded
+                                  collectionId={currentCollectionId}
+                                  documentId={String(viewerContext.source.document_id)}
+                                  pageNumber={
+                                    Number(viewerContext.source.page_number) ||
+                                    (viewerContext.source.page_numbers?.length
+                                      ? Math.min(...viewerContext.source.page_numbers.map(Number))
+                                      : 1)
+                                  }
+                                  pageNumbers={
+                                    Array.isArray(viewerContext.source.page_numbers)
+                                      ? viewerContext.source.page_numbers.map(Number)
+                                      : undefined
+                                  }
+                                  locations={(viewerContext.source.locations as ChunkLocation[] | undefined) ?? []}
+                                  documentLabel={
+                                    viewerContext.source.original_document_name ||
+                                    viewerContext.source.document_name
+                                  }
+                                  onClose={() => setViewerContext(null)}
+                                />
+                              )}
 
                             {showTokens[message.id] && message.metadata?.token_analysis && (
                               <TokenAnalysisAccordion
@@ -651,20 +679,6 @@ const LightweightSearchInterface: React.FC = () => {
           </div>
         )}
 
-        {viewerSource && currentCollectionId && viewerSource.document_id && (
-          <SourcePdfViewer
-            collectionId={currentCollectionId}
-            documentId={String(viewerSource.document_id)}
-            pageNumber={
-              viewerSource.page_number ??
-              viewerSource.page_numbers?.[0] ??
-              1
-            }
-            locations={(viewerSource.locations as ChunkLocation[] | undefined) ?? []}
-            documentLabel={viewerSource.original_document_name || viewerSource.document_name}
-            onClose={() => setViewerSource(null)}
-          />
-        )}
     </div>
   );
 };
