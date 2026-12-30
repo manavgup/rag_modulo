@@ -70,8 +70,19 @@ class FollowUpRewriteStage(BaseStage):  # pylint: disable=too-few-public-methods
             prompt=prompt,
             model_parameters=llm_parameters,
         )
-        text = raw[0] if isinstance(raw, list) else str(raw)
+        # SM-03: unwrap ProviderCompletion so reasoning_content never enters retrieval.
+        text = self._completion_text(raw)
         return self._clean_rewrite(text.strip() or question) or question
+
+    @staticmethod
+    def _completion_text(raw: object) -> str:
+        from rag_solution.generation.reasoning_adapter import ProviderCompletion
+
+        if isinstance(raw, ProviderCompletion):
+            return (raw.content or "").strip()
+        if isinstance(raw, list):
+            return str(raw[0]).strip() if raw else ""
+        return str(raw).strip()
 
     def _end_db_transaction(self) -> None:
         db = getattr(self.pipeline_service, "db", None)

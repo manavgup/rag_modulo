@@ -87,7 +87,7 @@ class TestPipelineExecutor:
         assert result_context.execution_time > 0
 
     async def test_pipeline_with_stage_failure(self, search_context: SearchContext) -> None:
-        """Test pipeline continues after stage failure."""
+        """SM-02: pipeline halts after stage failure (later stages do not run)."""
         stage1 = MockSuccessStage("stage1")
         stage2 = MockFailureStage("stage2")
         stage3 = MockSuccessStage("stage3")
@@ -95,16 +95,14 @@ class TestPipelineExecutor:
         executor = PipelineExecutor([stage1, stage2, stage3])
         result_context = await executor.execute(search_context)
 
-        # Stage 1 and 3 should succeed
         assert result_context.metadata.get("stage1_executed") is True
-        assert result_context.metadata.get("stage3_executed") is True
+        assert result_context.metadata.get("stage3_executed") is None
 
-        # Stage 2 should have recorded error
         assert len(result_context.errors) == 1
         assert "stage2 failed" in result_context.errors[0]
 
     async def test_pipeline_with_exception(self, search_context: SearchContext) -> None:
-        """Test pipeline handles exceptions."""
+        """SM-02: pipeline halts after a stage exception."""
         stage1 = MockSuccessStage("stage1")
         stage2 = MockExceptionStage("stage2")
         stage3 = MockSuccessStage("stage3")
@@ -112,11 +110,9 @@ class TestPipelineExecutor:
         executor = PipelineExecutor([stage1, stage2, stage3])
         result_context = await executor.execute(search_context)
 
-        # Stage 1 and 3 should succeed
         assert result_context.metadata.get("stage1_executed") is True
-        assert result_context.metadata.get("stage3_executed") is True
+        assert result_context.metadata.get("stage3_executed") is None
 
-        # Exception should be recorded
         assert len(result_context.errors) > 0
         assert any("stage2" in error for error in result_context.errors)
 

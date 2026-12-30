@@ -142,12 +142,19 @@ const LightweightSearchInterface: React.FC = () => {
     }
   }, [location.state, addNotification]);
 
+  // Skip URL session reload while a first message is in flight (SM-07).
+  const skipSessionReloadRef = React.useRef(false);
+
   // Check for session parameter in URL
   useEffect(() => {
     const urlParams = new URLSearchParams(location.search);
     const sessionId = urlParams.get('session');
 
     if (sessionId) {
+      if (skipSessionReloadRef.current) {
+        skipSessionReloadRef.current = false;
+        return;
+      }
       loadSpecificConversation(sessionId);
     }
   }, [location.search, loadSpecificConversation]);
@@ -345,6 +352,9 @@ const LightweightSearchInterface: React.FC = () => {
       return;
     }
 
+    // SM-07: disable submit before createConversation so URL sync cannot wipe optimistic messages.
+    setIsLoading(true);
+
     // Ensure we have a conversation for this collection
     let activeConversation = currentConversation;
     if (!currentConversation) {
@@ -365,14 +375,15 @@ const LightweightSearchInterface: React.FC = () => {
 
         const newConversation = await apiClient.createConversation(conversationData);
         activeConversation = newConversation;  // Use local variable
+        skipSessionReloadRef.current = true;
         setCurrentConversation(newConversation);
         addNotification('info', 'Conversation Created', `Created new conversation for your chat.`);
       } catch (error) {
         addNotification('error', 'Conversation Error', 'Failed to create conversation. Using temporary session.');
+        setIsLoading(false);
+        return;
       }
     }
-
-    setIsLoading(true);
 
     // Add user message locally
     const userMessage: ChatMessage = {
@@ -395,10 +406,17 @@ const LightweightSearchInterface: React.FC = () => {
   };
 
   const toggleSources = (messageId: string) => {
-    setShowSources(prev => ({
-      ...prev,
-      [messageId]: !prev[messageId]
-    }));
+    setShowSources(prev => {
+      const opening = !prev[messageId];
+      // SM-07: collapsing Sources clears orphaned viewer state.
+      if (!opening) {
+        setViewerContext((current) => (current?.messageId === messageId ? null : current));
+      }
+      return {
+        ...prev,
+        [messageId]: opening,
+      };
+    });
   };
 
   const toggleTokens = (messageId: string) => {

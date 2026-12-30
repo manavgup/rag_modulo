@@ -288,6 +288,8 @@ class ConversationService:  # pylint: disable=too-many-instance-attributes,too-m
             ),
             RagPipelineConfig.from_profile(profile),
         )
+        # SM-01: end any leftover read txn from pipeline stages before save_turn begins a write.
+        self.db.rollback()
         user_input = message_input.model_copy(update={"session_id": session_row.id})
         return self.repository.save_turn(session_row.id, user_input, result)
 

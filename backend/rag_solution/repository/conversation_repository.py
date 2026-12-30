@@ -513,7 +513,8 @@ class ConversationRepository:
             newest = (
                 self.db.query(ConversationMessage)
                 .filter(ConversationMessage.session_id == session_id)
-                .order_by(ConversationMessage.created_at.desc())
+                # SM-08: secondary id key keeps user→assistant order when created_at ties.
+                .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
                 .limit(limit)
                 .all()
             )
@@ -528,7 +529,7 @@ class ConversationRepository:
             role = message.role.value if isinstance(message.role, MessageRole) else str(message.role)
             if role == MessageRole.USER.value:
                 pending_user = message.content
-            elif role == MessageRole.ASSISTANT.value and pending_user:
+            elif role == MessageRole.ASSISTANT.value and pending_user is not None:
                 pairs.append(QAPair(user=pending_user, assistant=message.content))
                 pending_user = None
         pairs.reverse()

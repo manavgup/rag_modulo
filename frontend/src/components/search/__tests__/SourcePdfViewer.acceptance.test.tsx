@@ -93,3 +93,30 @@ describe('SourcePdfViewer acceptance behaviors', () => {
     await waitFor(() => expect(fetchDocumentContent).toHaveBeenCalledWith('col-1', 'doc-b', 1));
   });
 });
+  it('SM-06: derives page from selected source and clears stale highlights on document switch', async () => {
+    const { rerender } = render(
+      <SourcePdfViewer
+        embedded
+        collectionId="col-1"
+        documentId="doc-a"
+        pageNumber={53}
+        locations={[{ page_no: 53, bbox: { l: 0, t: 1, r: 2, b: 0, coord_origin: 'BOTTOMLEFT' } }]}
+        onClose={() => {}}
+      />
+    );
+    await waitFor(() => expect(fetchDocumentContent).toHaveBeenCalledWith('col-1', 'doc-a', 53));
+    expect(await screen.findByTestId('source-pdf-viewer-title')).toHaveTextContent(/Page 53/);
+
+    rerender(
+      <SourcePdfViewer
+        embedded
+        collectionId="col-1"
+        documentId="doc-b"
+        pageNumber={12}
+        locations={[{ page_no: 12, bbox: { l: 10, t: 20, r: 30, b: 5, coord_origin: 'BOTTOMLEFT' } }]}
+        onClose={() => {}}
+      />
+    );
+    await waitFor(() => expect(fetchDocumentContent).toHaveBeenCalledWith('col-1', 'doc-b', 12));
+    expect(screen.getByTestId('source-pdf-viewer-title')).toHaveTextContent(/Page 12/);
+  });

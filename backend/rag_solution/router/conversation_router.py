@@ -392,6 +392,8 @@ async def process_conversation_message(
         session_id = session.id
         collection_id = session.collection_id
         user_id = user.user_id
+        # SM-05: same COMPLETED-only readiness gate as legacy SearchService / search deps.
+        pipeline.search_service._validate_collection_access(collection_id, user_id)
         db.rollback()
 
         config_metadata = _config_metadata_from_message(message_data)
@@ -407,6 +409,8 @@ async def process_conversation_message(
             ),
             cfg,
         )
+        # SM-01: end any leftover read txn from pipeline stages before save_turn begins a write.
+        db.rollback()
         user_input = message_data.model_copy(update={"session_id": session_id})
         try:
             response = repo.save_turn(session_id, user_input, result)
