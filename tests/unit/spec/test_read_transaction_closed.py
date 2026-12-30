@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from tests.unit.spec.behavioral_search import search_harness  # noqa: F401
+from tests.unit.spec.behavioral_search import search_harness as _search_harness
 
 pytestmark = pytest.mark.unit
+search_harness = _search_harness
 
 
 def test_chat_model_call_outside_db_transaction(search_harness):
