@@ -14,4 +14,18 @@ describe('bboxToOverlayRect', () => {
     expect(rect.top).toBe(92);
     expect(rect.height).toBe(20);
   });
+
+  it('honors TOPLEFT without flipping y against page height', () => {
+    const viewport = {
+      convertToViewportRectangle: (pdfRect: number[]) => pdfRect,
+    };
+    const rect = bboxToOverlayRect(
+      { l: 10, t: 20, r: 40, b: 50, coord_origin: 'TOPLEFT' },
+      viewport
+    );
+    expect(rect.left).toBe(10);
+    expect(rect.top).toBe(20);
+    expect(rect.width).toBe(30);
+    expect(rect.height).toBe(30);
+  });
 });

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Close } from '@carbon/icons-react';
 import * as pdfjs from 'pdfjs-dist';
 import apiClient from '../../services/apiClient';
-import { bboxToOverlayRect, expandHighlightsWithTextLayer, PdfBBox } from './sourceViewerCoords';
+import { bboxToOverlayRect, PdfBBox } from './sourceViewerCoords';
 import './SearchInterface.scss';
 
 pdfjs.GlobalWorkerOptions.workerSrc = `${process.env.PUBLIC_URL || ''}/pdf.worker.min.mjs`;
@@ -36,6 +36,7 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
   onClose,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [overlayRects, setOverlayRects] = useState<
     Array<{ left: number; top: number; width: number; height: number }>
@@ -76,12 +77,23 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
         canvas.width = viewport.width;
         await page.render({ canvasContext: ctx, viewport }).promise;
 
+        // Draw each stored Docling bbox directly (no text-layer expansion heuristic).
         const pageLocs = locations.filter((loc) => loc.page_no === pageIndex && loc.bbox);
-        const seeds = pageLocs.map((loc) => bboxToOverlayRect(loc.bbox as PdfBBox, viewport));
-        const rects = await expandHighlightsWithTextLayer(page, viewport, seeds);
+        const rects = pageLocs.map((loc) => bboxToOverlayRect(loc.bbox as PdfBBox, viewport));
         if (!cancelled) {
           setOverlayRects(rects);
           setRenderReady(true);
+          // Scroll the first highlight into view inside the canvas wrap.
+          requestAnimationFrame(() => {
+            const wrap = wrapRef.current;
+            const first = rects[0];
+            if (!wrap || !first) return;
+            wrap.scrollTo({
+              top: Math.max(0, first.top - 24),
+              left: Math.max(0, first.left - 24),
+              behavior: 'smooth',
+            });
+          });
         }
       } catch (e: unknown) {
         if (!cancelled) {
@@ -122,7 +134,11 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
         </div>
       )}
       {error && <p className="source-pdf-viewer-error">{error}</p>}
-      <div className="source-pdf-viewer-canvas-wrap" data-testid="source-pdf-viewer-canvas-wrap">
+      <div
+        className="source-pdf-viewer-canvas-wrap"
+        data-testid="source-pdf-viewer-canvas-wrap"
+        ref={wrapRef}
+      >
         <div className="source-pdf-viewer-page-surface" data-testid="source-pdf-viewer-page-surface">
           <canvas ref={canvasRef} className="source-pdf-viewer-canvas" data-testid="source-pdf-viewer-canvas" />
           {overlayRects.map((rect, i) => (

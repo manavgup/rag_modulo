@@ -215,7 +215,7 @@ test.describe('Source PDF viewer', () => {
     expect(measured!.canvasDisplayScale.scaleY).toBeCloseTo(1, 1);
 
     const expected = fx[fixtureKey].viewport;
-    expect(rectsOverlapEnough(expected, measured!.highlight, 14)).toBeTruthy();
+    expect(rectsOverlapEnough(expected, measured!.highlight, 0, 0.7)).toBeTruthy();
   }
 
   test('opens embedded viewer with aligned highlights (pages 3, 45, appendix)', async ({ page }) => {
@@ -236,6 +236,6 @@ test.describe('Source PDF viewer', () => {
     await expect(page.getByTestId('source-pdf-viewer-ready')).toHaveAttribute('data-page', '2');
     const measured = await highlightRectRelativeToCanvas(page);
     expect(measured).not.toBeNull();
-    expect(rectsOverlapEnough(fx.appendixP2.viewport, measured!.highlight, 10)).toBeTruthy();
+    expect(rectsOverlapEnough(fx.appendixP2.viewport, measured!.highlight, 0, 0.7)).toBeTruthy();
   });
 });

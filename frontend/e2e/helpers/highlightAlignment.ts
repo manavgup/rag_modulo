@@ -1,7 +1,9 @@
+/** Strict IoU-style overlap: intersection over union must meet the threshold. */
 export function rectsOverlapEnough(
   expected: { left: number; top: number; width: number; height: number },
   actual: { left: number; top: number; width: number; height: number },
-  tolerancePx = 6
+  _tolerancePx = 0,
+  minIoU = 0.7
 ): boolean {
   const expR = expected.left + expected.width;
   const expB = expected.top + expected.height;
@@ -12,14 +14,9 @@ export function rectsOverlapEnough(
   const overlapArea = overlapW * overlapH;
   const expArea = expected.width * expected.height;
   const actArea = actual.width * actual.height;
-  const minArea = Math.min(expArea, actArea);
-  if (minArea <= 0) {
+  const union = expArea + actArea - overlapArea;
+  if (union <= 0) {
     return false;
   }
-  const edgeOk =
-    Math.abs(expected.left - actual.left) <= tolerancePx &&
-    Math.abs(expected.top - actual.top) <= tolerancePx &&
-    Math.abs(expR - actR) <= tolerancePx &&
-    Math.abs(expB - actB) <= tolerancePx;
-  return edgeOk || overlapArea / minArea >= 0.82;
+  return overlapArea / union >= minIoU;
 }
