@@ -348,6 +348,14 @@ jq -e . "${WORK_DIR}/storage.json" > /dev/null 2>&1 \
     || fail "Storage verification produced no result: $(tail -n 5 "${WORK_DIR}/storage.err" | tr '\n' ' ')"
 update_results --slurpfile v "${WORK_DIR}/storage.json" '.storage_verification = $v[0]'
 [ "${verify_code}" -eq 0 ] || fail "Storage verification failed: $(jq -r '.error // "unknown"' "${WORK_DIR}/storage.json")"
+update_results --arg cloud "${CLOUD_PROVIDER}" '
+    .ingestion_timing_rows = [
+        .storage_verification.collections[] as $col
+        | $col.files[]
+        | select(.ingestion_timing != null)
+        | .ingestion_timing + {cloud: $cloud, company: $col.company, filename: .filename}
+    ]
+' || fail "Could not build ingestion timing rows"
 step_done "storage-verification"
 
 # -----------------------------------------------------------------------------

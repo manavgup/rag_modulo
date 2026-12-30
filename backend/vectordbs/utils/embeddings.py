@@ -209,6 +209,18 @@ def _get_local_embeddings(
     return vectors
 
 
+def plan_embedding_request_stats(texts: list[str], settings: Settings) -> tuple[int, int]:
+    """Return embedding HTTP request count and configured batch size for a chunk list."""
+    if not texts:
+        return 0, max(1, int(getattr(settings, "embedding_batch_size", 1) or 1))
+    profile = get_local_embedding_profile(settings)
+    batch_size = max(1, int(getattr(settings, "embedding_batch_size", 1) or 1))
+    if profile is not None:
+        batches = _plan_local_batches(texts, profile.model, batch_size, settings.embedding_local_max_request_bytes)
+        return len(batches), batch_size
+    return 1, len(texts)
+
+
 def get_embeddings_for_vector_store(
     text: str | list[str], settings: Settings, provider_name: str | None = None
 ) -> list[list[float]]:

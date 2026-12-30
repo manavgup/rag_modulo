@@ -272,6 +272,37 @@ function generateProviderSection(p) {
         html += `</div>`;
     }
 
+    const timingRows = Array.isArray(acceptance?.ingestion_timing_rows) ? acceptance.ingestion_timing_rows : [];
+    if (timingRows.length) {
+        html += `<h3>Per-file ingestion timing (${providerUpper})</h3>
+            <p class="meta">Docling convert and chunking are per-file wall clock (processor setup excluded; same as
+            sequential path). Embedding and vector insert seconds are <strong>allocated</strong> from batch totals by
+            chunk count. <code>embedding_request_count</code> is the per-file share of batch HTTP requests;
+            <code>embedding_request_count_batch_total</code> is the batch total.</p>
+            <table class="grid"><thead><tr>
+                <th>Cloud</th><th>Company</th><th>File</th><th>Pages</th><th>Chunks</th>
+                <th>Docling convert (s)</th><th>Chunking (s)</th><th>Embedding (s)</th><th>Vector insert (s)</th><th>Total (s)</th>
+                <th>Embed requests</th><th>Batch size</th>
+            </tr></thead><tbody>`;
+        for (const row of timingRows) {
+            html += `<tr>
+                <td>${escapeHtml(row.cloud ?? providerUpper)}</td>
+                <td>${escapeHtml(row.company ?? '')}</td>
+                <td>${escapeHtml(row.filename ?? row.document_id ?? '')}</td>
+                <td>${escapeHtml(row.page_count ?? '—')}</td>
+                <td>${escapeHtml(row.chunk_count ?? '—')}</td>
+                <td>${escapeHtml(row.docling_convert_seconds ?? '—')}</td>
+                <td>${escapeHtml(row.chunking_seconds ?? '—')}</td>
+                <td>${escapeHtml(row.embedding_seconds ?? '—')}</td>
+                <td>${escapeHtml(row.vector_store_insert_seconds ?? '—')}</td>
+                <td>${escapeHtml(row.total_seconds ?? '—')}</td>
+                <td>${escapeHtml(row.embedding_request_count ?? '—')}</td>
+                <td>${escapeHtml(row.embedding_batch_size ?? '—')}</td>
+            </tr>`;
+        }
+        html += `</tbody></table>`;
+    }
+
     const sv = acceptance?.storage_verification;
     html += `<h3>Storage Verification ${statusBadge(sv?.status || 'not_run')}</h3>`;
     if (sv?.error) html += `<div class="alert alert-warning">${escapeHtml(sv.error)}</div>`;
