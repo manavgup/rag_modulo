@@ -43,6 +43,9 @@ jobs:
       - name: Run frontend tests and collect coverage
         run: npm run test:ci
 
+      - name: Stage 6 source viewer Playwright spec
+        run: npx playwright install chromium --with-deps && npm run test:e2e:stage6
+
       - name: Build production frontend
         run: npm run build
         env:
