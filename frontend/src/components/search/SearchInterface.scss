@@ -255,6 +255,8 @@
   border-radius: 0.5rem;
   overflow: hidden;
   background: #fff;
+  // Usable embedded height — avoid a thin strip at the bottom of chat.
+  min-height: min(70vh, 720px);
 }
 
 .source-pdf-viewer-backdrop {
@@ -281,7 +283,8 @@
 
 .source-pdf-viewer-panel--embedded {
   max-width: 100%;
-  max-height: min(52vh, 560px);
+  max-height: min(78vh, 860px);
+  min-height: min(70vh, 720px);
   box-shadow: none;
   border-radius: 0;
   margin-bottom: 1.5rem;
@@ -333,7 +336,7 @@
   overflow: auto;
   padding: 1rem;
   flex: 1;
-  min-height: 0;
+  min-height: 360px;
 }
 
 .source-pdf-viewer-page-surface {
@@ -435,6 +438,10 @@
   color: #525252; // Carbon gray-70
   line-height: 1.5;
   margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
 }
 
 .source-card-footer {

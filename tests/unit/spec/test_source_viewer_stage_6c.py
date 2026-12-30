@@ -80,3 +80,28 @@ class TestSourceViewerMultiSourceSerialization:
         assert sources[2].locations[0].bbox is not None
         assert sources[2].locations[0].bbox.l == 1.0
         assert sources[2].locations[0].bbox.coord_origin == "BOTTOMLEFT"
+
+    def test_document_name_never_falls_back_to_chunk_id(self) -> None:
+        """Realistic ingestion: DocumentMetadata carries document_id + filename."""
+        doc_id = "33333333-3333-4333-8333-333333333333"
+        chunk_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        results = [
+            QueryResult(
+                score=0.9,
+                chunk=_chunk(chunk_id, doc_id, 44, "Total revenue $67,535 million"),
+                document_id=doc_id,
+            ),
+        ]
+        # Empty metadata previously made document_name == chunk_id.
+        sources_empty, _ = build_sources_from_chunks(results, [])
+        assert sources_empty[0].document_name != chunk_id
+        assert sources_empty[0].original_document_name != chunk_id
+
+        from vectordbs.data_types import DocumentMetadata
+
+        docs = [DocumentMetadata(document_id=doc_id, document_name="ibm-2025-full.pdf")]
+        sources, _ = build_sources_from_chunks(results, docs)
+        assert sources[0].document_name == "ibm-2025-full.pdf"
+        assert sources[0].original_document_name == "ibm-2025-full.pdf"
+        assert sources[0].page_number == 44
+        assert sources[0].chunk_id == chunk_id

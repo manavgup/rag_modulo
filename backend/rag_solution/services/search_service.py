@@ -288,6 +288,7 @@ class SearchService:
 
         file_metadata_by_id: dict[str, DocumentMetadata] = {
             file.document_id: DocumentMetadata(
+                document_id=str(file.document_id),
                 document_name=file.filename,
                 total_pages=file.metadata.total_pages if file.metadata else None,
                 total_chunks=file.metadata.total_chunks if file.metadata else None,

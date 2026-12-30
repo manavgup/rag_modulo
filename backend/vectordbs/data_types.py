@@ -31,7 +31,8 @@ class DocumentMetadata(BaseModel):
     and file management.
 
     Attributes:
-        document_name: Name of the document/file
+        document_id: Stable document UUID used to join retrieval hits to files
+        document_name: Name of the document/file (real filename, e.g. ibm-2025-full.pdf)
         title: Document title
         author: Document author
         subject: Document subject
@@ -45,6 +46,7 @@ class DocumentMetadata(BaseModel):
         content_type: MIME type of the document
     """
 
+    document_id: str | None = None
     document_name: str | None = None
     title: str | None = None
     author: str | None = None
