@@ -25,7 +25,14 @@ from core.config import Settings
 from core.identity_service import IdentityService
 from rag_solution.data_ingestion.base_processor import BaseProcessor
 from rag_solution.data_ingestion.ingestion_timing import ParseStageTiming
-from vectordbs.data_types import Document, DocumentChunk, DocumentChunkMetadata, DocumentMetadata
+from vectordbs.data_types import (
+    ChunkBBox,
+    ChunkProvenanceLocation,
+    Document,
+    DocumentChunk,
+    DocumentChunkMetadata,
+    DocumentMetadata,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +118,57 @@ class DoclingProcessor(BaseProcessor):
             self.converter = None
             self.chunker = None
             self.tokenizer = None
+
+    @staticmethod
+    def _bbox_from_provenance(prov: Any) -> ChunkBBox | None:
+        bbox = getattr(prov, "bbox", None)
+        if bbox is None:
+            return None
+        try:
+            data = bbox.model_dump() if hasattr(bbox, "model_dump") else bbox
+        except Exception:
+            return None
+        if not isinstance(data, dict):
+            return None
+        origin = data.get("coord_origin")
+        if hasattr(origin, "value"):
+            origin = origin.value
+        return ChunkBBox(
+            l=float(data["l"]),
+            t=float(data["t"]),
+            r=float(data["r"]),
+            b=float(data["b"]),
+            coord_origin=str(origin) if origin is not None else "BOTTOMLEFT",
+        )
+
+    @classmethod
+    def _locations_from_docling_chunk(cls, docling_chunk: Any) -> tuple[list[int], list[ChunkProvenanceLocation]]:
+        page_numbers: set[int] = set()
+        locations: list[ChunkProvenanceLocation] = []
+        if not hasattr(docling_chunk, "meta") or not hasattr(docling_chunk.meta, "doc_items"):
+            return [], locations
+        for item in docling_chunk.meta.doc_items:
+            if not hasattr(item, "prov") or not item.prov:
+                continue
+            for prov in item.prov:
+                page_no = getattr(prov, "page_no", None)
+                if page_no is None:
+                    continue
+                page_no_int = int(page_no)
+                page_numbers.add(page_no_int)
+                charspan = getattr(prov, "charspan", None)
+                char_start = char_end = None
+                if charspan and len(charspan) >= 2:
+                    char_start, char_end = int(charspan[0]), int(charspan[1])
+                locations.append(
+                    ChunkProvenanceLocation(
+                        page_no=page_no_int,
+                        char_start=char_start,
+                        char_end=char_end,
+                        bbox=cls._bbox_from_provenance(prov),
+                    )
+                )
+        return sorted(page_numbers), locations
 
     @staticmethod
     def docling_page_count(docling_doc: Any) -> int | None:
@@ -347,32 +405,20 @@ class DoclingProcessor(BaseProcessor):
                 token_count = len(chunk_text) // 4
             token_counts.append(token_count)
 
-            # Extract metadata from DoclingChunk
-            # Extract all unique page numbers from all doc_items (for multi-page chunks)
-            page_numbers = set()
-            if hasattr(docling_chunk, "meta") and hasattr(docling_chunk.meta, "doc_items"):
-                doc_items = docling_chunk.meta.doc_items
-                for item in doc_items:
-                    # DocItem has prov attribute which is a list of Provenance objects
-                    if hasattr(item, "prov") and item.prov:
-                        for prov in item.prov:
-                            page_no = getattr(prov, "page_no", None)
-                            if page_no is not None:
-                                page_numbers.add(page_no)
-
-            # Use first page for backwards compatibility, but store all pages in metadata
-            page_number = min(page_numbers) if page_numbers else None
+            page_number_list, location_spans = self._locations_from_docling_chunk(docling_chunk)
+            page_number = min(page_number_list) if page_number_list else None
 
             chunk_metadata = {
                 "page_number": page_number,
+                "page_numbers": page_number_list or None,
+                "locations": location_spans or None,
                 "chunk_number": chunk_idx,
-                "start_index": 0,
-                "end_index": len(chunk_text),
+                "start_index": location_spans[0].char_start if location_spans else 0,
+                "end_index": location_spans[-1].char_end if location_spans else len(chunk_text),
                 "table_index": 0,
                 "image_index": 0,
                 "layout_type": "hybrid",
                 "headings": getattr(docling_chunk.meta, "headings", []) if hasattr(docling_chunk, "meta") else [],
-                "page_range": sorted(page_numbers) if len(page_numbers) > 1 else None,  # For multi-page chunks
             }
 
             chunks.append(self._create_chunk(chunk_text, chunk_metadata, document_id))
@@ -548,6 +594,8 @@ class DoclingProcessor(BaseProcessor):
         chunk_metadata_dict = {
             "source": "pdf",  # Use 'pdf' as default source type
             "page_number": metadata.get("page_number"),
+            "page_numbers": metadata.get("page_numbers"),
+            "locations": metadata.get("locations"),
             "chunk_number": metadata.get("chunk_number", 0),
             "start_index": metadata.get("start_index", 0),
             "end_index": metadata.get("end_index", 0),
