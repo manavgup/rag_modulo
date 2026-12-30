@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-MINIMUM_PASSES = 2320
+MINIMUM_PASSES = 2321
 DEPRECATION = "tests.unit.services.test_conversation_service_deprecation"
 PERFORMANCE = "tests.unit.services.test_conversation_service_performance"
 # Spec acceptance xfails (docs/specs/search-target-architecture.md, PR #906).
@@ -67,10 +67,6 @@ KNOWN_SKIPS = {
     (
         "tests.unit.spec.test_chain_of_thought_target_architecture.TestReasoningPersistence",
         "test_closed_thinking_not_exposed_or_persisted_in_chat",
-    ),
-    (
-        "tests.unit.spec.test_conversation_target_architecture.TestConversationCompanion",
-        "test_requested_deep_mode_chat_rejects_unsupported_profile_before_side_effect",
     ),
     (
         "tests.unit.spec.test_structured_output_removal.TestStructuredRemovalCompanion",
