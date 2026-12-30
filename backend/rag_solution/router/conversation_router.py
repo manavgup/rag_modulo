@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 from core.custom_exceptions import RepositoryError
 from rag_solution.core.dependencies import (
     AuthenticatedUser,
+    get_collection_service,
+    require_collection_ready,
     get_conversation_repository,
     get_conversation_service,
     get_conversation_summarization_service,
@@ -25,6 +27,7 @@ from rag_solution.core.dependencies import (
     require_authenticated_user,
     require_owned_session,
 )
+from rag_solution.services.collection_service import CollectionService
 from rag_solution.core.exceptions import NotFoundError, ValidationError
 from rag_solution.file_management.database import get_db
 from rag_solution.models.conversation import ConversationSession
@@ -350,6 +353,7 @@ async def process_conversation_message(
     user: AuthenticatedUser = Depends(require_authenticated_user),
     pipeline: SearchPipeline = Depends(get_search_pipeline),
     repo: ConversationRepository = Depends(get_conversation_repository),
+    collection_service: CollectionService = Depends(get_collection_service),
     db: Session = Depends(get_db),
 ) -> ConversationMessageOutput:
     """Process a user message and generate a response.
@@ -392,6 +396,11 @@ async def process_conversation_message(
         session_id = session.id
         collection_id = session.collection_id
         user_id = user.user_id
+        # SM-05: same COMPLETED-only readiness gate as legacy SearchService / search deps.
+        collection = collection_service.get_collection(collection_id)
+        if not collection:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection not found")
+        require_collection_ready(collection, collection_id)
         db.rollback()
 
         config_metadata = _config_metadata_from_message(message_data)
@@ -407,6 +416,8 @@ async def process_conversation_message(
             ),
             cfg,
         )
+        # SM-01: end any leftover read txn from pipeline stages before save_turn begins a write.
+        db.rollback()
         user_input = message_data.model_copy(update={"session_id": session_id})
         try:
             response = repo.save_turn(session_id, user_input, result)
