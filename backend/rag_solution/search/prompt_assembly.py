@@ -38,7 +38,9 @@ def assemble_generation_prompt(
 ) -> AssembledPrompt:
     profile.validate_budget()
     if not candidate_chunks:
-        return AssembledPrompt(prompt_text=NO_EVIDENCE_ANSWER, selected_chunks=[], history_included=[], no_evidence=True)
+        return AssembledPrompt(
+            prompt_text=NO_EVIDENCE_ANSWER, selected_chunks=[], history_included=[], no_evidence=True
+        )
 
     reserved = reserved_output_tokens(profile, generation_mode)
     history_included = select_qa_pairs_for_history(history_pairs, profile, tokenizer)
@@ -53,11 +55,13 @@ def assemble_generation_prompt(
         + count_text_tokens(tokenizer, overhead_text)
     )
     if profile.context_tokens - fixed <= 0:
-        return AssembledPrompt(prompt_text=NO_EVIDENCE_ANSWER, selected_chunks=[], history_included=history_included, no_evidence=True)
+        return AssembledPrompt(
+            prompt_text=NO_EVIDENCE_ANSWER, selected_chunks=[], history_included=history_included, no_evidence=True
+        )
 
     selected: list[QueryResult] = []
     for chunk in candidate_chunks:
-        trial = selected + [chunk]
+        trial = [*selected, chunk]
         context = _format_chunks(trial)
         prompt = _render_prompt(template, context, history_block, original_question)
         if count_text_tokens(tokenizer, prompt) + reserved <= profile.context_tokens:
