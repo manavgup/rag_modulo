@@ -142,6 +142,21 @@ const LightweightSearchInterface: React.FC = () => {
     }
   }, [location.state, addNotification]);
 
+  // SM-07: honor ?collection= when navigating from collection pages / Stage 7 harness.
+  useEffect(() => {
+    const urlParams = new URLSearchParams(location.search);
+    const collectionId = urlParams.get('collection');
+    if (!collectionId || currentCollectionId === collectionId) {
+      return;
+    }
+    const match = collections.find((c) => c.id === collectionId);
+    if (match) {
+      setSelectedCollection(match.id);
+      setCurrentCollectionId(match.id);
+      setCurrentCollectionName(match.name);
+    }
+  }, [location.search, collections, currentCollectionId]);
+
   // Skip URL session reload while a first message is in flight (SM-07).
   const skipSessionReloadRef = React.useRef(false);
 
