@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Close } from '@carbon/icons-react';
 import * as pdfjs from 'pdfjs-dist';
 import apiClient from '../../services/apiClient';
-import { bboxToOverlayRect, PdfBBox } from './sourceViewerCoords';
+import { bboxToOverlayRect, expandHighlightsWithTextLayer, PdfBBox } from './sourceViewerCoords';
 import './SearchInterface.scss';
 
 pdfjs.GlobalWorkerOptions.workerSrc = `${process.env.PUBLIC_URL || ''}/pdf.worker.min.mjs`;
@@ -77,9 +77,8 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
         await page.render({ canvasContext: ctx, viewport }).promise;
 
         const pageLocs = locations.filter((loc) => loc.page_no === pageIndex && loc.bbox);
-        const rects = pageLocs.map((loc) =>
-          bboxToOverlayRect(loc.bbox as PdfBBox, viewport.height / scale, scale)
-        );
+        const seeds = pageLocs.map((loc) => bboxToOverlayRect(loc.bbox as PdfBBox, viewport));
+        const rects = await expandHighlightsWithTextLayer(page, viewport, seeds);
         if (!cancelled) {
           setOverlayRects(rects);
           setRenderReady(true);
@@ -124,25 +123,27 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
       )}
       {error && <p className="source-pdf-viewer-error">{error}</p>}
       <div className="source-pdf-viewer-canvas-wrap" data-testid="source-pdf-viewer-canvas-wrap">
-        <canvas ref={canvasRef} className="source-pdf-viewer-canvas" data-testid="source-pdf-viewer-canvas" />
+        <div className="source-pdf-viewer-page-surface" data-testid="source-pdf-viewer-page-surface">
+          <canvas ref={canvasRef} className="source-pdf-viewer-canvas" data-testid="source-pdf-viewer-canvas" />
+          {overlayRects.map((rect, i) => (
+            <div
+              key={i}
+              className="source-pdf-highlight"
+              data-testid="source-pdf-highlight"
+              style={{
+                left: rect.left,
+                top: rect.top,
+                width: rect.width,
+                height: rect.height,
+              }}
+            />
+          ))}
+        </div>
         {renderReady && (
           <span data-testid="source-pdf-viewer-ready" data-page={activePage} aria-hidden className="sr-only">
             ready
           </span>
         )}
-        {overlayRects.map((rect, i) => (
-          <div
-            key={i}
-            className="source-pdf-highlight"
-            data-testid="source-pdf-highlight"
-            style={{
-              left: rect.left,
-              top: rect.top,
-              width: rect.width,
-              height: rect.height,
-            }}
-          />
-        ))}
       </div>
     </div>
   );
