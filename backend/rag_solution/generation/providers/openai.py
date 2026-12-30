@@ -90,11 +90,15 @@ class OpenAILLM(LLMBase):
 
     def _end_shared_db_transaction(self) -> None:
         """Release any read txn opened by lazy provider/param lookups before HTTP I/O."""
-        db = getattr(self.llm_provider_service, "session", None) or getattr(self.llm_provider_service, "db", None)
-        if db is None:
-            return
-        if getattr(db, "in_transaction", lambda: False)():
-            db.rollback()
+        # OpenAILLM exposes llm_model_service / llm_parameters_service (not llm_provider_service).
+        for attr in ("llm_provider_service", "llm_model_service", "llm_parameters_service"):
+            service = getattr(self, attr, None)
+            if service is None:
+                continue
+            db = getattr(service, "session", None) or getattr(service, "db", None)
+            if db is not None and getattr(db, "in_transaction", lambda: False)():
+                db.rollback()
+                return
 
     def generate_text(
         self,
