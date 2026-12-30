@@ -67,11 +67,6 @@ class TestSecurityBoundary:
 
 
 class TestConversationFlow:
-    @pytest.mark.xfail(
-        reason="C01: first-turn pipeline unconditionally calls query rewrite",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_first_turn_executes_pipeline_without_rewrite(self, search_harness):
         h = search_harness
         response = h.chat(QUESTION_2024)
@@ -81,11 +76,6 @@ class TestConversationFlow:
         assert [m.content for m in h.rows()] == [QUESTION_2024, "Grounded fixture answer."]
         require_contract(h.rewriter.call_count == 0, f"first turn invoked rewrite {h.rewriter.call_count} time(s)")
 
-    @pytest.mark.xfail(
-        reason="C02: generation receives rewritten retrieval query rather than original follow-up",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_original_follow_up_is_used_for_generation_and_persistence(self, search_harness):
         h = search_harness
         h.chat(QUESTION_2024)

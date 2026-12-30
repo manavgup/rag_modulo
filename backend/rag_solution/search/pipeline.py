@@ -17,6 +17,7 @@ from rag_solution.search.response_schema import SearchResponse
 from rag_solution.services.pipeline.pipeline_executor import PipelineExecutor
 from rag_solution.services.pipeline.search_context import SearchContext
 from rag_solution.services.pipeline.stages import (
+    FollowUpRewriteStage,
     GenerationStage,
     PipelineResolutionStage,
     RerankingStage,
@@ -73,6 +74,7 @@ class SearchPipeline:
         context.rewritten_query = request.question
         stages = [
             PipelineResolutionStage(self.pipeline_service),
+            FollowUpRewriteStage(self.pipeline_service),
             RetrievalStage(self.pipeline_service),
         ]
         if cfg.rerank and cfg.rerank.enabled:

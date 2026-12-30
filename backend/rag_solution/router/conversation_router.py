@@ -20,8 +20,8 @@ from rag_solution.core.dependencies import (
     get_message_processing_orchestrator,
     require_owned_session,
 )
-from rag_solution.models.conversation import ConversationSession
 from rag_solution.core.exceptions import NotFoundError, ValidationError
+from rag_solution.models.conversation import ConversationSession
 from rag_solution.schemas.conversation_schema import (
     ContextSummarizationInput,
     ContextSummarizationOutput,

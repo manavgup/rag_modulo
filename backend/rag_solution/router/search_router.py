@@ -10,6 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from core.custom_exceptions import ValidationError
 from rag_solution.core.dependencies import (
     AuthenticatedUser,
     get_search_pipeline,
@@ -17,7 +18,6 @@ from rag_solution.core.dependencies import (
     require_authenticated_user,
     require_collection_access_for_search,
 )
-from core.custom_exceptions import ValidationError
 from rag_solution.schemas.search_schema import SearchInput, SearchOutput
 from rag_solution.search.pipeline import SearchPipeline, build_pipeline_request_from_search_input
 from rag_solution.services.search_service import SearchService
