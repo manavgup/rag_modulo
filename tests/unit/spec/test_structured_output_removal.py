@@ -15,11 +15,6 @@ search_harness = _search_harness
 
 
 class TestStructuredRemovalCompanion:
-    @pytest.mark.xfail(
-        reason="#931: old structured-generation flag still invokes structured provider branch",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_legacy_structured_mode_does_not_invoke_separate_generation_path(self, search_harness):
         h = search_harness
         h.model.generate_structured_output.return_value = (
