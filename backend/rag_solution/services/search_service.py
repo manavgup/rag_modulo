@@ -418,7 +418,11 @@ class SearchService:
         """Validate search input parameters."""
         if not search_input.question or not search_input.question.strip():
             raise ValidationError("Query cannot be empty")
-        from rag_solution.search.model_profile import GenerationMode, profile_for_runtime, question_exceeds_profile_context
+        from rag_solution.search.model_profile import (
+            GenerationMode,
+            profile_for_runtime,
+            question_exceeds_profile_context,
+        )
         from rag_solution.search.tokenizer_loader import load_generation_tokenizer
 
         profile = profile_for_runtime(self.settings)

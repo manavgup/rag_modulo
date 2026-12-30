@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from enum import Enum
 from typing import TYPE_CHECKING
-from uuid import UUID
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field
+from pydantic import UUID4, BaseModel, ConfigDict
 
 from core.custom_exceptions import ConfigurationError
 
@@ -128,7 +127,9 @@ def count_text_tokens(tokenizer: object, text: str) -> int:
     raise TypeError("Unsupported tokenizer type")
 
 
-def question_exceeds_profile_context(profile: ModelProfile, tokenizer: object, question: str, mode: GenerationMode) -> bool:
+def question_exceeds_profile_context(
+    profile: ModelProfile, tokenizer: object, question: str, mode: GenerationMode
+) -> bool:
     """True when the user question alone cannot fit with reserved output."""
     reserved = reserved_output_tokens(profile, mode)
     overhead = 32  # template literals / system stub
