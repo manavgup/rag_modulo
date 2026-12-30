@@ -12,9 +12,11 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from core.config import Settings
+from core.custom_exceptions import RepositoryError
 from rag_solution.core.exceptions import NotFoundError, ValidationError
 from rag_solution.repository.conversation_repository import ConversationRepository
 from rag_solution.schemas.conversation_schema import (
@@ -30,6 +32,7 @@ from rag_solution.services.chain_of_thought_service import ChainOfThoughtService
 from rag_solution.services.conversation_context_service import ConversationContextService
 from rag_solution.services.llm_provider_service import LLMProviderService
 from rag_solution.services.search_service import SearchService
+from rag_solution.search.response_schema import SearchResponse
 from rag_solution.services.token_tracking_service import TokenTrackingService
 
 logger = logging.getLogger(__name__)
@@ -179,7 +182,7 @@ class MessageProcessingOrchestrator:
             token_count=int(user_token_count),
             execution_time=message_input.execution_time or 0.0,
         )
-        self.repository.create_message(user_message_input)
+        # User row is persisted atomically with the assistant in save_turn (slice 3d).
 
         # 4. Get conversation messages and build context
         messages = self.repository.get_messages_by_session(message_input.session_id)
@@ -248,6 +251,7 @@ class MessageProcessingOrchestrator:
         # 9. Store assistant message with full metadata
         assistant_message = await self._store_assistant_message(
             session_id=message_input.session_id,
+            user_message_input=user_message_input,
             search_result=search_result,
             serialized_response=serialized_response,
             assistant_response_tokens=assistant_response_tokens,
@@ -447,6 +451,7 @@ class MessageProcessingOrchestrator:
     async def _store_assistant_message(
         self,
         session_id: UUID,
+        user_message_input: ConversationMessageInput,
         search_result: SearchResult,
         serialized_response: dict[str, Any],
         assistant_response_tokens: int,
@@ -535,25 +540,28 @@ class MessageProcessingOrchestrator:
             f"📊 MESSAGE ORCHESTRATOR: Created metadata_dict with token_analysis: {metadata_dict.get('token_analysis')}"
         )
 
-        # Create assistant message input
-        assistant_message_input = ConversationMessageInput(
-            session_id=session_id,
-            content=search_result.answer,
-            role=MessageRole.ASSISTANT,
-            message_type=MessageType.ANSWER,
-            metadata=metadata_dict,  # Pass dict directly
-            token_count=token_count,
+        search_response = SearchResponse(
+            answer=search_result.answer,
             execution_time=search_result.execution_time,
         )
-
-        # Store assistant message
-        assistant_message = self.repository.create_message(assistant_message_input)
+        try:
+            assistant_message_output = self.repository.save_turn(
+                session_id,
+                user_message_input,
+                search_response,
+                assistant_metadata_extra=metadata_dict,
+                assistant_token_count=token_count,
+                assistant_execution_time=search_result.execution_time,
+            )
+        except RepositoryError as error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to save conversation turn",
+            ) from error
         logger.info(
-            f"📊 MESSAGE ORCHESTRATOR: Assistant message created with token_count={assistant_message.token_count}"
+            "📊 MESSAGE ORCHESTRATOR: Turn saved atomically with token_count=%s",
+            assistant_message_output.token_count,
         )
-
-        # Convert to output schema
-        assistant_message_output = ConversationMessageOutput.from_db_message(assistant_message)
 
         # Add token warning to the response if present
         if token_warning_dict:
