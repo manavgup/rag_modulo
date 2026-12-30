@@ -6,7 +6,7 @@
 
 ## 1. Goal and boundary
 
-A collection-grounded, two-speaker audio overview that produces a trustworthy script, a playable audio file and a synchronized transcript with evidence. Generate the text and audio independently; repeat audio rendering without repeating retrieval or LLM generation. Use the existing authenticated collection/retrieval primitives from the search target architecture; do not create another RAG stack, rely on the old answer-generating search call, or modify the conversation implementation in this PR. No agents or interactive question injection are needed to make a reliable podcast.
+A collection-grounded, two-speaker audio overview that produces a trustworthy script, a playable audio file and a synchronized transcript with evidence. Generate the text and audio independently; repeat audio rendering without repeating retrieval or LLM generation. Use the existing authenticated collection/retrieval primitives from the search target architecture; do not create another RAG stack, rely on the old answer-generating search call, or modify the conversation implementation in this PR. Interactive question injection at any playback timestamp is a required product capability, delivered after the base rendering and citation contract passes. No agent teams are required.
 
 ## 2. Current flow (observed code, not live end-to-end proof)
 
@@ -27,7 +27,7 @@ flowchart TD
  M["POST /script-to-audio"] --> H
 ```
 
-Existing docs: [feature overview](https://github.com/manavgup/rag_modulo/blob/3646d15a1ad7b4bc5b05add81e5c1df2c8848a35/docs/features/podcast-generation.md), [multi-provider guide](https://github.com/manavgup/rag_modulo/blob/3646d15a1ad7b4bc5b05add81e5c1df2c8848a35/docs/features/podcast-multi-provider-audio.md), ADRs [001 retrieval](https://github.com/manavgup/rag_modulo/blob/3646d15a1ad7b4bc5b05add81e5c1df2c8848a35/docs/architecture/adr/001-podcast-content-retrieval-strategy.md), [002 TTS](https://github.com/manavgup/rag_modulo/blob/3646d15a1ad7b4bc5b05add81e5c1df2c8848a35/docs/architecture/adr/002-audio-generation-provider-selection.md), [003 jobs](https://github.com/manavgup/rag_modulo/blob/3646d15a1ad7b4bc5b05add81e5c1df2c8848a35/docs/architecture/adr/003-podcast-background-task-processing.md), [004 storage](https://github.com/manavgup/rag_modulo/blob/3646d15a1ad7b4bc5b05add81e5c1df2c8848a35/docs/architecture/adr/004-podcast-audio-storage-strategy.md). They are useful history, not a complete executable contract. Issue [#893](https://github.com/manavgup/rag_modulo/issues/893) overlaps retrieval migration; [#240](https://github.com/manavgup/rag_modulo/issues/240) and [#241](https://github.com/manavgup/rag_modulo/issues/241) include future interactive/agentic ideas. Do not introduce those into the first stable slice.
+Existing docs: [feature overview](https://github.com/manavgup/rag_modulo/blob/3646d15a1ad7b4bc5b05add81e5c1df2c8848a35/docs/features/podcast-generation.md), [multi-provider guide](https://github.com/manavgup/rag_modulo/blob/3646d15a1ad7b4bc5b05add81e5c1df2c8848a35/docs/features/podcast-multi-provider-audio.md), ADRs [001 retrieval](https://github.com/manavgup/rag_modulo/blob/3646d15a1ad7b4bc5b05add81e5c1df2c8848a35/docs/architecture/adr/001-podcast-content-retrieval-strategy.md), [002 TTS](https://github.com/manavgup/rag_modulo/blob/3646d15a1ad7b4bc5b05add81e5c1df2c8848a35/docs/architecture/adr/002-audio-generation-provider-selection.md), [003 jobs](https://github.com/manavgup/rag_modulo/blob/3646d15a1ad7b4bc5b05add81e5c1df2c8848a35/docs/architecture/adr/003-podcast-background-task-processing.md), [004 storage](https://github.com/manavgup/rag_modulo/blob/3646d15a1ad7b4bc5b05add81e5c1df2c8848a35/docs/architecture/adr/004-podcast-audio-storage-strategy.md). They are useful history, not a complete executable contract. Issue [#893](https://github.com/manavgup/rag_modulo/issues/893) overlaps retrieval migration; [#240](https://github.com/manavgup/rag_modulo/issues/240) and [#241](https://github.com/manavgup/rag_modulo/issues/241) include future interactive/agentic ideas. Interactive Q&A from #240 is included in the target below, after the first stable base slice; defer #241 agent orchestration.
 
 ## 3. Findings and proof
 
@@ -64,9 +64,15 @@ flowchart TD
  M --> O["Publish verified audio + transcript + measured chapters"]
  O --> UI["Authorized playback / seek / download / citations"]
  R -. edit or revoice without another LLM call .-> T
+ UI --> Q["Ask at any timestamp; pause / keep playing original version"]
+ Q --> CQ["Resolve playback anchor; authorize; conversational retrieval + answer"]
+ CQ --> VQ["Validated cited HOST question and EXPERT answer"]
+ VQ --> TQ["Synthesize only new dialogue; preserve old turn audio"]
+ TQ --> RS["Restitch at turn boundary; recompute timeline; publish new version"]
+ RS --> UI
 ```
 
-The script is a first-class data product. Evidence, script, voice/model profile and render are separate versioned artifacts. For each factual statement, retain source IDs; never pronounce citation IDs or internal reasoning. The transcript and chapter UI link to evidence. Edited text is distinguishable as user-provided and must not inherit unsupported system-generated citations. No raw model thinking. No LLM hallucination fallbacks or silent external provider fallback.
+The script is a first-class data product. Evidence, script, voice/model profile and render are separate versioned artifacts. For each factual statement, retain source IDs; never pronounce citation IDs or internal reasoning. The transcript and chapter UI link to evidence. Edited text is distinguishable as user-provided and must not inherit unsupported system-generated citations. No raw model thinking. No LLM hallucination fallbacks or silent external provider fallback. Original completed episodes remain immutable; interactive asks create a new episode version only after valid synthesis and assembly.
 
 ### Interfaces (proposed, not existing API)
 
@@ -76,6 +82,37 @@ The script is a first-class data product. Evidence, script, voice/model profile 
 - `VoiceRef(provider, model, voice_id, language)`; catalog from configured server, no OpenAI-only allowlist. Persist exact model/voice/parameters used. Voice cloning out of scope v1 (later explicit consent, local encrypted references, deletion).
 - `AudioProvider.list_voices()` and `synthesize_turn(text, voice_ref, options) -> AudioArtifact`; bytes/stream in documented PCM/WAV, format/sample rate/channel metadata. Retries limited to transient errors. Store checkpoints keyed by script version + turn + provider/model/voice settings hash; no silent content/provider substitution.
 - `PodcastJob`: queued → retrieving → scripting → script_ready → rendering → assembling → completed; failed/cancelled explicit. Store completed/total turns and last heartbeat. Worker claims with lease, uses its own short-lived DB sessions; restart resumes completed turns. Local filesystem using atomic temp-file promote initially; add existing RustFS S3-compatible adapter only when multiple replicas/remote storage needed. Ownership enforced on audio download regardless of storage type.
+
+## 4.1 Interactive podcast — required product capability
+
+The listener may ask a text question at any playback timestamp (speech input is an optional input modality, not required for the first implementation). The app pauses or lets the user continue listening to the existing version, submits the question with the current version and timestamp, and returns progress. The answer is a new grounded, two-voice exchange inserted into the episode. This is not a wholesale rewrite or regeneration.
+
+```mermaid
+sequenceDiagram
+ participant U as Listener / player
+ participant P as Podcast API / worker
+ participant S as Shared SearchPipeline
+ participant T as Local TTS
+ participant M as Segment store / assembler
+ U->>P: Ask(question, version_id, playback_ms, idempotency_key)
+ P->>P: Authorize owner + collection; resolve timestamp to preceding/current turn and next safe boundary
+ P->>S: Conversation-aware question + bounded nearby transcript and prior Q/A
+ S->>S: Retrieve/rerank authorized collection; generate and validate cited answer
+ S-->>P: Answer + exact included evidence IDs
+ P->>T: Render HOST question + EXPERT answer (new turns only)
+ T-->>P: Validated PCM segments, durations
+ P->>M: Compose unchanged prefix + new segments + unchanged suffix
+ M-->>P: Audio, transcript, citations and timeline for new version
+ P-->>U: Atomic new version + insertion/seek position
+ U->>U: Switch when ready; resume at insertion boundary
+```
+
+- Any timestamp is accepted within the current audio length. Resolve it to a stable turn/segment ID and insert immediately after the current complete spoken turn; do not cut a word or phoneme. At exact boundaries insert before the next turn. At start/end handle explicitly. Report actual insertion timestamp and keep the user's question attached to its playback anchor.
+- Use shared conversation-aware retrieval/answer service for the interactive answer: resolve pronouns/references from nearby transcript and this episode's earlier questions, keep the original question for generation; previous transcript/answers are contextual, never factual evidence. Revalidate collection access at execution. Supply only actual included chunk IDs/pages/citations. If evidence is insufficient, an honest abstention with no invented references may be spoken.
+- The HOST reads the user's question as user-provided text; the EXPERT speaks the validated answer. Preserve old turn text, audio hashes, chapter titles and individual evidence links; synthesize only new turns. No second script generation. Keep independently cached audio/PCM segments so a new version can be created by stitching old prefix, inserted audio and old suffix (encode final output once).
+- Every insert creates a versioned script + segment manifest + actual duration + chapter and turn timeline + source manifest. Recalculate later timestamps using measured inserted length and pauses. Store previous immutable versions, and support explicit undo/switch back. Expose version selector or history without losing current playback position.
+- Require expected base-version and idempotency key; serialize concurrent inserts per episode or reject stale version with 409 and preserve both questions for retry. A duplicate request produces one insertion. If any retrieval/model/storage/assembly/permission check fails, no half-published version, preserve original playback, and show actionable failure. Cancel safely without deleting original audio.
+- Do not implement an unbounded multi-agent loop or WebSocket requirement. Existing status polling works; push notifications are an optional later improvement. Initial acceptance is typed question in UI followed by automatic version switch/resume, not conversational speech recognition or real-time voice interruption.
 
 ## 5. Local model recommendation
 
@@ -102,6 +139,8 @@ Primary references: [Kokoro model card](https://huggingface.co/hexgrad/Kokoro-82
 | P09 | Fail storage or final DB commit, restart/reconcile, delete | No completed row without validated artifact; temp/orphan cleanup, owner-only bytes and metadata. |
 | P10 | Browser fresh collection containing full IBM/RBC reports; generate a 5-min episode from chosen collection | Authenticated UI creates job, visibly progresses, script covers known facts, clickable correct year/page evidence, two distinct voices, real playback and seek, transcript, download. Evidence locker with screenshots, logs, hashes, timing. |
 | P11 | 15-minute follow-up benchmark after P10 passes | Same quality gates; report peak RSS, CPU/GPU, input/output tokens, retrieval/LLM/TTS/mix wall time, RTF, actual duration, word coverage and citations. |
+| P12 | Real UI playback of a completed IBM/RBC podcast, ask a question at a non-boundary timestamp and another follow-up referencing the first | New cited HOST/EXPERT exchange appears after the current turn, only new speech synthesized, prior segment hashes unchanged, citations and transcript correct, actual timeline including old suffix shifted correctly. Original version still playable; new version seeks to insertion. Screen/video evidence and actual audio. |
+| P13 | Concurrent inserts at stale version, duplicate idempotency key, revoke access, unsupported question, injected model/storage fault | One insertion per key, deterministic conflict/queue policy, abstention or clear failure, no lost old audio or partial version, no unauthorized retrieval/audio calls. |
 
 Keep normal CI minimum passing tests, coverage and security gates. No broad xfail that hides import errors; no fake audio presented as real model output. Deterministic adapter tests in CI, separate real-model smoke with pinned assets, then full live E2E; report any skipped real verification. For runtime upgrade, benchmark same script/voice across providers, not changing text between provider comparisons.
 
@@ -112,10 +151,22 @@ Keep normal CI minimum passing tests, coverage and security gates. No broad xfai
 3. **Grounded script**: reuse shared retrieve-only API; evidence snapshot + structured chapter/turn generation, tokenizer budget, cite verification. Retire second parser and the prompt/reasoning/heuristic quality fallbacks only after new contract passes. Existing user-edit workflows preserved via strict parsing/import at boundary. No duplicate LLM answer.
 4. **Durability and audio integrity**: bounded worker + checkpoints, measured timestamps, atomic publication, cleanup and streaming through storage abstraction. Prefer existing PostgreSQL; no new broker until justified. Local persistent storage until multi-replica requirement justifies RustFS.
 5. **End-to-end acceptance**: run full five-minute IBM or RBC documentary podcast on actual app with two local voices and verified citations. Show real UI screenshots plus audio playback, transcript, evidence and timings. Then enable longer durations one at a time. Optional production Qwen3-TTS only after comparison.
+6. **Interactive Q&A and restitch**: P12/P13, immutable version history, typed question at arbitrary timestamp, conversational retrieval, cited two-turn insertion, render only new speech, measured seek and old-version playback. Required product capability, not optional; merge only once actual browser proof and failure tests pass.
 
-Not in scope: live interruptible Q&A, agent teams, music, cloning, style microservices, separate RAG/vector stack, or broad frontend rewrite. Keep existing player, collection selection, permission boundaries and storage infrastructure; remove dead paths only with behavior tests.
+Not in scope: instantaneous mid-phoneme interruption or speech recognition in the initial interactive slice, agent teams, music, cloning, style microservices, separate RAG/vector stack, or broad frontend rewrite. Keep existing player, collection selection, permission boundaries and storage infrastructure; remove dead paths only with behavior tests.
 
-**Review limits:** Read-only repository audit and controlled boundary probes executed on the baseline. No real ElevenLabs or local-model audio was generated; no external service requests, paid resources, actual cross-user access, app deployment, code changes or PR merges during this review.
+**Review limits:** Read-only repository audit and controlled boundary probes executed on the baseline; separate authentic local engine smoke below. No paid resources, actual cross-user access, app deployment, production code changes, or PR merges during this review. No live ElevenLabs requests or full RAG Modulo application test.
+
+### Measured local speech proof (not RAG Modulo integration)
+
+Official Kokoro-82M model revision `f3ff3571791e39611d31c381e3a41a3af07b4987`, checkpoint SHA256 `496dba118d1a58f5f3db2efc88dbdc216e0483fc89fe6e47ee1f2c53f18ad1e4`. Kokoro 0.9.4, PyTorch 2.8.0+cpu, four CPU threads. Local cached weights/voices; Python connect, connect_ex and getaddrinfo blocked after imports, HF/Transformers offline flags active, zero observed network attempts. This is not independent OS-level network isolation.
+
+| Voice | Actual audio | Synthesis wall time | RMS |
+|---|---:|---:|---:|
+| af_heart (HOST) | 6.150 s | 8.048 s | 0.050024 |
+| am_michael (EXPERT) | 10.225 s | 13.123 s | 0.043277 |
+
+Joined 16.725-second WAV with 350 ms silence (24 kHz mono PCM), SHA256 `e70283f66a5f8bf49c7ee7c6bc01ef1360f043d98b32cbfe61464fec22641753`. Same text rendered with both presets produced distinct hashes and 4.100/4.425-second audio. Model startup 5.66 s, peak process RSS approximately 1.72 GB. Individual example turns achieved ~1.28–1.31 wall/audio ratio; not a 5-minute episode benchmark. Neither product adapter, full UI, ASR transcript accuracy nor subjective listening quality has been validated. This demonstrates that real two-voice speech generation without ElevenLabs is feasible; P06, P10 and P12 remain required for application acceptance.
 
 ## 8. Documentation ownership and synchronization
 
