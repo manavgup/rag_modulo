@@ -247,7 +247,10 @@
 }
 
 .source-pdf-viewer-embedded {
+  position: relative;
+  z-index: 5;
   margin-top: 0.75rem;
+  margin-bottom: 1.5rem;
   border: 1px solid #e0e0e0;
   border-radius: 0.5rem;
   overflow: hidden;
@@ -278,9 +281,10 @@
 
 .source-pdf-viewer-panel--embedded {
   max-width: 100%;
-  max-height: min(70vh, 720px);
+  max-height: min(52vh, 560px);
   box-shadow: none;
   border-radius: 0;
+  margin-bottom: 1.5rem;
 }
 
 .source-pdf-viewer-header {
@@ -326,14 +330,21 @@
 }
 
 .source-pdf-viewer-canvas-wrap {
-  position: relative;
   overflow: auto;
   padding: 1rem;
+  flex: 1;
+  min-height: 0;
+}
+
+.source-pdf-viewer-page-surface {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  vertical-align: top;
 }
 
 .source-pdf-viewer-canvas {
   display: block;
-  max-width: 100%;
 }
 
 .source-pdf-highlight {

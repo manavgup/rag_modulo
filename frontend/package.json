@@ -40,7 +40,7 @@
     "update": "npm update",
     "clean": "rm -rf node_modules package-lock.json && npm install",
     "test:e2e": "playwright test",
-    "test:e2e:stage6": "playwright test e2e/search/stage6-source-viewer.spec.ts --project=chromium",
+    "test:e2e:source-viewer": "playwright test e2e/search/source-pdf-viewer.spec.ts --project=chromium",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:debug": "playwright test --debug",
