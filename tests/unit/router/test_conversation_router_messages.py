@@ -9,17 +9,17 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from rag_solution.core.dependencies import (
-    get_conversation_service,
+    AuthenticatedUser,
     get_current_user,
     get_message_processing_orchestrator,
+    require_authenticated_user,
+    require_owned_session,
 )
 from rag_solution.router.conversation_router import router
 from rag_solution.schemas.conversation_schema import (
     ConversationMessageOutput,
-    ConversationSessionOutput,
     MessageRole,
     MessageType,
-    SessionStatus,
 )
 
 
@@ -36,8 +36,11 @@ class TestConversationMessagesPostRoute:
         return uuid4()
 
     @pytest.fixture
-    def mock_conversation_service(self):
-        return Mock()
+    def mock_session(self, session_id, user_id):
+        session = Mock()
+        session.id = session_id
+        session.user_id = user_id
+        return session
 
     @pytest.fixture
     def mock_orchestrator(self):
@@ -46,11 +49,12 @@ class TestConversationMessagesPostRoute:
         return orchestrator
 
     @pytest.fixture
-    def app(self, mock_conversation_service, mock_orchestrator, user_id):
+    def app(self, mock_session, mock_orchestrator, user_id):
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides[get_current_user] = lambda: {"uuid": str(user_id)}
-        app.dependency_overrides[get_conversation_service] = lambda: mock_conversation_service
+        app.dependency_overrides[require_authenticated_user] = lambda: AuthenticatedUser(user_id=user_id)
+        app.dependency_overrides[require_owned_session] = lambda: mock_session
         app.dependency_overrides[get_message_processing_orchestrator] = lambda: mock_orchestrator
         return app
 
@@ -70,10 +74,19 @@ class TestConversationMessagesPostRoute:
         assert len(post_handlers) == 1
         assert post_handlers[0].endpoint.__name__ == "process_conversation_message"
 
-    def test_post_messages_returns_403_when_user_does_not_own_session(
-        self, client, mock_conversation_service, session_id, user_id
-    ):
-        mock_conversation_service.get_session = AsyncMock(return_value=None)
+    def test_post_messages_returns_404_when_user_does_not_own_session(self, session_id, user_id):
+        from fastapi import HTTPException
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = lambda: {"uuid": str(user_id)}
+        app.dependency_overrides[require_authenticated_user] = lambda: AuthenticatedUser(user_id=user_id)
+
+        def deny_session():
+            raise HTTPException(status_code=404, detail="Session not found")
+
+        app.dependency_overrides[require_owned_session] = deny_session
+        client = TestClient(app)
 
         response = client.post(
             f"/api/conversations/{session_id}/messages",
@@ -85,31 +98,15 @@ class TestConversationMessagesPostRoute:
             },
         )
 
-        assert response.status_code == 403
-        mock_conversation_service.get_session.assert_awaited_once_with(session_id, user_id)
+        assert response.status_code == 404
 
     def test_post_messages_returns_201_and_calls_orchestrator(
         self,
         client,
-        mock_conversation_service,
         mock_orchestrator,
         session_id,
-        user_id,
     ):
         message_id = uuid4()
-        session = ConversationSessionOutput(
-            id=session_id,
-            user_id=user_id,
-            collection_id=uuid4(),
-            session_name="Test",
-            status=SessionStatus.ACTIVE,
-            context_window_size=4096,
-            max_messages=100,
-            created_at=datetime.now(UTC),
-            updated_at=datetime.now(UTC),
-            message_count=0,
-            is_archived=False,
-        )
         assistant_message = ConversationMessageOutput(
             id=message_id,
             session_id=session_id,
@@ -119,8 +116,7 @@ class TestConversationMessagesPostRoute:
             created_at=datetime.now(UTC),
         )
 
-        mock_conversation_service.get_session = AsyncMock(return_value=session)
-        mock_orchestrator.process_user_message.return_value = assistant_message
+        mock_orchestrator.process_user_message = AsyncMock(return_value=assistant_message)
 
         response = client.post(
             f"/api/conversations/{session_id}/messages",
