@@ -30,11 +30,6 @@ class TestStructuredRemovalCompanion:
         )
         assert response.json()["answer"] == "Grounded fixture answer."
 
-    @pytest.mark.xfail(
-        reason="#931: legacy structured-answer metadata is still exposed to the client",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_historical_structured_metadata_not_returned_but_sources_preserved(self, search_harness):
         h = search_harness
         source = {"document_name": "Atlas", "content": "Verified excerpt", "metadata": {"chunk_id": "atlas-legacy"}}

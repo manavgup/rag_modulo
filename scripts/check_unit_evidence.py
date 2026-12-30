@@ -52,10 +52,6 @@ KNOWN_SKIPS = {
         "tests.unit.spec.test_search_simple_architecture.TestRetiredProcessRoutes",
         "test_legacy_process_endpoint_is_not_callable",
     ),
-    (
-        "tests.unit.spec.test_structured_output_removal.TestStructuredRemovalCompanion",
-        "test_historical_structured_metadata_not_returned_but_sources_preserved",
-    ),
 }
 
 
