@@ -623,12 +623,14 @@ class SearchService:
                 else "NO DOCUMENT_NAME",
             )
 
+        from rag_solution.search.inline_citations import validate_inline_citations
         from rag_solution.search.source_builder import build_sources_from_chunks
 
         sources, chunk_provenance = build_sources_from_chunks(
             result_context.query_results or [],
             result_context.document_metadata or [],
         )
+        cleaned_answer, sources = validate_inline_citations(cleaned_answer, sources)
 
         search_output = SearchOutput(
             answer=cleaned_answer,

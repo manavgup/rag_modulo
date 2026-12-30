@@ -251,11 +251,6 @@ async def _search_with_capped_context(spec_atomicity_db, answer):
 
 class TestGroundedPromptEvidence:
     @pytest.mark.asyncio
-    @pytest.mark.xfail(
-        reason="G02: response is legacy retrieval results and lacks exact selected-source provenance",
-        strict=True,
-        raises=PromptEvidenceMismatchError,
-    )
     async def test_reported_sources_and_provenance_match_actual_prompt(self, spec_atomicity_db):
         response, prompt = await _search_with_capped_context(
             spec_atomicity_db, "Atlas 2024 revenue was CAD 47.2 million [S1]."
@@ -284,11 +279,6 @@ class TestGroundedPromptEvidence:
         assert {row["chunk_id"] for row in data["chunk_provenance"]} == {"atlas-a"}
 
     @pytest.mark.asyncio
-    @pytest.mark.xfail(
-        reason="G02: answer can cite a retrieved chunk omitted from the actual generation prompt",
-        strict=True,
-        raises=UnsupportedCitationError,
-    )
     async def test_omitted_chunk_cannot_be_returned_as_citation(self, spec_atomicity_db):
         response, prompt = await _search_with_capped_context(
             spec_atomicity_db, "Atlas 2024 revenue was CAD 47.2 million [S1] [S2]."
