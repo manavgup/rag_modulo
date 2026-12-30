@@ -99,6 +99,9 @@ async def _submit_turn(engine, uid, sid):
 
         class _Pipeline:
             settings = SimpleNamespace(max_context_length=1024, search_model_profile="local_fixture")
+            search_service = SimpleNamespace(
+                _validate_collection_access=lambda *a, **k: None,
+            )
 
             async def run(self, request, cfg):  # noqa: ARG002
                 return PipelineSearchResponse(
