@@ -224,6 +224,9 @@ class MessageProcessingOrchestrator:
                 # Continue without user config on unexpected errors
 
         # 7. Execute search with context and user config
+        history_pairs = self.repository.complete_qa_pairs_newest_first(message_input.session_id)
+        # Close read scope before retrieval/LLM (slice 3a).
+        self.db.expire_all()
         search_result = await self._coordinate_search(
             enhanced_question=enhanced_question,
             session_id=message_input.session_id,
@@ -232,6 +235,7 @@ class MessageProcessingOrchestrator:
             context=context,
             messages=messages_output,
             user_config_metadata=user_config_metadata,
+            history_pairs=history_pairs,
         )
 
         # 8. Serialize response and calculate tokens
@@ -263,6 +267,7 @@ class MessageProcessingOrchestrator:
         context: Any,
         messages: list[ConversationMessageOutput],
         user_config_metadata: dict[str, Any] | None = None,
+        history_pairs: list[Any] | None = None,
     ) -> SearchResult:
         """Coordinate search with conversation context.
 
@@ -274,6 +279,7 @@ class MessageProcessingOrchestrator:
             context: Conversation context
             messages: Conversation messages
             user_config_metadata: Optional user-provided config metadata (e.g., structured_output_enabled)
+            history_pairs: Complete prior Q/A pairs newest-first for the generation prompt
 
         Returns:
             Search result with answer, documents, and CoT output
@@ -282,15 +288,16 @@ class MessageProcessingOrchestrator:
         if not collection_id or not user_id:
             raise ValidationError("Session must have valid collection_id and user_id for search")
 
-        history_pairs: list[dict[str, str]] = []
-        pending_user: str | None = None
-        for msg in messages:
-            role = msg.role.value if hasattr(msg.role, "value") else str(msg.role)
-            if role == "user":
-                pending_user = msg.content
-            elif role == "assistant" and pending_user is not None:
-                history_pairs.append({"user": pending_user, "assistant": msg.content})
-                pending_user = None
+        if history_pairs is None:
+            history_pairs = []
+            pending_user: str | None = None
+            for msg in messages:
+                role = msg.role.value if hasattr(msg.role, "value") else str(msg.role)
+                if role == "user":
+                    pending_user = msg.content
+                elif role == "assistant" and pending_user is not None:
+                    history_pairs.append({"user": pending_user, "assistant": msg.content})
+                    pending_user = None
 
         # Build base conversation config
         base_config = {
@@ -301,10 +308,16 @@ class MessageProcessingOrchestrator:
             # CoT auto-detected by cot_detection.should_use_cot() based on question complexity
             "show_cot_steps": False,
             "conversation_aware": True,
-            "history_pairs": history_pairs,
         }
 
-        # Merge user-provided config (user config takes precedence over base config)
+        if history_pairs:
+            serialized_pairs = []
+            for pair in history_pairs:
+                serialized_pairs.append(pair.model_dump() if hasattr(pair, "model_dump") else pair)
+            base_config["history_pairs"] = serialized_pairs
+        if not (user_config_metadata or {}).get("cot_enabled"):
+            base_config["cot_enabled"] = False
+
         conversation_config = {**base_config, **(user_config_metadata or {})}
 
         if user_config_metadata:
