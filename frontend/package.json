@@ -24,6 +24,7 @@
   "scripts": {
     "postinstall": "node scripts/copy-pdf-worker.cjs",
     "prestart": "node scripts/copy-pdf-worker.cjs",
+    "predev": "node scripts/copy-pdf-worker.cjs",
     "prebuild": "node scripts/copy-pdf-worker.cjs",
     "start": "react-scripts start",
     "build": "react-scripts build",
