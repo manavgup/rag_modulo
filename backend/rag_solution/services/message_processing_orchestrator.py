@@ -22,17 +22,15 @@ from rag_solution.repository.conversation_repository import ConversationReposito
 from rag_solution.schemas.conversation_schema import (
     ConversationMessageInput,
     ConversationMessageOutput,
-    MessageRole,
-    MessageType,
 )
 from rag_solution.schemas.llm_usage_schema import LLMUsage, ServiceType
 from rag_solution.schemas.search_schema import SearchInput
 from rag_solution.schemas.search_schema import SearchOutput as SearchResult
+from rag_solution.search.response_schema import SearchResponse
 from rag_solution.services.chain_of_thought_service import ChainOfThoughtService
 from rag_solution.services.conversation_context_service import ConversationContextService
 from rag_solution.services.llm_provider_service import LLMProviderService
 from rag_solution.services.search_service import SearchService
-from rag_solution.search.response_schema import SearchResponse
 from rag_solution.services.token_tracking_service import TokenTrackingService
 
 logger = logging.getLogger(__name__)
