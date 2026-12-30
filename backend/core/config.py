@@ -160,6 +160,9 @@ class Settings(BaseSettings):
     max_new_tokens: Annotated[int, Field(default=1024, alias="MAX_NEW_TOKENS")]
     min_new_tokens: Annotated[int, Field(default=100, alias="MIN_NEW_TOKENS")]
     max_context_length: Annotated[int, Field(default=2048, alias="MAX_CONTEXT_LENGTH")]  # Total context window
+    # Explicit search/generation profile: "qwen3_local_e2e" | "local_fixture" (tests).
+    # Do not infer the profile from MAX_CONTEXT_LENGTH.
+    search_model_profile: Annotated[str, Field(default="qwen3_local_e2e", alias="SEARCH_MODEL_PROFILE")]
     random_seed: Annotated[int, Field(default=50, alias="RANDOM_SEED")]
     top_k: Annotated[int, Field(default=5, alias="TOP_K")]
     top_p: Annotated[float, Field(default=0.95, alias="TOP_P")]
