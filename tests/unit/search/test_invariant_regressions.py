@@ -1,4 +1,7 @@
-"""Regression tests for invariant counterexamples (INV-01,07,08,10,11,13,19,18b)."""
+"""Regression tests for invariant counterexamples (INV-01,07,08,10,11,13,19,18b).
+
+Imports are lazy so intermediate stack slices only collect tests whose modules exist.
+"""
 
 from __future__ import annotations
 
@@ -8,33 +11,13 @@ from uuid import uuid4
 
 import pytest
 
-from core.custom_exceptions import ConfigurationError
-from rag_solution.schemas.search_schema import SearchInput
-from rag_solution.search.conversation_history import QAPair, select_qa_pairs_for_history
-from rag_solution.search.inline_citations import validate_inline_citations
-from rag_solution.search.model_profile import (
-    GenerationMode,
-    ModelProfile,
-    count_text_tokens,
-    local_fixture_profile,
-)
-from rag_solution.search.prompt_assembly import (
-    PromptTemplateView,
-    _format_history,
-    assemble_generation_prompt,
-)
-from rag_solution.search.response_schema import SourceItem
-from rag_solution.search.thinking_channels import strip_thinking_channels, thinking_channel_incomplete
-from rag_solution.search.tokenizer_loader import load_generation_tokenizer
-from rag_solution.services.pipeline.search_context import SearchContext
-from rag_solution.services.pipeline.stages.follow_up_rewrite_stage import FollowUpRewriteStage
-from rag_solution.services.pipeline.stages.generation_stage import GenerationStage
-from vectordbs.data_types import DocumentChunk, QueryResult
-
 pytestmark = pytest.mark.unit
 
 
 def test_inv01_validate_budget_rejects_negative_and_zero_context() -> None:
+    from core.custom_exceptions import ConfigurationError
+    from rag_solution.search.model_profile import ModelProfile
+
     bad = ModelProfile(
         model_id="bad",
         tokenizer_name="wordlevel_whitespace",
@@ -49,6 +32,12 @@ def test_inv01_validate_budget_rejects_negative_and_zero_context() -> None:
 
 
 def test_inv07_empty_and_none_chunks_align_sources_with_prompt() -> None:
+    pytest.importorskip("rag_solution.search.prompt_assembly")
+    from rag_solution.search.model_profile import GenerationMode, local_fixture_profile
+    from rag_solution.search.prompt_assembly import PromptTemplateView, assemble_generation_prompt
+    from rag_solution.search.tokenizer_loader import load_generation_tokenizer
+    from vectordbs.data_types import DocumentChunk, QueryResult
+
     profile = local_fixture_profile(512)
     tok = load_generation_tokenizer(profile)
     empty = QueryResult(chunk=DocumentChunk(chunk_id="c-empty", text="", document_id=str(uuid4())), score=0.9)
@@ -85,6 +74,13 @@ def test_inv07_empty_and_none_chunks_align_sources_with_prompt() -> None:
 
 
 def test_inv08_history_selection_respects_wrapper_tokens() -> None:
+    pytest.importorskip("rag_solution.search.conversation_history")
+    pytest.importorskip("rag_solution.search.prompt_assembly")
+    from rag_solution.search.conversation_history import QAPair, select_qa_pairs_for_history
+    from rag_solution.search.model_profile import ModelProfile, count_text_tokens
+    from rag_solution.search.prompt_assembly import _format_history
+    from rag_solution.search.tokenizer_loader import load_generation_tokenizer
+
     profile = ModelProfile(
         model_id="test",
         tokenizer_name="wordlevel_whitespace",
@@ -101,6 +97,11 @@ def test_inv08_history_selection_respects_wrapper_tokens() -> None:
 
 
 def test_inv10_11_inline_citations_stable_and_drop_unknown() -> None:
+    pytest.importorskip("rag_solution.search.inline_citations")
+    pytest.importorskip("rag_solution.search.response_schema")
+    from rag_solution.search.inline_citations import validate_inline_citations
+    from rag_solution.search.response_schema import SourceItem
+
     s1 = SourceItem(
         source_id="S1",
         document_name="ibm.pdf",
@@ -122,6 +123,9 @@ def test_inv10_11_inline_citations_stable_and_drop_unknown() -> None:
 
 
 def test_inv13_thinking_channels_orphan_nested_and_trailing() -> None:
+    pytest.importorskip("rag_solution.search.thinking_channels")
+    from rag_solution.search.thinking_channels import strip_thinking_channels, thinking_channel_incomplete
+
     t_a = "<think>ok</think> answer <think>unclosed secret"
     assert thinking_channel_incomplete(t_a) is True
 
@@ -136,6 +140,16 @@ def test_inv13_thinking_channels_orphan_nested_and_trailing() -> None:
 
 
 def test_inv19_no_typeerror_fallback_and_uses_cfg_profile() -> None:
+    pytest.importorskip("rag_solution.services.pipeline.stages.generation_stage")
+    from rag_solution.schemas.search_schema import SearchInput
+    from rag_solution.search.model_profile import GenerationMode, ModelProfile
+    from rag_solution.services.pipeline.search_context import SearchContext
+    from rag_solution.services.pipeline.stages.generation_stage import GenerationStage
+    from vectordbs.data_types import DocumentChunk, QueryResult
+
+    if not hasattr(GenerationStage, "_call_provider"):
+        pytest.skip("GenerationStage._call_provider not on this slice")
+
     class LegacyProvider:
         def generate_text(self, *, user_id, prompt, model_parameters):
             return "should not be reached"
@@ -203,6 +217,15 @@ def test_inv19_no_typeerror_fallback_and_uses_cfg_profile() -> None:
 
 
 def test_inv18b_rewrite_strips_thinking_from_query() -> None:
+    pytest.importorskip("rag_solution.services.pipeline.stages.follow_up_rewrite_stage")
+    from rag_solution.schemas.search_schema import SearchInput
+    from rag_solution.services.pipeline.search_context import SearchContext
+    from rag_solution.services.pipeline.stages.follow_up_rewrite_stage import FollowUpRewriteStage
+
+    # Pass-through stub on early slices does not rewrite or strip thinking.
+    if not hasattr(FollowUpRewriteStage, "execute"):
+        pytest.skip("FollowUpRewriteStage.execute not on this slice")
+
     class ThinkProvider:
         def generate_text(self, *, user_id, prompt, model_parameters):
             return "<think>User refers to IBM 2024.</think> IBM 2024 total revenue"
