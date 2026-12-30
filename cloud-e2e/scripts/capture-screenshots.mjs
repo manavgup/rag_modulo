@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
+const provenance = require('./search-provenance.js');
 
 const {
   APP_URL,
@@ -57,6 +58,18 @@ async function api(pathname, timeout = 120000) {
   const res = await fetch(`${API_URL}${pathname}`, { headers: AUTH, signal: AbortSignal.timeout(timeout) });
   const body = await res.text();
   if (!res.ok) throw new Error(`GET ${pathname} returned ${res.status}: ${body.slice(0, 300)}`);
+  return JSON.parse(body);
+}
+
+async function apiPost(pathname, payload, timeout = 180000) {
+  const res = await fetch(`${API_URL}${pathname}`, {
+    method: 'POST',
+    headers: { ...AUTH, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(timeout),
+  });
+  const body = await res.text();
+  if (!res.ok) throw new Error(`POST ${pathname} returned ${res.status}: ${body.slice(0, 500)}`);
   return JSON.parse(body);
 }
 
@@ -267,6 +280,7 @@ async function askQuestion(record, doc) {
     search.seconds = Math.round((Date.now() - started) / 100) / 10;
     search.answer = String(data.content ?? data.answer ?? '').trim();
     search.citations = citationsFrom(data, record.files);
+    search.chunk_provenance = provenance.provenanceFromResponse(data);
 
     problems = [];
     if (!search.answer) problems.push('empty answer');
@@ -285,6 +299,8 @@ async function askQuestion(record, doc) {
     const onFactPage = (c) => doc.fact.pages.some((p) => p >= c.page_number && p <= c.page_number + 2);
     const supporting = fromTarget.find((c) => hasAmount(c.excerpt, doc.fact.amount) && onFactPage(c));
     if (!supporting) problems.push(`no citation from ${doc.filename} on a fact page contains ${doc.fact.amount}`);
+    problems.push(...provenance.validatePrimarySearch(search));
+    provenance.annotateCitationRoles(search);
     search.supporting_citation = supporting
       ? { chunk_id: supporting.chunk_id, filename: supporting.filename, page_number: supporting.page_number }
       : null;
@@ -329,6 +345,83 @@ async function askQuestion(record, doc) {
   stepDone(stage, search.passed ? 'PASSED' : 'FAILED');
 }
 
+async function runNegativeControl(sampleDoc) {
+  stage = 'negative-control';
+  const control = {
+    kind: 'negative_control',
+    company: sampleDoc.company,
+    year: sampleDoc.year,
+    query: sampleDoc.fact.query,
+    expected_amount: sampleDoc.fact.amount,
+    passed: false,
+    problems: [],
+    collection_id: null,
+    answer: null,
+    chunk_provenance: null,
+  };
+  try {
+    const name = `Negative control empty collection (${CLOUD_PROVIDER}-${RUN_ID})`;
+    const collection = await apiPost('/api/collections', { name, is_private: true });
+    control.collection_id = collection.id;
+    const searchPayload = {
+      question: sampleDoc.fact.query,
+      collection_id: collection.id,
+      user_id: results.user_id,
+      config_metadata: {},
+    };
+    const data = await apiPost('/api/search', searchPayload);
+    control.answer = String(data.answer ?? '').trim();
+    control.chunk_provenance = provenance.provenanceFromResponse(data);
+    control.problems = provenance.evaluateNegativeControl(control);
+    control.passed = control.problems.length === 0;
+  } catch (error) {
+    control.problems = [error.message.slice(0, 500)];
+  }
+  fs.writeFileSync(path.join(EVIDENCE_DIR, 'searches', 'negative-control.json'), JSON.stringify(control, null, 2));
+  stepDone(stage, control.passed ? 'PASSED' : 'FAILED');
+  return control;
+}
+
+async function runAblation(primarySearch) {
+  stage = 'ablation-control';
+  const control = {
+    kind: 'ablation',
+    company: primarySearch.company,
+    year: primarySearch.year,
+    query: primarySearch.query,
+    expected_amount: primarySearch.expected_amount,
+    collection_id: primarySearch.collection_id,
+    excluded_chunk_id: primarySearch.supporting_citation?.chunk_id || null,
+    passed: false,
+    problems: [],
+    answer: null,
+    chunk_provenance: null,
+    ablation_leaked: false,
+  };
+  if (!control.excluded_chunk_id) {
+    control.problems = ['no supporting chunk_id to exclude'];
+    stepDone(stage, 'FAILED');
+    return control;
+  }
+  try {
+    const data = await apiPost('/api/search', {
+      question: primarySearch.query,
+      collection_id: primarySearch.collection_id,
+      user_id: results.user_id,
+      config_metadata: { exclude_chunk_ids: [control.excluded_chunk_id] },
+    });
+    control.answer = String(data.answer ?? '').trim();
+    control.chunk_provenance = provenance.provenanceFromResponse(data);
+    control.problems = provenance.evaluateAblation(control);
+    control.passed = control.problems.length === 0;
+  } catch (error) {
+    control.problems = [error.message.slice(0, 500)];
+  }
+  fs.writeFileSync(path.join(EVIDENCE_DIR, 'searches', 'ablation-ibm-2024.json'), JSON.stringify(control, null, 2));
+  stepDone(stage, control.passed ? 'PASSED' : 'FAILED');
+  return control;
+}
+
 async function main() {
   const browser = await chromium.launch();
   try {
@@ -353,6 +446,16 @@ async function main() {
       for (const doc of docs) await askQuestion(record, doc);
     }
 
+    results.provenance_controls = {};
+    const sampleDoc = manifest.find((d) => d.company === 'IBM' && d.year === 2024);
+    assert.ok(sampleDoc, 'IBM 2024 manifest entry required for provenance controls');
+    results.provenance_controls.negative = await runNegativeControl(sampleDoc);
+    save();
+    const ibm2024 = results.searches.find((s) => s.company === 'IBM' && s.year === 2024 && s.passed);
+    assert.ok(ibm2024, 'IBM 2024 primary search must pass before ablation');
+    results.provenance_controls.ablation = await runAblation(ibm2024);
+    save();
+
     stage = 'collections-overview';
     assert.equal(new Set(results.collections.map((c) => c.vector_db_name)).size, 2, 'Collections share a vector store');
     await page.goto(`${APP_URL}/collections`, { waitUntil: 'domcontentloaded' });
@@ -364,6 +467,14 @@ async function main() {
     const failed = results.searches.filter((s) => !s.passed);
     assert.equal(results.searches.length, 4, 'Expected four searches');
     assert.equal(failed.length, 0, failed.map((s) => `${s.company} ${s.year}: ${s.problems.join('; ')}`).join(' | '));
+    const controlFailures = [];
+    if (!results.provenance_controls?.negative?.passed) {
+      controlFailures.push(`negative: ${(results.provenance_controls.negative?.problems || []).join('; ')}`);
+    }
+    if (!results.provenance_controls?.ablation?.passed) {
+      controlFailures.push(`ablation: ${(results.provenance_controls.ablation?.problems || []).join('; ')}`);
+    }
+    assert.equal(controlFailures.length, 0, controlFailures.join(' | '));
   } catch (error) {
     results.failed_stage = stage;
     results.failure_reason = `${stage}: ${error.message}`.slice(0, 2000);

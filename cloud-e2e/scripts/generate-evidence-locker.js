@@ -8,6 +8,10 @@
 const fs = require('fs');
 const path = require('path');
 const { renderLifecycleSection } = require('./lifecycle-diagram');
+const {
+    annotateCitationRoles,
+    renderProvenanceTable,
+} = require('./search-provenance');
 
 const RUN_ID = process.env.RUN_ID || 'unknown';
 const GITHUB_SHA = process.env.GITHUB_SHA || 'unknown';
@@ -125,14 +129,17 @@ function renderScreenshot(shot, caption) {
 }
 
 function renderSearch(r, shots) {
+    annotateCitationRoles(r);
     const citations = r.citations || [];
     const rows = citations.map((c, i) => {
         const supporting = r.supporting_citation && (r.supporting_citation.chunk_id ? c.chunk_id === r.supporting_citation.chunk_id : c.filename === r.supporting_citation.filename && c.page_number === r.supporting_citation.page_number);
+        const role = c.sent_to_model ? 'prompt' : (c.retrieved ? 'retrieved only' : 'displayed');
         return `<tr class="${supporting ? 'supporting' : ''}">
             <td>${i + 1}</td>
             <td><code>${escapeHtml(c.filename || c.document_id)}</code></td>
             <td>${escapeHtml(c.page_number)}</td>
             <td>${typeof c.score === 'number' ? c.score.toFixed(3) : 'N/A'}</td>
+            <td>${c.sent_to_model ? '<span class="success">prompt</span>' : escapeHtml(role)}</td>
             <td class="excerpt">${escapeHtml(c.excerpt)}</td>
         </tr>`;
     }).join('');
@@ -148,9 +155,11 @@ function renderSearch(r, shots) {
         <p><strong>Citations (${citations.length}):</strong>
            ${r.supporting_citation ? `supporting evidence on page ${escapeHtml(r.supporting_citation.page_number)} of <code>${escapeHtml(r.supporting_citation.filename)}</code>` : ''}</p>
         <table class="grid citations">
-            <thead><tr><th>#</th><th>Document</th><th>Page</th><th>Score</th><th>Excerpt</th></tr></thead>
+            <thead><tr><th>#</th><th>Document</th><th>Page</th><th>Score</th><th>vs prompt</th><th>Excerpt</th></tr></thead>
             <tbody>${rows}</tbody>
         </table>
+        <h5>Chunks sent to the model</h5>
+        ${renderProvenanceTable(r, escapeHtml)}
         ${renderScreenshot(shots.get(r.screenshot), `${r.company} ${r.year} answer in the UI`)}
         ${renderScreenshot(shots.get(r.citations_screenshot), `${r.company} ${r.year} citations in the UI`)}
     </div>`;
@@ -310,6 +319,17 @@ function generateProviderSection(p) {
 
     const shots = new Map(screenshots.map((s) => [s.name, s]));
     const searchList = acceptance?.searches?.length ? acceptance.searches : searches.map((s) => s.data);
+    const controls = acceptance?.provenance_controls;
+    if (controls) {
+        html += `<h3>Grounding controls</h3><table class="grid"><thead><tr><th>Control</th><th>Status</th><th>Detail</th></tr></thead><tbody>`;
+        for (const [key, ctrl] of Object.entries(controls)) {
+            const detail = ctrl.ablation_leaked
+                ? `${(ctrl.problems || []).join('; ')} (possible parametric leak)`
+                : (ctrl.problems || []).join('; ') || escapeHtml(ctrl.answer || '');
+            html += `<tr><td>${escapeHtml(key)}</td><td>${statusBadge(ctrl.passed ? 'PASSED' : 'FAILED')}</td><td>${escapeHtml(detail)}</td></tr>`;
+        }
+        html += `</tbody></table>`;
+    }
     html += `<h3>Search Answers and Citations</h3>`;
     if (!searchList.length) html += `<div class="alert alert-warning">No search evidence captured.</div>`;
     for (const r of searchList) html += renderSearch(r, shots);
