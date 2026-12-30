@@ -235,6 +235,8 @@ services:
       MAX_NEW_TOKENS: 256
       MAX_CONTEXT_LENGTH: 4096
       SEARCH_MODEL_PROFILE: qwen3_local_e2e
+      # On-disk tokenizer shipped with the cloud-e2e image (not the HF default).
+      SEARCH_TOKENIZER_NAME: /models/tokenizer
       LLM_CONCURRENCY: 1
       MAX_CHUNKS_FOR_QUESTIONS: 3
       TEMPERATURE: 0.0

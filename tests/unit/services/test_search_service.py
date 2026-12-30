@@ -38,6 +38,10 @@ def mock_settings():
     settings.podcast_retrieval_top_k_medium = 50
     settings.podcast_retrieval_top_k_long = 75
     settings.podcast_retrieval_top_k_extended = 100
+    settings.search_model_profile = "local_fixture"
+    settings.max_context_length = 2048
+    settings.rag_prompt_template = "C:{context}\nQ:{question}"
+    settings.rag_debug_write_files = False
     return settings
 
 

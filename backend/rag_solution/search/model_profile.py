@@ -65,9 +65,12 @@ class ModelProfile(BaseModel):
         return profile_from_settings(settings)
 
 
+_DEFAULT_QWEN_TOKENIZER = "Qwen/Qwen3-1.7B"
+
 QWEN3_LOCAL_E2E_PROFILE = ModelProfile(
     model_id="Qwen/Qwen3-1.7B",
-    tokenizer_name="/models/tokenizer",
+    # HuggingFace id by default — /models/tokenizer only exists in cloud-e2e images.
+    tokenizer_name=_DEFAULT_QWEN_TOKENIZER,
     context_tokens=16_384,
     answer_tokens=_DEFAULT_ANSWER_TOKENS,
     history_tokens=_DEFAULT_HISTORY_TOKENS,
@@ -91,6 +94,20 @@ def local_fixture_profile(context_tokens: int = 2048) -> ModelProfile:
     )
 
 
+
+def tokenizer_name_from_settings(settings: object) -> str:
+    """Resolve generation tokenizer: settings override, else HuggingFace Qwen3 id."""
+    raw = getattr(settings, "search_tokenizer_name", None)
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return _DEFAULT_QWEN_TOKENIZER
+
+
+def qwen3_profile_from_settings(settings: object) -> ModelProfile:
+    """Qwen3 profile with tokenizer_name from SEARCH_TOKENIZER_NAME (or default HF id)."""
+    return QWEN3_LOCAL_E2E_PROFILE.model_copy(update={"tokenizer_name": tokenizer_name_from_settings(settings)})
+
+
 def resolve_profile_name(settings: object) -> str:
     """Return the configured profile name; default to Qwen for production settings."""
     raw = getattr(settings, "search_model_profile", None)
@@ -106,7 +123,7 @@ def profile_from_settings(settings: Settings) -> ModelProfile:
         context = getattr(settings, "max_context_length", 2048)
         return local_fixture_profile(int(context) if isinstance(context, int) else 2048)
     if name in {PROFILE_QWEN3_LOCAL_E2E, "qwen3", "qwen"}:
-        return QWEN3_LOCAL_E2E_PROFILE.model_copy()
+        return qwen3_profile_from_settings(settings)
     raise ConfigurationError(f"Unknown SEARCH_MODEL_PROFILE: {name!r}")
 
 
@@ -122,7 +139,7 @@ def profile_for_runtime(settings: object | None) -> ModelProfile:
         max_ctx = raw_ctx if isinstance(raw_ctx, int) else 2048
         profile = local_fixture_profile(max_ctx)
     elif name in {PROFILE_QWEN3_LOCAL_E2E, "qwen3", "qwen"}:
-        profile = QWEN3_LOCAL_E2E_PROFILE.model_copy()
+        profile = qwen3_profile_from_settings(settings)
         # Optional per-model thinking knobs from settings when present (ignore Mock attrs).
         supports = getattr(settings, "supports_thinking", None)
         budget = getattr(settings, "thinking_budget_tokens", None)

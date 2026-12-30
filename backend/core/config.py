@@ -163,6 +163,9 @@ class Settings(BaseSettings):
     # Explicit search/generation profile: "qwen3_local_e2e" | "local_fixture" (tests).
     # Do not infer the profile from MAX_CONTEXT_LENGTH.
     search_model_profile: Annotated[str, Field(default="qwen3_local_e2e", alias="SEARCH_MODEL_PROFILE")]
+    # Generation tokenizer for prompt budgeting: HuggingFace id or on-disk path.
+    # Default is the HF id (works in normal dev/deploy). cloud-e2e sets /models/tokenizer.
+    search_tokenizer_name: Annotated[str, Field(default="Qwen/Qwen3-1.7B", alias="SEARCH_TOKENIZER_NAME")]
     random_seed: Annotated[int, Field(default=50, alias="RANDOM_SEED")]
     top_k: Annotated[int, Field(default=5, alias="TOP_K")]
     top_p: Annotated[float, Field(default=0.95, alias="TOP_P")]
