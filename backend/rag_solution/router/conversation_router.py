@@ -698,62 +698,6 @@ async def bulk_rename_conversations(
         ) from e
 
 
-# Message Management Endpoints
-
-
-@router.post("/{session_id}/process", response_model=ConversationMessageOutput)
-async def process_user_message(
-    session_id: UUID,
-    message_data: ConversationMessageInput,
-    current_user: dict = Depends(get_current_user),
-    conversation_service: ConversationService = Depends(get_conversation_service),
-) -> ConversationMessageOutput:
-    """Process a user message and generate a response.
-
-    SECURITY: Requires authentication. User must own the session.
-    CRITICAL: This endpoint consumes LLM API tokens and must be protected.
-
-    Remaining /process compatibility path until slice 5c. Uses ConversationService
-    and SearchPipeline rather than MessageProcessingOrchestrator.
-
-    Args:
-        session_id: Conversation session ID
-        message_data: User message to process
-        current_user: Current authenticated user
-        conversation_service: Conversation service dependency
-
-    Returns:
-        Assistant response message
-
-    Raises:
-        HTTPException: For access denied, not found, or processing errors
-    """
-    try:
-        # SECURITY FIX: Verify user owns the session (prevent unauthorized LLM usage)
-        user_id = UUID(current_user["uuid"])
-        session = await conversation_service.get_session(session_id, user_id)
-        if not session:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
-
-        # Ensure session_id matches
-        message_data.session_id = session_id
-
-        response = await conversation_service.process_user_message(message_data)
-        logger.info("Processed message for session %s for user %s", str(session_id), str(user_id))
-        return response
-
-    except HTTPException:
-        raise
-    except NotFoundError as e:
-        logger.warning("Session not found for message processing: %s", str(e))
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
-    except Exception as e:
-        logger.error("Error processing message: %s", str(e))
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to process message: {e!s}"
-        ) from e
-
-
 # Summarization Endpoints
 
 
