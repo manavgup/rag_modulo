@@ -58,8 +58,8 @@ def _sqlite_engine():
 def test_inv16_17_http_shared_session_txn_closed_before_llm_and_save_turn() -> None:
     """Real PipelineService on the request DB session; HTTP POST then save_turn."""
     engine = _sqlite_engine()
-    SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
-    db = SessionLocal()
+    session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    db = session_factory()
     sid, uid, cid = uuid4(), uuid4(), uuid4()
     db.add(ConversationSession(id=sid, user_id=uid, collection_id=cid, session_name="s"))
     db.commit()
