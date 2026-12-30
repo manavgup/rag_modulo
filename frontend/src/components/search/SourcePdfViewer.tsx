@@ -42,6 +42,8 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
     Array<{ left: number; top: number; width: number; height: number }>
   >([]);
   const [renderReady, setRenderReady] = useState(false);
+  // SM-06: tab clicks override the source page; prop changes clear the override.
+  const [pageOverride, setPageOverride] = useState<number | null>(null);
   const scale = 1.25;
 
   const highlightPages = useMemo(() => {
@@ -51,21 +53,32 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
     return merged.length ? merged : [pageNumber];
   }, [locations, pageNumbers, pageNumber]);
 
-  const [activePage, setActivePage] = useState(pageNumber);
+  // Derive the page from the selected source; tabs only override within the same source.
+  const activePage = pageOverride ?? pageNumber;
 
   useEffect(() => {
-    setActivePage(pageNumber);
+    setPageOverride(null);
   }, [documentId, pageNumber]);
 
   useEffect(() => {
     let cancelled = false;
+    let renderTask: { cancel: () => void; promise: Promise<unknown> } | null = null;
+    let pdfDoc: { destroy: () => Promise<unknown> } | null = null;
+
     const render = async () => {
       setError(null);
       setRenderReady(false);
+      setOverlayRects([]);
       try {
         const blob = await apiClient.fetchDocumentContent(collectionId, documentId, activePage);
         const data = await blob.arrayBuffer();
+        if (cancelled) return;
         const pdf = await pdfjs.getDocument({ data }).promise;
+        pdfDoc = pdf;
+        if (cancelled) {
+          await pdf.destroy();
+          return;
+        }
         const pageIndex = Math.min(Math.max(activePage, 1), pdf.numPages);
         const page = await pdf.getPage(pageIndex);
         const viewport = page.getViewport({ scale });
@@ -75,7 +88,8 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
         if (!ctx) return;
         canvas.height = viewport.height;
         canvas.width = viewport.width;
-        await page.render({ canvasContext: ctx, viewport }).promise;
+        renderTask = page.render({ canvasContext: ctx, viewport });
+        await renderTask.promise;
 
         // Draw each stored Docling bbox directly (no text-layer expansion heuristic).
         const pageLocs = locations.filter((loc) => loc.page_no === pageIndex && loc.bbox);
@@ -97,6 +111,7 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
         }
       } catch (e: unknown) {
         if (!cancelled) {
+          setOverlayRects([]);
           setError(e instanceof Error ? e.message : 'Failed to load document');
           setRenderReady(false);
         }
@@ -105,6 +120,12 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
     render();
     return () => {
       cancelled = true;
+      try {
+        renderTask?.cancel();
+      } catch {
+        // PDF.js may throw if the task already finished; ignore.
+      }
+      void pdfDoc?.destroy();
     };
   }, [collectionId, documentId, activePage, locations, scale]);
 
@@ -126,7 +147,7 @@ const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
               key={p}
               type="button"
               className={p === activePage ? 'is-active' : ''}
-              onClick={() => setActivePage(p)}
+              onClick={() => setPageOverride(p)}
             >
               Page {p}
             </button>
