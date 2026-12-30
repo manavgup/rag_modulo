@@ -451,9 +451,25 @@ class ConversationRepository:
             logger.error(f"Error getting conversation message {message_id}: {e}")
             raise RepositoryError(f"Failed to get conversation message: {e}") from e
 
-    def complete_qa_pairs_newest_first(self, session_id: UUID4) -> list[QAPair]:
-        """Return complete user/assistant pairs newest-first (prompt history slice)."""
-        messages = self.get_messages_by_session(session_id, limit=1000)
+    def complete_qa_pairs_newest_first(self, session_id: UUID4, *, limit: int = 1000) -> list[QAPair]:
+        """Return complete user/assistant pairs newest-first (prompt history slice).
+
+        Fetches the newest ``limit`` messages (DESC), then pairs in chronological
+        order within that window so long sessions keep recent turns.
+        """
+        try:
+            newest = (
+                self.db.query(ConversationMessage)
+                .filter(ConversationMessage.session_id == session_id)
+                .order_by(ConversationMessage.created_at.desc())
+                .limit(limit)
+                .all()
+            )
+        except Exception as e:
+            logger.error(f"Error loading messages for session {session_id}: {e}")
+            raise RepositoryError(f"Failed to get conversation messages: {e}") from e
+
+        messages = list(reversed(newest))
         pairs: list[QAPair] = []
         pending_user: str | None = None
         for message in messages:
