@@ -36,16 +36,17 @@ function sourceFromFixture(
   const entry = fx[key];
   const pages = pageNumbers ?? [page];
   return {
+    source_id: `S${key}`,
     document_name: `${originalName} - Page ${Math.min(...pages)}`,
-    content: marker,
-    metadata: {
-      score: 0.9,
-      page_number: Math.min(...pages),
-      document_id: docId,
-      original_document_name: originalName,
-      page_numbers: pages,
-      locations: [{ page_no: page, char_start: 0, char_end: 200, bbox: entry.bbox_bottomleft }],
-    },
+    excerpt: marker,
+    page_number: Math.min(...pages),
+    page_numbers: pages,
+    locations: [{ page_no: page, char_start: 0, char_end: 200, bbox: entry.bbox_bottomleft }],
+    chunk_id: `chunk-${key}`,
+    document_id: docId,
+    score: 0.9,
+    cited: true,
+    original_document_name: originalName,
   };
 }
 
@@ -61,7 +62,7 @@ const builtSources = [
       'STAGE6_CHARLIE_MARKER',
       [1, 2]
     );
-    charlie.metadata.locations.push({
+    charlie.locations!.push({
       page_no: 2,
       char_start: 0,
       char_end: 80,
