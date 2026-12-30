@@ -52,7 +52,8 @@ class FollowUpRewriteStage(BaseStage):  # pylint: disable=too-few-public-methods
 
         # Production path: if rewriter is the no-op SimpleQueryRewriter, call the generation provider.
         if rewrite_fn is not None and not self._is_noop_rewriter(rewriter):
-            return str(rewrite_fn(prompt) or question)
+            text = str(rewrite_fn(prompt) or question)
+            return self._clean_rewrite(text) or question
 
         if not context.pipeline_id:
             # Resolution stage may not have run yet in odd test wiring; still prefer provider.
@@ -62,13 +63,33 @@ class FollowUpRewriteStage(BaseStage):  # pylint: disable=too-few-public-methods
             context.pipeline_id,
             context.user_id,
         )
+        # INV-16: close DB txn opened by config load before the model call.
+        self._end_db_transaction()
         raw = provider.generate_text(
             user_id=context.user_id,
             prompt=prompt,
             model_parameters=llm_parameters,
         )
         text = raw[0] if isinstance(raw, list) else str(raw)
-        return text.strip() or question
+        return self._clean_rewrite(text.strip() or question) or question
+
+    def _end_db_transaction(self) -> None:
+        db = getattr(self.pipeline_service, "db", None)
+        if db is None:
+            return
+        if getattr(db, "in_transaction", lambda: False)():
+            db.rollback()
+
+    @staticmethod
+    def _clean_rewrite(text: str) -> str:
+        from rag_solution.search.thinking_channels import strip_thinking_channels, thinking_channel_incomplete
+
+        if thinking_channel_incomplete(text):
+            # Drop incomplete thinking; keep anything after a closed block if present.
+            text = strip_thinking_channels(text + "</think>")
+        else:
+            text = strip_thinking_channels(text)
+        return text.strip()
 
     @staticmethod
     def _is_noop_rewriter(rewriter: object) -> bool:
