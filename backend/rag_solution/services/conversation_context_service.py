@@ -10,6 +10,7 @@ of concerns and improved testability.
 import asyncio
 import logging
 import re
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -19,6 +20,16 @@ from rag_solution.schemas.conversation_schema import ConversationContext, Conver
 from rag_solution.services.entity_extraction_service import EntityExtractionService
 
 logger = logging.getLogger(__name__)
+
+
+def _run_coro_sync(coro: Any) -> Any:
+    """Run an async coroutine from sync helpers (Py3.12+: no implicit MainThread loop)."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    coro.close()
+    raise RuntimeError("cannot run nested event loop")
 
 
 class ConversationContextService:
@@ -194,8 +205,7 @@ class ConversationContextService:
             return question
 
         # Extract entities from context
-        loop = asyncio.get_event_loop()
-        entities = loop.run_until_complete(self.extract_entities_from_context(context))
+        entities = _run_coro_sync(self.extract_entities_from_context(context))
 
         if not entities:
             return question
@@ -260,8 +270,7 @@ class ConversationContextService:
             Dictionary mapping entities to related entities
         """
         # Simple relationship extraction - in production, use advanced NLP
-        loop = asyncio.get_event_loop()
-        entities = loop.run_until_complete(self.extract_entities_from_context(context))
+        entities = _run_coro_sync(self.extract_entities_from_context(context))
 
         relationships: dict[str, list[str]] = {}
         for i, entity in enumerate(entities):
@@ -467,8 +476,7 @@ class ConversationContextService:
             Dictionary mapping entities to relevance scores
         """
         scores = {}
-        loop = asyncio.get_event_loop()
-        entities = loop.run_until_complete(self.extract_entities_from_context(context))
+        entities = _run_coro_sync(self.extract_entities_from_context(context))
         question_lower = current_question.lower()
 
         for entity in entities:
