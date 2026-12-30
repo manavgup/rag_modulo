@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session
 
 from core.config import Settings
+from core.custom_exceptions import RepositoryError
 from rag_solution.models import Base, Collection, ConversationMessage, ConversationSession, ConversationSummary, User
 from rag_solution.models.llm_provider import LLMProvider
 from rag_solution.repository.conversation_repository import ConversationRepository
@@ -140,9 +141,14 @@ class TestAtomicTurn:
             if "spec-c06-assistant-insert-failure" in str(context.original_exception):
                 failures.append(str(context.original_exception))
 
-        with pytest.raises(HTTPException) as exc:
+        # 2e calls the orchestrator directly (no HTTP wrapper); accept RepositoryError or HTTPException.
+        try:
             await _submit_turn(engine, uid, sid)
-        assert 400 <= exc.value.status_code < 600
+            pytest.fail("assistant-insert failure should not return successfully")
+        except HTTPException as exc:
+            assert 400 <= exc.status_code < 600
+        except RepositoryError:
+            pass
         # The DB fault must actually occur; do not rely on exposing SQL errors to clients.
         assert len(failures) == 1
         committed = _committed_turn(engine, sid)
