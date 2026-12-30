@@ -1021,9 +1021,10 @@ class PipelineService:
             logger.warning("No files found for collection %s", collection_id)
             return []
 
-        # Create metadata map by document_id
+        # Create metadata map by document_id (include document_id so SourceItem names resolve)
         file_metadata_by_id: dict[str, DocumentMetadata] = {
             file.document_id: DocumentMetadata(
+                document_id=str(file.document_id),
                 document_name=file.filename,
                 total_pages=file.metadata.total_pages if file.metadata else None,
                 total_chunks=file.metadata.total_chunks if file.metadata else None,

@@ -14,11 +14,13 @@ def build_sources_from_chunks(
     chunks: list[QueryResult],
     document_metadata: list[DocumentMetadata],
 ) -> tuple[list[SourceItem], list[ChunkProvenanceItem]]:
+    """Map retrieval hits to SourceItems with real filenames (never chunk UUIDs as names)."""
     meta_by_doc: dict[str, str] = {}
     for doc in document_metadata:
-        name = getattr(doc, "document_name", None) or "unknown"
-        if hasattr(doc, "document_id"):
-            meta_by_doc[str(doc.document_id)] = name  # type: ignore[attr-defined]
+        name = getattr(doc, "document_name", None) or getattr(doc, "title", None)
+        doc_id = getattr(doc, "document_id", None)
+        if doc_id and name:
+            meta_by_doc[str(doc_id)] = str(name)
 
     sources: list[SourceItem] = []
     provenance: list[ChunkProvenanceItem] = []
@@ -28,7 +30,14 @@ def build_sources_from_chunks(
         chunk = result.chunk
         doc_id = chunk.document_id or result.document_id
         doc_uuid = _coerce_document_uuid(doc_id)
-        original_name = meta_by_doc.get(str(doc_id), chunk.chunk_id or "document")
+        # Prefer collection file metadata; fall back to stored ingestion name on the chunk.
+        stored_name = None
+        if chunk.metadata is not None:
+            stored_name = getattr(chunk.metadata, "document_name", None) or getattr(chunk.metadata, "title", None)
+        original_name = meta_by_doc.get(str(doc_id)) or stored_name or "document"
+        # Never surface the chunk UUID as the human-facing document name.
+        if original_name == (chunk.chunk_id or ""):
+            original_name = meta_by_doc.get(str(doc_id)) or "document"
         page = None
         page_numbers: list[int] | None = None
         locations: list[SourceLocation] | None = None
