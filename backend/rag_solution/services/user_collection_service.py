@@ -120,5 +120,5 @@ class UserCollectionService:
             raise NotFoundError(
                 resource_type="Collection",
                 resource_id=str(collection_id),
-                message="User does not have access to this collection.",
+                identifier="User does not have access to this collection.",
             )

@@ -234,6 +234,24 @@ class FileManagementService:
         file_type, _ = guess_type(filename)
         return file_type or "application/octet-stream"
 
+    def get_document_file_path(self, collection_id: UUID4, document_id: str) -> Path:
+        """Resolve on-disk path for a file row matched by ingestion document_id."""
+        file = self.file_repository.get_file_by_document_id(collection_id, document_id)
+        if not file.file_path:
+            raise NotFoundError(resource_type="File", resource_id=document_id)
+        file_path = Path(file.file_path).resolve()
+        storage_root = Path(self.settings.file_storage_path).resolve()
+        if not file_path.is_relative_to(storage_root):
+            logger.error(
+                "Security alert: document %s path outside storage root: %s",
+                document_id,
+                file_path,
+            )
+            raise NotFoundError(resource_type="File", resource_id=document_id)
+        if not file_path.exists():
+            raise NotFoundError(resource_type="File", resource_id=document_id)
+        return file_path
+
     def get_file_path(self, collection_id: UUID4, filename: str) -> Path:
         try:
             logger.info(f"Getting file path for {filename} in collection {collection_id}")

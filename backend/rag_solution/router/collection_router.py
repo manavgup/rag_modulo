@@ -1,6 +1,7 @@
 """Collection router for managing collection-related API endpoints."""
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
@@ -11,7 +12,7 @@ from core.config import Settings, get_settings
 from core.custom_exceptions import NotFoundError, ValidationError
 from core.logging_utils import get_logger
 from core.mock_auth import ensure_mock_user_exists
-from rag_solution.core.exceptions import AlreadyExistsError
+from rag_solution.core.exceptions import AlreadyExistsError, NotFoundError as ServiceNotFoundError
 from rag_solution.file_management.database import get_db
 from rag_solution.schemas.collection_schema import CollectionInput, CollectionOutput
 from rag_solution.schemas.file_schema import DocumentDelete, FileMetadata, FileOutput
@@ -402,6 +403,55 @@ def get_collection_questions(
         raise HTTPException(status_code=404, detail=str(e)) from e
     except Exception as e:
         logger.error("Error getting questions for collection %s: %s", str(collection_id), str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@router.get(
+    "/{collection_id}/documents/{document_id}/content",
+    summary="Fetch original document bytes by document_id",
+    description="Authorized download of the ingested file for source viewer (optional page query hint).",
+    response_class=FileResponse,
+    responses={
+        200: {"description": "Document content returned"},
+        404: {"description": "Not found or no access"},
+        401: {"description": "Not authenticated"},
+    },
+)
+def get_document_content(
+    request: Request,
+    collection_id: UUID4,
+    document_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    page: int | None = None,
+) -> FileResponse:
+    """Return original file bytes for an ingested document (S01: collection access before bytes)."""
+    try:
+        current_user = request.state.user
+        user_id = current_user.get("uuid")
+        if not user_id:
+            raise HTTPException(status_code=401, detail="User not authenticated")
+
+        user_uuid = user_id if isinstance(user_id, UUID) else UUID(str(user_id))
+        user_collection_service = UserCollectionService(db)
+        user_collection_service.verify_user_access(user_uuid, collection_id)
+
+        service = FileManagementService(db, settings)
+        file_record = service.file_repository.get_file_by_document_id(collection_id, document_id)
+        file_path = service.get_document_file_path(collection_id, document_id)
+        media_type = service.determine_file_type(file_record.filename or file_path.name)
+        headers = {}
+        if page is not None and page > 0:
+            headers["X-Source-Viewer-Page"] = str(page)
+        return FileResponse(path=file_path, filename=file_record.filename, media_type=media_type, headers=headers)
+    except (NotFoundError, ServiceNotFoundError) as e:
+        logger.error("Not found fetching document content: %s", str(e))
+        detail = getattr(e, "message", None) or str(e)
+        raise HTTPException(status_code=404, detail=detail) from e
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error fetching document %s: %s", document_id, str(e))
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
