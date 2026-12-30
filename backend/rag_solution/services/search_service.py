@@ -61,6 +61,8 @@ def handle_search_errors(func: Callable[..., Any]) -> Callable[..., Any]:
     async def wrapper(*args: Any, **kwargs: Any) -> Any:
         try:
             return await func(*args, **kwargs)
+        except HTTPException:
+            raise
         except NotFoundError as e:
             logger.error("Resource not found: %s", e)
             raise HTTPException(status_code=404, detail=str(e)) from e
@@ -418,12 +420,20 @@ class SearchService:
         """Validate search input parameters."""
         if not search_input.question or not search_input.question.strip():
             raise ValidationError("Query cannot be empty")
-        from rag_solution.search.model_profile import GenerationMode, profile_for_runtime, question_exceeds_profile_context
+        from rag_solution.search.model_profile import (
+            GenerationMode,
+            profile_for_runtime,
+            question_exceeds_profile_context,
+        )
         from rag_solution.search.tokenizer_loader import load_generation_tokenizer
 
         profile = profile_for_runtime(self.settings)
-        mode = GenerationMode.fast
-        if search_input.config_metadata and search_input.config_metadata.get("generation_mode") == "deep":
+        mode = search_input.generation_mode or GenerationMode.fast
+        if (
+            mode == GenerationMode.fast
+            and search_input.config_metadata
+            and search_input.config_metadata.get("generation_mode") == "deep"
+        ):
             mode = GenerationMode.deep
         tokenizer = load_generation_tokenizer(profile)
         if question_exceeds_profile_context(profile, tokenizer, search_input.question, mode):
@@ -535,7 +545,64 @@ class SearchService:
         self._validate_search_input(search_input)
         self._validate_collection_access(search_input.collection_id, search_input.user_id)
 
-        return await self._search_with_pipeline(search_input)
+        config = search_input.config_metadata or {}
+        if config.get("cot_enabled"):
+            return await self._search_with_pipeline(search_input)
+
+        from rag_solution.search.pipeline import SearchPipeline, build_pipeline_request_from_search_input
+
+        request, cfg = build_pipeline_request_from_search_input(search_input, self.settings)
+        pipeline = SearchPipeline(self.settings, self.pipeline_service, self)
+        response = await pipeline.run(request, cfg)
+        return self.search_output_from_response(response)
+
+    def build_output_from_context(self, result_context: SearchContext, executor: PipelineExecutor) -> SearchOutput:
+        """Build SearchOutput from a completed SearchContext (target pipeline)."""
+        cleaned_answer = self._clean_generated_answer(result_context.generated_answer or "")
+        cot_output_dict = result_context.cot_output.model_dump() if result_context.cot_output else None
+
+        from rag_solution.search.inline_citations import validate_inline_citations
+        from rag_solution.search.source_builder import build_sources_from_chunks
+
+        sources, chunk_provenance = build_sources_from_chunks(
+            result_context.query_results or [],
+            result_context.document_metadata or [],
+        )
+        cleaned_answer, sources = validate_inline_citations(cleaned_answer, sources)
+
+        return SearchOutput(
+            answer=cleaned_answer,
+            documents=result_context.document_metadata,
+            query_results=result_context.query_results,
+            rewritten_query=result_context.rewritten_query,
+            evaluation=result_context.evaluation,
+            execution_time=result_context.execution_time,
+            cot_output=cot_output_dict,
+            token_warning=result_context.token_warning,
+            structured_answer=result_context.structured_answer,
+            sources=sources,
+            chunk_provenance=chunk_provenance,
+            metadata={
+                "pipeline_architecture": "target_search_pipeline",
+                "stages_executed": executor.get_stage_names(),
+                **result_context.metadata,
+            },
+        )
+
+    def search_output_from_response(self, response: "SearchResponse") -> SearchOutput:
+        from rag_solution.search.response_schema import SearchResponse
+
+        assert isinstance(response, SearchResponse)
+        return SearchOutput(
+            answer=response.answer,
+            documents=[],
+            query_results=[],
+            rewritten_query=response.rewritten_question,
+            execution_time=response.execution_time,
+            sources=response.sources,
+            chunk_provenance=response.chunk_provenance,
+            metadata={"generation_mode": response.generation_mode.value},
+        )
 
     async def _search_with_pipeline(self, search_input: SearchInput) -> SearchOutput:
         """New stage-based pipeline architecture (Week 4).

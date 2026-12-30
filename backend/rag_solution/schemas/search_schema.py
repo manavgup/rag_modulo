@@ -6,6 +6,7 @@ from pydantic import UUID4, BaseModel, ConfigDict
 
 from rag_solution.schemas.llm_usage_schema import TokenWarning
 from rag_solution.schemas.structured_output_schema import StructuredAnswer
+from rag_solution.search.model_profile import GenerationMode
 from rag_solution.search.response_schema import ChunkProvenanceItem, SourceItem
 from vectordbs.data_types import DocumentMetadata, QueryResult
 
@@ -27,6 +28,7 @@ class SearchInput(BaseModel):
     collection_id: UUID4
     user_id: UUID4
     config_metadata: dict[str, Any] | None = None
+    generation_mode: GenerationMode | None = None
 
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
