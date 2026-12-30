@@ -34,11 +34,6 @@ def text_answer(response: dict) -> str:
 
 
 class TestSecurityBoundary:
-    @pytest.mark.xfail(
-        reason="S01: chat writes user message before collection access is checked",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_revoked_collection_access_denied_before_any_side_effect(self, search_harness):
         h = search_harness
         h.collection_service.get_user_collections.return_value = []

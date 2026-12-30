@@ -85,10 +85,6 @@ KNOWN_SKIPS = {
         "test_legacy_process_endpoint_is_not_callable",
     ),
     (
-        "tests.unit.spec.test_search_simple_architecture.TestSecurityBoundary",
-        "test_revoked_collection_access_denied_before_any_side_effect",
-    ),
-    (
         "tests.unit.spec.test_chain_of_thought_target_architecture.TestReasoningCompanion",
         "test_default_fast_does_not_invoke_legacy_chain_for_complex_question",
     ),
