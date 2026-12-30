@@ -5,11 +5,15 @@ from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from rag_solution.core.dependencies import (
     AuthenticatedUser,
+    get_collection_service,
     get_conversation_repository,
     get_current_user,
     get_db,
@@ -17,13 +21,22 @@ from rag_solution.core.dependencies import (
     require_authenticated_user,
     require_owned_session,
 )
+from rag_solution.models.collection import Collection
+from rag_solution.models.conversation import ConversationSession
+from rag_solution.models.file import File
+from rag_solution.models.user import User
+from rag_solution.models.user_collection import UserCollection
+from rag_solution.repository.collection_repository import CollectionRepository
+from rag_solution.repository.conversation_repository import ConversationRepository
 from rag_solution.router.conversation_router import router
+from rag_solution.schemas.collection_schema import CollectionStatus
 from rag_solution.schemas.conversation_schema import (
     ConversationMessageOutput,
     MessageRole,
     MessageType,
 )
 from rag_solution.search.response_schema import SearchResponse
+from rag_solution.services.collection_service import CollectionService
 
 
 @pytest.mark.unit
@@ -88,6 +101,10 @@ class TestConversationMessagesPostRoute:
         app.dependency_overrides[get_search_pipeline] = lambda: mock_pipeline
         app.dependency_overrides[get_conversation_repository] = lambda: mock_repo
         app.dependency_overrides[get_db] = lambda: mock_db
+        app.dependency_overrides[get_collection_service] = lambda: Mock(
+            get_collection=Mock(return_value=Mock(id=mock_session.collection_id, status=CollectionStatus.COMPLETED)),
+            user_can_query=Mock(return_value=True),
+        )
         return app
 
     @pytest.fixture
@@ -121,23 +138,64 @@ class TestConversationMessagesPostRoute:
         mock_pipeline.run.assert_awaited_once()
         mock_repo.save_turn.assert_called_once()
 
-    def test_post_messages_returns_404_when_user_does_not_own_session(
-        self, session_id, user_id, mock_pipeline, mock_repo
-    ):
+    def test_post_messages_returns_404_when_user_does_not_own_session(self, mock_pipeline):
+        """Real require_owned_session loads the session row and rejects a non-owner."""
+        engine = create_engine(
+            "sqlite+pysqlite://",
+            poolclass=StaticPool,
+            connect_args={"check_same_thread": False},
+        )
+        for table in (
+            User.__table__,
+            Collection.__table__,
+            UserCollection.__table__,
+            File.__table__,
+            ConversationSession.__table__,
+        ):
+            table.create(engine, checkfirst=True)
+
+        owner_id, other_id, collection_id, session_id = uuid4(), uuid4(), uuid4(), uuid4()
+        session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+        db = session_factory()
+        db.add_all(
+            [
+                User(id=owner_id, ibm_id="owner", email="owner@example.test", name="Owner"),
+                User(id=other_id, ibm_id="other", email="other@example.test", name="Other"),
+                Collection(
+                    id=collection_id,
+                    name="Owned collection",
+                    vector_db_name="owned_fixture",
+                    status=CollectionStatus.COMPLETED,
+                    is_private=True,
+                ),
+                UserCollection(user_id=owner_id, collection_id=collection_id),
+                ConversationSession(
+                    id=session_id,
+                    user_id=owner_id,
+                    collection_id=collection_id,
+                    session_name="Owner session",
+                ),
+            ]
+        )
+        db.commit()
+
+        collection_service = CollectionService.__new__(CollectionService)
+        collection_service.db = db
+        collection_service.collection_repository = CollectionRepository(db)
+        repo = ConversationRepository(db)
+
         app = FastAPI()
         app.include_router(router)
-        mock_db = Mock()
-        mock_db.rollback = Mock()
 
-        async def deny_owned_session():
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+        def override_db():
+            yield db
 
-        app.dependency_overrides[get_current_user] = lambda: {"uuid": str(user_id)}
-        app.dependency_overrides[require_authenticated_user] = lambda: AuthenticatedUser(user_id=user_id)
-        app.dependency_overrides[require_owned_session] = deny_owned_session
+        app.dependency_overrides[get_db] = override_db
+        app.dependency_overrides[get_current_user] = lambda: {"uuid": str(other_id)}
+        app.dependency_overrides[require_authenticated_user] = lambda: AuthenticatedUser(user_id=other_id)
+        app.dependency_overrides[get_collection_service] = lambda: collection_service
         app.dependency_overrides[get_search_pipeline] = lambda: mock_pipeline
-        app.dependency_overrides[get_conversation_repository] = lambda: mock_repo
-        app.dependency_overrides[get_db] = lambda: mock_db
+        app.dependency_overrides[get_conversation_repository] = lambda: repo
 
         client = TestClient(app)
         response = client.post(
@@ -149,6 +207,7 @@ class TestConversationMessagesPostRoute:
                 "message_type": MessageType.QUESTION.value,
             },
         )
-        assert response.status_code in (403, 404)
+        assert response.status_code == 404
         mock_pipeline.run.assert_not_called()
-        mock_repo.save_turn.assert_not_called()
+        db.close()
+        engine.dispose()
