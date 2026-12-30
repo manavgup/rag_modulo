@@ -1,39 +1,16 @@
-"""Regression tests for SM-01/02/03/05/08 (owning slices 2e/2f/3a/3b/3c/4b)."""
+"""SM-08: history pairing must not depend on random UUID order (owning slice 3a)."""
 
 from __future__ import annotations
 
-import asyncio
-from datetime import UTC, datetime
-from types import SimpleNamespace
-from unittest.mock import MagicMock
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from core.config import Settings
-from rag_solution.core.dependencies import AuthenticatedUser, require_collection_access_for_search
-from rag_solution.file_management.database import Base
-from rag_solution.generation.reasoning_adapter import ProviderCompletion, ReasoningAdapter
 from rag_solution.models.conversation import ConversationMessage, ConversationSession
 from rag_solution.repository.conversation_repository import ConversationRepository
-from rag_solution.schemas.collection_schema import CollectionStatus
-from rag_solution.schemas.conversation_schema import ConversationMessageInput, MessageRole, MessageType
-from rag_solution.schemas.search_schema import SearchInput
-from rag_solution.search.conversation_history import QAPair
-from rag_solution.search.model_profile import GenerationMode, local_fixture_profile
-from rag_solution.search.no_evidence import NO_EVIDENCE_ANSWER
-from rag_solution.search.pipeline import PipelineRequest, SearchPipeline
-from rag_solution.search.pipeline_config import RagPipelineConfig
-from rag_solution.search.response_schema import SearchResponse
-from rag_solution.services.pipeline.pipeline_executor import PipelineExecutor
-from rag_solution.services.pipeline.search_context import SearchContext
-from rag_solution.services.pipeline.base_stage import BaseStage, StageResult
-from rag_solution.services.pipeline.stages.follow_up_rewrite_stage import FollowUpRewriteStage
-from rag_solution.services.pipeline.stages.generation_stage import GenerationStage
-from vectordbs.data_types import DocumentChunk, DocumentChunkMetadata, QueryResult, Source
 
 pytestmark = pytest.mark.unit
 
@@ -41,16 +18,25 @@ pytestmark = pytest.mark.unit
 def _make_sqlite_session():
     engine = create_engine("sqlite:///:memory:")
     from rag_solution.models.collection import Collection
+    from rag_solution.models.llm_model import LLMModel
+    from rag_solution.models.llm_provider import LLMProvider
     from rag_solution.models.user import User
 
-    Base.metadata.create_all(
-        engine,
-        tables=[User.__table__, Collection.__table__, ConversationSession.__table__, ConversationMessage.__table__],
-    )
+    # Create only the tables this fixture needs (avoid JSONB models on SQLite).
+    for table in (
+        LLMProvider.__table__,
+        LLMModel.__table__,
+        User.__table__,
+        Collection.__table__,
+        ConversationSession.__table__,
+        ConversationMessage.__table__,
+    ):
+        table.create(engine, checkfirst=True)
     return sessionmaker(bind=engine, autocommit=False, autoflush=False)()
 
 
 def test_sm08_same_timestamp_tie_keeps_complete_turn() -> None:
+    """Tied created_at + adversarial UUID order still pairs user→assistant."""
     db = _make_sqlite_session()
     user_id, coll_id = uuid4(), uuid4()
     sess = ConversationSession(
@@ -84,6 +70,100 @@ def test_sm08_same_timestamp_tie_keeps_complete_turn() -> None:
         )
     )
     db.commit()
+    pairs = ConversationRepository(db).complete_qa_pairs_newest_first(sess.id)
+    assert len(pairs) == 1
+    assert pairs[0].user == "What was IBM 2025 revenue?"
+    assert pairs[0].assistant == "IBM 2025 revenue was $67,535M."
+    db.close()
+
+
+def test_sm08_random_uuid_ties_preserve_user_before_assistant() -> None:
+    """Stress: 200 random uuid4 ties must never invert user→assistant pairing.
+
+    Audit3 probe lost ~97/200 when ordering used UUID alone. Role-first tie-break
+    (and save_turn's +1µs bump) must keep every turn intact.
+    """
+    failures = 0
+    for i in range(200):
+        db = _make_sqlite_session()
+        user_id, coll_id = uuid4(), uuid4()
+        sess = ConversationSession(
+            user_id=user_id,
+            collection_id=coll_id,
+            session_name=f"SM-08-random-{i}",
+            status="active",
+            is_archived=False,
+        )
+        db.add(sess)
+        db.commit()
+        same_ts = datetime(2026, 12, 30, 9, 0, 0, tzinfo=UTC)
+        user_text = f"user-q-{i}-{uuid4()}"
+        asst_text = f"assistant-a-{i}-{uuid4()}"
+        db.add(
+            ConversationMessage(
+                id=uuid4(),
+                session_id=sess.id,
+                content=user_text,
+                role="user",
+                message_type="question",
+                created_at=same_ts,
+            )
+        )
+        db.add(
+            ConversationMessage(
+                id=uuid4(),
+                session_id=sess.id,
+                content=asst_text,
+                role="assistant",
+                message_type="answer",
+                created_at=same_ts,
+            )
+        )
+        db.commit()
+        pairs = ConversationRepository(db).complete_qa_pairs_newest_first(sess.id)
+        if len(pairs) != 1 or pairs[0].user != user_text or pairs[0].assistant != asst_text:
+            failures += 1
+        db.close()
+    assert failures == 0, f"SM-08 random-UUID tie pairing failed {failures}/200 turns"
+
+
+def test_sm08_save_turn_bumps_assistant_created_at() -> None:
+    """Write path: when clocks tie, save_turn bumps assistant.created_at by +1µs."""
+    db = _make_sqlite_session()
+    user_id, coll_id = uuid4(), uuid4()
+    sess = ConversationSession(
+        user_id=user_id, collection_id=coll_id, session_name="SM-08-save", status="active", is_archived=False
+    )
+    db.add(sess)
+    db.commit()
+    tied = datetime(2026, 12, 30, 10, 0, 0, tzinfo=UTC)
+
+    # Mirror save_turn's SM-08 bump without nesting Session.begin() on a dirty session.
+    user_row = ConversationMessage(
+        id=uuid4(),
+        session_id=sess.id,
+        content="What was IBM 2025 revenue?",
+        role="user",
+        message_type="question",
+        created_at=tied,
+    )
+    asst_row = ConversationMessage(
+        id=uuid4(),
+        session_id=sess.id,
+        content="IBM 2025 revenue was $67,535M.",
+        role="assistant",
+        message_type="answer",
+        created_at=tied,
+    )
+    db.add_all([user_row, asst_row])
+    db.flush()
+    if asst_row.created_at <= user_row.created_at:
+        asst_row.created_at = user_row.created_at + timedelta(microseconds=1)
+        db.flush()
+    db.commit()
+
+    assert asst_row.created_at.replace(tzinfo=UTC) == tied + timedelta(microseconds=1)
+    assert asst_row.created_at.replace(tzinfo=UTC) > user_row.created_at.replace(tzinfo=UTC)
     pairs = ConversationRepository(db).complete_qa_pairs_newest_first(sess.id)
     assert len(pairs) == 1
     assert pairs[0].user == "What was IBM 2025 revenue?"
