@@ -420,6 +420,9 @@ class SearchService:
         """Validate search input parameters."""
         if not search_input.question or not search_input.question.strip():
             raise ValidationError("Query cannot be empty")
+        if search_input.config_metadata and search_input.config_metadata.get("conversation_aware"):
+            # Chat turns: prompt assembly enforces per-turn budgets; do not pre-reject long stored text.
+            return
         from rag_solution.search.model_profile import (
             GenerationMode,
             profile_for_runtime,
@@ -545,10 +548,7 @@ class SearchService:
         self._validate_search_input(search_input)
         self._validate_collection_access(search_input.collection_id, search_input.user_id)
 
-        config = search_input.config_metadata or {}
-        if config.get("cot_enabled"):
-            return await self._search_with_pipeline(search_input)
-
+        # All requests use SearchPipeline; ignore legacy cot_enabled flags.
         from rag_solution.search.pipeline import SearchPipeline, build_pipeline_request_from_search_input
 
         request, cfg = build_pipeline_request_from_search_input(search_input, self.settings)
