@@ -1,5 +1,3 @@
-import * as pdfjs from 'pdfjs-dist';
-
 export interface PdfBBox {
   l: number;
   t: number;
@@ -69,18 +67,21 @@ export async function expandHighlightsWithTextLayer(
     if (!item.str.trim()) {
       continue;
     }
-    const tx = (
-      pdfjs as { Util: { transform: (m1: number[], m2: number[]) => number[] } }
-    ).Util.transform(viewport.transform, item.transform);
-    const fontHeight = item.height ?? (Math.hypot(tx[1], tx[3]) || 11);
-    const width = item.width ?? 0;
-    const x = tx[4];
-    const y = tx[5];
+    const itemHeight = item.height ?? 11;
+    const itemWidth = item.width ?? 0;
+    const baseX = item.transform[4];
+    const baseY = item.transform[5];
+    const [vx1, vy1, vx2, vy2] = viewport.convertToViewportRectangle([
+      baseX,
+      baseY - itemHeight,
+      baseX + itemWidth,
+      baseY,
+    ]);
     const itemRect: OverlayRect = {
-      left: x,
-      top: y - fontHeight,
-      width,
-      height: fontHeight,
+      left: Math.min(vx1, vx2),
+      top: Math.min(vy1, vy2),
+      width: Math.abs(vx2 - vx1),
+      height: Math.abs(vy2 - vy1),
     };
     const horizontalOverlap =
       Math.min(expanded.left + expanded.width, itemRect.left + itemRect.width) >
@@ -91,7 +92,7 @@ export async function expandHighlightsWithTextLayer(
     const gapBelow = itemRect.top - (expanded.top + expanded.height);
     if (
       intersects(expanded, itemRect) ||
-      (horizontalOverlap && gapBelow >= -3 && gapBelow <= 28)
+      (horizontalOverlap && gapBelow >= -3 && gapBelow <= 36)
     ) {
       const next = unionRect(expanded, itemRect);
       if (
