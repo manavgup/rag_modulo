@@ -12,7 +12,8 @@ from core.config import Settings, get_settings
 from core.custom_exceptions import NotFoundError, ValidationError
 from core.logging_utils import get_logger
 from core.mock_auth import ensure_mock_user_exists
-from rag_solution.core.exceptions import AlreadyExistsError, NotFoundError as ServiceNotFoundError
+from rag_solution.core.exceptions import AlreadyExistsError
+from rag_solution.core.exceptions import NotFoundError as ServiceNotFoundError
 from rag_solution.file_management.database import get_db
 from rag_solution.schemas.collection_schema import CollectionInput, CollectionOutput
 from rag_solution.schemas.file_schema import DocumentDelete, FileMetadata, FileOutput
