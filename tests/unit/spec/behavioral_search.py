@@ -18,21 +18,21 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from rag_solution.core.dependencies import (
+    get_collection_service,
     get_conversation_service,
     get_current_user,
-    get_message_processing_orchestrator,
+    get_search_pipeline,
     get_search_service,
 )
 from rag_solution.models import Base, Collection, ConversationMessage, ConversationSession, ConversationSummary, User
 from rag_solution.models.llm_model import LLMModel
 from rag_solution.models.llm_provider import LLMProvider
+from rag_solution.file_management.database import get_db
 from rag_solution.repository.conversation_repository import ConversationRepository
 from rag_solution.router.conversation_router import router as conversation_router
 from rag_solution.router.search_router import router as search_router
 from rag_solution.schemas.collection_schema import CollectionStatus
-from rag_solution.services.conversation_context_service import ConversationContextService
 from rag_solution.services.conversation_service import ConversationService
-from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
 from rag_solution.services.pipeline_service import PipelineService
 from rag_solution.services.prompt_template_service import PromptTemplateService
 from rag_solution.services.search_service import SearchService
@@ -99,7 +99,7 @@ class SearchHarness:
                 "metadata": metadata,
             },
         )
-        assert response.status_code in (200, 201), response.text
+        assert response.status_code in (200, 201), f"chat returned {response.status_code}: {response.text}"
         return response.json()
 
     def search(self, question: str, *, config: dict | None = None, **options):
@@ -179,6 +179,7 @@ def search_harness() -> Iterator[SearchHarness]:
             rag_debug_write_files=False,
             rag_prompt_template="EVIDENCE:\n{context}\nQUESTION:\n{question}",
             max_context_length=1024,
+            search_model_profile="local_fixture",
         )
         templates = PromptTemplateService(db)
         templates.repository = Mock()
@@ -186,7 +187,14 @@ def search_harness() -> Iterator[SearchHarness]:
         templates.repository.get_by_id.return_value = template
         provider = Mock()
         provider.generate_text = Mock(return_value="Grounded fixture answer.")
-        rewriter = Mock(side_effect=lambda query: query)
+
+        def _fixture_rewrite(query: str) -> str:
+            """Simulate a rewrite model: return the Follow-up line from the rewrite prompt."""
+            if "Follow-up:" in query:
+                return query.rsplit("Follow-up:", 1)[-1].split("Rewritten search query:", 1)[0].strip()
+            return query
+
+        rewriter = Mock(side_effect=_fixture_rewrite)
         corpus = [
             result_for(FISCAL_2024, "atlas-24"),
             result_for(FISCAL_2025, "atlas-25"),
@@ -196,6 +204,11 @@ def search_harness() -> Iterator[SearchHarness]:
         collection_service = Mock()
         collection_service.get_collection.return_value = collection
         collection_service.get_user_collections.return_value = [collection]
+
+        def _user_can_query(user_id, collection_id):
+            return collection_id in {row.id for row in collection_service.get_user_collections(user_id)}
+
+        collection_service.user_can_query = _user_can_query
         with patch("rag_solution.services.pipeline_service.VectorStoreFactory") as vector_factory:
             pipeline = PipelineService(db, settings, prompt_template_service=templates)
             vector_factory.return_value.get_datastore.assert_called_once_with("milvus")
@@ -211,8 +224,6 @@ def search_harness() -> Iterator[SearchHarness]:
             ]
         )
 
-        llm_provider_service = Mock()
-        llm_provider_service.get_user_provider.return_value = None
         search_service = SearchService(db, settings, pipeline_service=pipeline)
         search_service._collection_service = collection_service
         # Old legacy CoT is not exercised by ordinary fast fixture requests.
@@ -221,23 +232,23 @@ def search_harness() -> Iterator[SearchHarness]:
         cot.execute_chain_of_thought = AsyncMock()
         search_service._chain_of_thought_service = cot
 
-        repo = ConversationRepository(db)
-        entity_service = Mock()
-        entity_service.extract_entities = AsyncMock(return_value=[])
-        context = ConversationContextService(db, settings, entity_service)
-        token_tracking = Mock()
-        token_tracking.check_usage_warning = AsyncMock(return_value=None)
-        orchestrator = MessageProcessingOrchestrator(
-            db, settings, repo, search_service, context, token_tracking, llm_provider_service
-        )
-        conversation = ConversationService(db, settings, repo, Mock())
+        conversation = ConversationService(db, settings, ConversationRepository(db), Mock())
         app = FastAPI()
         app.include_router(conversation_router)
         app.include_router(search_router)
+        def override_db():
+            yield db
+
+        app.dependency_overrides[get_db] = override_db
         app.dependency_overrides[get_current_user] = lambda: {"uuid": str(user_id)}
+        app.dependency_overrides[get_collection_service] = lambda: collection_service
         app.dependency_overrides[get_conversation_service] = lambda: conversation
-        app.dependency_overrides[get_message_processing_orchestrator] = lambda: orchestrator
         app.dependency_overrides[get_search_service] = lambda: search_service
+        from rag_solution.search.pipeline import SearchPipeline
+
+        app.dependency_overrides[get_search_pipeline] = lambda: SearchPipeline(
+            settings, pipeline, search_service
+        )
         with TestClient(app) as client:
             yield SearchHarness(
                 client,

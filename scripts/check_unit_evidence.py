@@ -82,10 +82,6 @@ KNOWN_SKIPS = {
     ),
     (
         "tests.unit.spec.test_search_simple_architecture.TestPromptBudget",
-        "test_current_question_over_context_window_is_rejected_without_generation",
-    ),
-    (
-        "tests.unit.spec.test_search_simple_architecture.TestPromptBudget",
         "test_final_prompt_fits_context_and_does_not_split_oversized_chunk",
     ),
     (
