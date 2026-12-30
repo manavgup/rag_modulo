@@ -68,7 +68,7 @@ jq -n \
     --arg acceptance_step "${ACCEPTANCE_STATUS}" \
     --arg teardown "${TEARDOWN_STATUS}" \
     --arg destroy "${DESTROY_OUTCOME}" \
-    --argjson screenshots "$(count_files "${EVIDENCE_DIR}/screenshots" '*.jpg')" \
+    --argjson screenshots "$(( $(count_files "${EVIDENCE_DIR}/screenshots" '*.jpg') + $(count_files "${EVIDENCE_DIR}/screenshots" '*.png') ))" \
     --argjson searches "$(count_files "${EVIDENCE_DIR}/searches" '*.json')" \
     --slurpfile acceptance "${EVIDENCE_DIR}/.acceptance.tmp" \
     --slurpfile checks "${EVIDENCE_DIR}/.teardown.tmp" \
