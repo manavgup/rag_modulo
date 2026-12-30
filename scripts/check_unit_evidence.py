@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-MINIMUM_PASSES = 2325
+MINIMUM_PASSES = 2326
 DEPRECATION = "tests.unit.services.test_conversation_service_deprecation"
 PERFORMANCE = "tests.unit.services.test_conversation_service_performance"
 # Spec acceptance xfails (docs/specs/search-target-architecture.md, PR #906).
@@ -47,10 +47,6 @@ KNOWN_SKIPS = {
             "test_get_session_response_time_under_5ms",
             "test_cached_entities_performance_improvement",
         )
-    ),
-    (
-        "tests.unit.spec.test_search_simple_architecture.TestRetiredProcessRoutes",
-        "test_legacy_process_endpoint_is_not_callable",
     ),
     (
         "tests.unit.spec.test_chain_of_thought_target_architecture.TestReasoningCompanion",
