@@ -15,6 +15,7 @@ from pymilvus import Collection, CollectionSchema, DataType, FieldSchema, Milvus
 
 from core.config import Settings, get_settings
 
+from .chunk_location_codec import apply_decoded_location, decode_chunk_location, encode_chunk_location
 from .data_types import (
     CollectionConfig,
     Document,
@@ -64,6 +65,7 @@ def _create_schema(settings: Settings) -> list[FieldSchema]:
         FieldSchema(name="source", dtype=DataType.VARCHAR, max_length=20),
         FieldSchema(name="page_number", dtype=DataType.INT64),
         FieldSchema(name="chunk_number", dtype=DataType.INT64),
+        FieldSchema(name="chunk_location_json", dtype=DataType.VARCHAR, max_length=65535),
     ]
 
 
@@ -318,6 +320,7 @@ class MilvusStore(VectorStore):
             page_numbers = []
             chunk_numbers = []
             document_names = []
+            chunk_location_jsons = []
 
             for chunk in chunks:
                 document_ids.append(chunk.document_id or "")
@@ -333,6 +336,7 @@ class MilvusStore(VectorStore):
                 )
                 # Extract document name from metadata if available
                 document_names.append(getattr(chunk.metadata, "title", "") if chunk.metadata else "")
+                chunk_location_jsons.append(encode_chunk_location(chunk.metadata))
 
             # Insert data
             collection.insert(
@@ -345,6 +349,7 @@ class MilvusStore(VectorStore):
                     sources,
                     page_numbers,
                     chunk_numbers,
+                    chunk_location_jsons,
                 ]
             )
 
@@ -511,6 +516,7 @@ class MilvusStore(VectorStore):
                     "page_number",
                     "chunk_number",
                     "document_name",
+                    "chunk_location_json",
                 ],
             )
 
@@ -740,18 +746,25 @@ class MilvusStore(VectorStore):
             source = getattr(entity, "source", "OTHER")
             page_number = getattr(entity, "page_number", 0)
             chunk_number = getattr(entity, "chunk_number", 0)
+            location_raw = getattr(entity, "chunk_location_json", None)
+
+            base_metadata = DocumentChunkMetadata(
+                source=Source(source.lower().replace("source.", "") if source else "other"),
+                document_id=document_id,
+                page_number=page_number if page_number else None,
+                chunk_number=chunk_number,
+            )
+            metadata = apply_decoded_location(base_metadata, location_raw)
+            if metadata.page_numbers is None and decode_chunk_location(location_raw)["page_numbers"] is None:
+                if page_number:
+                    metadata = metadata.model_copy(update={"page_numbers": [int(page_number)]})
 
             # Create DocumentChunkWithScore
             chunk = DocumentChunkWithScore(
                 chunk_id=chunk_id,
                 text=text,
                 embeddings=None,  # Milvus doesn't return embeddings in search results
-                metadata=DocumentChunkMetadata(
-                    source=Source(source.lower().replace("source.", "") if source else "other"),
-                    document_id=document_id,
-                    page_number=page_number,
-                    chunk_number=chunk_number,
-                ),
+                metadata=metadata,
                 document_id=document_id,
                 score=float(hit.score),
             )
