@@ -1,6 +1,7 @@
 name: Cloud E2E Acceptance
 
 on:
+  # Manual only — never auto-start paid cloud on push (Stage 7 prep).
   workflow_dispatch:
     inputs:
       skip_aws:
@@ -15,15 +16,6 @@ on:
         description: "Stage 7: one collection with IBM 2024/2025 + RBC 2025"
         type: boolean
         default: true
-  push:
-    branches:
-      - "cursor/cloud-e2e-acceptance-*"
-      - "cursor/stage-7-cloud-e2e-aws-*"
-    paths:
-      - ".github/workflows/cloud-e2e-acceptance.yml"
-      - "cloud-e2e/**"
-      - "backend/**"
-      - "frontend/**"
 
 concurrency:
   group: cloud-e2e-${{ github.ref }}
@@ -46,7 +38,7 @@ env:
 jobs:
   aws-e2e:
     name: AWS E2E
-    if: ${{ !inputs.skip_aws }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_aws != true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     environment: rag-cloud-e2e
@@ -278,7 +270,8 @@ jobs:
 
   azure-e2e:
     name: Azure E2E
-    if: ${{ !inputs.skip_azure }}
+    # Stage 7 is AWS-only unless an operator explicitly sets skip_azure=false.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_azure == false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     environment: rag-cloud-e2e
