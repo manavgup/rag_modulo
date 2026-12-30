@@ -10,17 +10,23 @@ WORKDIR /app
 
 # Copy package files first for better layer caching
 COPY package*.json ./
+COPY scripts/ ./scripts/
 
 # Install all dependencies (including dev) for build
+# postinstall copies pdf.worker.min.mjs into public/ for SourcePdfViewer
 RUN npm ci && npm cache clean --force
 
 # Copy source code
 COPY src/ ./src/
 COPY public/ ./public/
+COPY scripts/copy-pdf-worker.cjs ./scripts/copy-pdf-worker.cjs
 COPY tailwind.config.js ./
 COPY postcss.config.js ./
 COPY tsconfig.json ./
 COPY default.conf ./
+
+# Ensure pdf.js worker is present in the image before CRA build
+RUN node scripts/copy-pdf-worker.cjs
 
 # Build the application
 RUN npm run build
