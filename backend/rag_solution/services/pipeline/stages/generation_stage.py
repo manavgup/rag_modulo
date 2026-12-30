@@ -142,6 +142,13 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
         fmt = getattr(rag_template, "template_format", None) or getattr(settings, "rag_prompt_template", None)
         template_view = PromptTemplateView(template_format=str(fmt or "EVIDENCE:\n{context}\nQUESTION:\n{question}"))
         mode = GenerationMode.fast
+        from rag_solution.search.conversation_history import QAPair
+
+        history_pairs: list[QAPair] = []
+        if context.search_input.config_metadata:
+            for item in context.search_input.config_metadata.get("history_pairs", []):
+                history_pairs.append(QAPair.model_validate(item))
+
         candidates = list(context.query_results)
         strategy = getattr(rag_template, "context_strategy", None)
         if isinstance(strategy, dict) and strategy.get("max_chunks"):
@@ -151,12 +158,14 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
             tokenizer=tokenizer,
             template=template_view,
             original_question=context.search_input.question,
-            history_pairs=[],
+            history_pairs=history_pairs,
             candidate_chunks=candidates,
             generation_mode=mode,
         )
         context.query_results = assembled.selected_chunks
-        context.add_metadata("prompt_selected_chunk_ids", [c.chunk.chunk_id for c in assembled.selected_chunks if c.chunk])
+        context.add_metadata(
+            "prompt_selected_chunk_ids", [c.chunk.chunk_id for c in assembled.selected_chunks if c.chunk]
+        )
 
         if assembled.no_evidence:
             context.query_results = []
@@ -176,18 +185,17 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
         override = getattr(settings, "rag_prompt_template", None) or template_view.template_format
         provider_prompt = override.format(context=context_text, question=query)
         if assembled.history_included:
-            history_block = "\n".join(
-                f"User: {p.user}\nAssistant: {p.assistant}" for p in assembled.history_included
-            )
+            history_block = "\n".join(f"User: {p.user}\nAssistant: {p.assistant}" for p in assembled.history_included)
             provider_prompt = f"{history_block}\n{provider_prompt}"
 
         self._log_llm_context(query, provider_prompt, assembled.selected_chunks, context.user_id)
 
-        answer = self.pipeline_service._generate_answer(  # pylint: disable=protected-access
-            context.user_id, query, context_text, provider, llm_parameters, rag_template
+        raw = provider.generate_text(
+            user_id=context.user_id,
+            prompt=provider_prompt,
+            model_parameters=llm_parameters,
         )
-
-        return answer
+        return raw[0] if isinstance(raw, list) else str(raw)
 
     async def _generate_structured_answer(self, context: SearchContext) -> str:
         """

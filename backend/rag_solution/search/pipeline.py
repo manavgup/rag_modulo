@@ -54,6 +54,8 @@ class SearchPipeline:
         metadata = dict(request.config_metadata or {})
         metadata.setdefault("cot_enabled", False)
         metadata["generation_mode"] = request.generation_mode.value
+        if request.history_pairs:
+            metadata["history_pairs"] = [pair.model_dump() for pair in request.history_pairs]
         search_input = SearchInput(
             question=request.question,
             collection_id=request.collection_id,
@@ -98,6 +100,10 @@ def build_pipeline_request_from_search_input(
 ) -> tuple[PipelineRequest, RagPipelineConfig]:
     profile = profile_for_runtime(settings)
     mode = search_input.generation_mode or GenerationMode.fast
+    history: list[QAPair] = []
+    if search_input.config_metadata:
+        for item in search_input.config_metadata.get("history_pairs", []):
+            history.append(QAPair.model_validate(item))
     return (
         PipelineRequest(
             question=search_input.question,
@@ -105,6 +111,7 @@ def build_pipeline_request_from_search_input(
             user_id=search_input.user_id,
             generation_mode=mode,
             config_metadata=search_input.config_metadata,
+            history_pairs=history,
         ),
         RagPipelineConfig.from_profile(profile),
     )

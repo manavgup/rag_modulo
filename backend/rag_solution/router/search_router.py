@@ -17,9 +17,9 @@ from rag_solution.core.dependencies import (
     require_authenticated_user,
     require_collection_access_for_search,
 )
-from rag_solution.search.pipeline import build_pipeline_request_from_search_input
+from core.custom_exceptions import ValidationError
 from rag_solution.schemas.search_schema import SearchInput, SearchOutput
-from rag_solution.search.pipeline import SearchPipeline
+from rag_solution.search.pipeline import SearchPipeline, build_pipeline_request_from_search_input
 from rag_solution.services.search_service import SearchService
 
 router = APIRouter(prefix="/api/search", tags=["search"])
@@ -75,6 +75,8 @@ async def search(
         return search_service.search_output_from_response(response)
     except HTTPException as he:
         raise he
+    except ValidationError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve)) from ve
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve)) from ve
     except Exception as e:
