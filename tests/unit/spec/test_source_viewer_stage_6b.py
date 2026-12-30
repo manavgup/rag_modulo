@@ -17,9 +17,11 @@ from sqlalchemy.pool import StaticPool
 from core.config import get_settings
 from rag_solution.core.dependencies import get_db
 from rag_solution.models import Base, Collection, File, User, UserCollection
-from rag_solution.models.llm_provider import LLMProvider
 from rag_solution.models.collection import CollectionStatus
+from rag_solution.models.llm_provider import LLMProvider
 from rag_solution.router.collection_router import router
+
+
 @pytest.fixture
 def content_api(tmp_path: Path) -> Iterator[tuple[TestClient, Session, dict]]:
     storage_root = tmp_path / "storage"
