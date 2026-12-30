@@ -10,7 +10,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from rag_solution.core.dependencies import get_current_user, get_search_service
+from rag_solution.core.dependencies import (
+    AuthenticatedUser,
+    get_search_service,
+    require_authenticated_user,
+    require_collection_access_for_search,
+)
 from rag_solution.schemas.search_schema import SearchInput, SearchOutput
 from rag_solution.services.search_service import SearchService
 
@@ -32,7 +37,8 @@ router = APIRouter(prefix="/api/search", tags=["search"])
 )
 async def search(
     search_input: SearchInput,
-    current_user: Annotated[dict, Depends(get_current_user)],
+    user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    collection_id: Annotated[UUID, Depends(require_collection_access_for_search)],
     search_service: Annotated[SearchService, Depends(get_search_service)],
 ) -> SearchOutput:
     """
@@ -52,18 +58,8 @@ async def search(
         HTTPException: With appropriate status code and error detail
     """
     try:
-        # SECURITY FIX: Set user_id from authenticated session (never trust client input)
-        # Standardize JWT user ID extraction - use "uuid" as the standard field
-        user_id_from_token = current_user.get("uuid")
-
-        if not user_id_from_token:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User ID not found in authentication token",
-            )
-
-        # Override user_id from token (security best practice)
-        search_input.user_id = UUID(user_id_from_token) if isinstance(user_id_from_token, str) else user_id_from_token
+        search_input.user_id = user.user_id
+        search_input.collection_id = collection_id
 
         result: SearchOutput = await search_service.search(search_input)
         return result

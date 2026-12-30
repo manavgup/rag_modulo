@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from rag_solution.core.dependencies import (
+    get_collection_service,
     get_conversation_service,
     get_current_user,
     get_message_processing_orchestrator,
@@ -26,6 +27,7 @@ from rag_solution.core.dependencies import (
 from rag_solution.models import Base, Collection, ConversationMessage, ConversationSession, ConversationSummary, User
 from rag_solution.models.llm_model import LLMModel
 from rag_solution.models.llm_provider import LLMProvider
+from rag_solution.file_management.database import get_db
 from rag_solution.repository.conversation_repository import ConversationRepository
 from rag_solution.router.conversation_router import router as conversation_router
 from rag_solution.router.search_router import router as search_router
@@ -197,6 +199,11 @@ def search_harness() -> Iterator[SearchHarness]:
         collection_service = Mock()
         collection_service.get_collection.return_value = collection
         collection_service.get_user_collections.return_value = [collection]
+
+        def _user_can_query(user_id, collection_id):
+            return collection_id in {row.id for row in collection_service.get_user_collections(user_id)}
+
+        collection_service.user_can_query = _user_can_query
         with patch("rag_solution.services.pipeline_service.VectorStoreFactory") as vector_factory:
             pipeline = PipelineService(db, settings, prompt_template_service=templates)
             vector_factory.return_value.get_datastore.assert_called_once_with("milvus")
@@ -235,7 +242,12 @@ def search_harness() -> Iterator[SearchHarness]:
         app = FastAPI()
         app.include_router(conversation_router)
         app.include_router(search_router)
+        def override_db():
+            yield db
+
+        app.dependency_overrides[get_db] = override_db
         app.dependency_overrides[get_current_user] = lambda: {"uuid": str(user_id)}
+        app.dependency_overrides[get_collection_service] = lambda: collection_service
         app.dependency_overrides[get_conversation_service] = lambda: conversation
         app.dependency_overrides[get_message_processing_orchestrator] = lambda: orchestrator
         app.dependency_overrides[get_search_service] = lambda: search_service
