@@ -11,12 +11,20 @@ import TokenAnalysisAccordion from './TokenAnalysisAccordion';
 import CitationsAccordion from './CitationsAccordion';
 import './SearchInterface.scss';
 
-// Import API client and WebSocket client
 import apiClient, { Collection, CollectionDocument, ConversationSession, CreateConversationInput } from '../../services/apiClient';
-import websocketClient, { ChatMessage as WSChatMessage, ConnectionStatus } from '../../services/websocketClient';
 
-// Use ChatMessage from WebSocket client
-type ChatMessage = WSChatMessage;
+/** REST-only chat message shape (no WebSocket search path). */
+interface ChatMessage {
+  id: string;
+  type: 'user' | 'assistant';
+  content: string;
+  timestamp: Date;
+  metadata?: Record<string, unknown>;
+  sources?: Array<{ document_name: string; content: string; metadata: Record<string, unknown> }>;
+  token_warning?: Record<string, unknown>;
+  cot_output?: Record<string, unknown>;
+  structured_answer?: Record<string, unknown>;
+}
 
 const LightweightSearchInterface: React.FC = () => {
   const { addNotification } = useNotification();
@@ -31,8 +39,6 @@ const LightweightSearchInterface: React.FC = () => {
   const [showCoT, setShowCoT] = useState<{ [key: string]: boolean }>({});
   const [showCitations, setShowCitations] = useState<{ [key: string]: boolean }>({});
   const [collections, setCollections] = useState<Collection[]>([]);
-  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>({ connected: false, connecting: false });
-  const [isTyping, setIsTyping] = useState(false);
   const [currentCollectionId, setCurrentCollectionId] = useState<string>('');
   const [currentCollectionName, setCurrentCollectionName] = useState<string>('');
 
@@ -189,7 +195,7 @@ const LightweightSearchInterface: React.FC = () => {
     }
   }, [currentConversation?.id, location.pathname, location.search, navigate]);
 
-  // Load collections and set up WebSocket connection
+  // Load collections (search uses REST API only — slice 3f)
   useEffect(() => {
     const loadCollections = async () => {
       try {
@@ -216,31 +222,6 @@ const LightweightSearchInterface: React.FC = () => {
     };
 
     loadCollections();
-
-    // Set up WebSocket event handlers
-    const unsubscribeMessage = websocketClient.onMessage((message: ChatMessage) => {
-      setMessages(prev => [...prev, message]);
-      setIsLoading(false);
-    });
-
-    const unsubscribeStatus = websocketClient.onStatus((status: ConnectionStatus) => {
-      setConnectionStatus(status);
-      if (status.connected) {
-        addNotification('success', 'Connected', 'WebSocket connection established.');
-      } else if (status.error) {
-        addNotification('error', 'Connection Error', status.error);
-      }
-    });
-
-    const unsubscribeTyping = websocketClient.onTyping((typing: boolean) => {
-      setIsTyping(typing);
-    });
-
-    return () => {
-      unsubscribeMessage();
-      unsubscribeStatus();
-      unsubscribeTyping();
-    };
   }, [addNotification]);
 
   const handleRestApiSearch = async (query: string, collectionId: string, conversation?: ConversationSession | null) => {
@@ -445,8 +426,6 @@ const LightweightSearchInterface: React.FC = () => {
       return;
     }
 
-    // WebSocket connection is optional - we can fall back to REST API
-
     const collectionId = currentCollectionId || selectedCollection;
     if (!collectionId || collectionId === 'all') {
       addNotification('warning', 'No Collection Selected', 'Please select a specific collection to chat with.');
@@ -495,24 +474,10 @@ const LightweightSearchInterface: React.FC = () => {
     setQuery('');
 
     try {
-      // Primary method: REST API (more reliable)
       await handleRestApiSearch(query, collectionId, activeConversation);
-    } catch (restError) {
-      // Fallback to WebSocket if available
-      if (connectionStatus.connected) {
-        try {
-          websocketClient.sendMessage(query, collectionId, {
-            selectedCollection: collectionId,
-            timestamp: new Date().toISOString()
-          }, currentConversation?.id);
-        } catch (wsError) {
-          addNotification('error', 'Search Error', 'Both REST API and WebSocket search failed. Please try again.');
-          setIsLoading(false);
-        }
-      } else {
-        addNotification('error', 'Search Error', 'Search failed and no WebSocket connection available. Please try again.');
-        setIsLoading(false);
-      }
+    } catch {
+      addNotification('error', 'Search Error', 'Search failed. Please try again.');
+      setIsLoading(false);
     }
   };
 
@@ -554,12 +519,7 @@ const LightweightSearchInterface: React.FC = () => {
               {currentCollectionName || 'Chat with Documents'}
             </h1>
           </div>
-          <div className="flex items-center space-x-2">
-            <div className={`w-2 h-2 rounded-full ${connectionStatus.connected ? 'bg-green-500' : connectionStatus.connecting ? 'bg-yellow-500' : 'bg-gray-400'}`}></div>
-            <span className="text-xs text-gray-500">
-              {connectionStatus.connected ? 'Connected' : connectionStatus.connecting ? 'Connecting...' : 'Disconnected'}
-            </span>
-          </div>
+          <span className="text-xs text-gray-500">REST search</span>
         </div>
       </div>
 
@@ -676,7 +636,7 @@ const LightweightSearchInterface: React.FC = () => {
                       <div className="flex items-center space-x-2">
                         <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-900"></div>
                         <span className="text-gray-600">
-                          {isTyping ? 'Assistant is typing...' : 'Searching your collections...'}
+                          Searching your collections...
                         </span>
                       </div>
                     </div>
