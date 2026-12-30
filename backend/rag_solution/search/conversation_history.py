@@ -40,16 +40,47 @@ def select_qa_pairs_for_history(
 
 
 def _truncate_pair(pair: QAPair, profile: ModelProfile, tokenizer: object, budget: int) -> QAPair | None:
+    """Truncate so the *formatted* history line fits within budget (wrappers included)."""
+    del profile
     if budget <= 0:
         return None
-    user_tokens = count_text_tokens(tokenizer, pair.user)
-    assistant_tokens = count_text_tokens(tokenizer, pair.assistant)
-    if user_tokens + assistant_tokens <= budget:
+    if count_text_tokens(tokenizer, f"User: {pair.user}\nAssistant: {pair.assistant}\n") <= budget:
         return pair
-    if user_tokens >= budget:
-        return QAPair(user=_truncate_to_tokens(pair.user, tokenizer, budget), assistant="")
-    remaining = budget - user_tokens
-    return QAPair(user=pair.user, assistant=_truncate_to_tokens(pair.assistant, tokenizer, remaining))
+    # Binary-search assistant length, then user length, against formatted cost.
+    user = pair.user
+    assistant = pair.assistant
+    # Shrink assistant first
+    words_a = assistant.split()
+    low, high = 0, len(words_a)
+    best_a = ""
+    while low <= high:
+        mid = (low + high) // 2
+        cand_a = " ".join(words_a[:mid])
+        formatted = f"User: {user}\nAssistant: {cand_a}\n"
+        if count_text_tokens(tokenizer, formatted) <= budget:
+            best_a = cand_a
+            low = mid + 1
+        else:
+            high = mid - 1
+    assistant = best_a
+    if count_text_tokens(tokenizer, f"User: {user}\nAssistant: {assistant}\n") <= budget:
+        return QAPair(user=user, assistant=assistant)
+    # Shrink user as well
+    words_u = user.split()
+    low, high = 0, len(words_u)
+    best_u = ""
+    while low <= high:
+        mid = (low + high) // 2
+        cand_u = " ".join(words_u[:mid])
+        formatted = f"User: {cand_u}\nAssistant: \n"
+        if count_text_tokens(tokenizer, formatted) <= budget:
+            best_u = cand_u
+            low = mid + 1
+        else:
+            high = mid - 1
+    if not best_u and count_text_tokens(tokenizer, "User: \nAssistant: \n") > budget:
+        return None
+    return QAPair(user=best_u, assistant="")
 
 
 def _truncate_to_tokens(text: str, tokenizer: object, max_tokens: int) -> str:
