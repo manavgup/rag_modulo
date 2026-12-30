@@ -3,13 +3,17 @@ import { ChevronDown, ChevronUp, Document } from '@carbon/icons-react';
 import type { SourceItem } from '../../services/apiClient';
 import './SearchInterface.scss';
 
+/** Chat UI source row (REST SourceItem plus optional legacy `content` alias). */
+export type Source = SourceItem & { content?: string };
+
 interface SourcesAccordionProps {
-  sources: SourceItem[];
+  sources: Source[];
   isOpen: boolean;
   onToggle: () => void;
+  onSourceOpen?: (source: Source) => void;
 }
 
-const SourcesAccordion: React.FC<SourcesAccordionProps> = ({ sources, isOpen, onToggle }) => {
+const SourcesAccordion: React.FC<SourcesAccordionProps> = ({ sources, isOpen, onToggle, onSourceOpen }) => {
   const getConfidenceLevel = (score: number): 'high' | 'medium' | 'low' => {
     if (score >= 0.7) return 'high';
     if (score >= 0.5) return 'medium';
@@ -44,7 +48,14 @@ const SourcesAccordion: React.FC<SourcesAccordionProps> = ({ sources, isOpen, on
             const confidenceLevel = getConfidenceLevel(source.score);
 
             return (
-              <div key={source.source_id || index} className="source-card">
+              <button
+                type="button"
+                key={source.source_id || index}
+                className="source-card source-card--clickable"
+                data-testid="source-card"
+                onClick={() => onSourceOpen?.(source)}
+                disabled={!onSourceOpen}
+              >
                 <div className="source-card-header">
                   <div className="source-card-title-section">
                     <Document className="source-card-icon" />
@@ -58,9 +69,7 @@ const SourcesAccordion: React.FC<SourcesAccordionProps> = ({ sources, isOpen, on
                 </div>
 
                 <div className="source-card-content">
-                  <p className="source-card-text">
-                    {source.excerpt}
-                  </p>
+                  <p className="source-card-text">{source.excerpt}</p>
                 </div>
 
                 <div className="source-card-footer">
@@ -76,7 +85,7 @@ const SourcesAccordion: React.FC<SourcesAccordionProps> = ({ sources, isOpen, on
                     )}
                   </div>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>

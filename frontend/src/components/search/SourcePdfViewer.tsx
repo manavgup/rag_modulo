@@ -1,0 +1,111 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Close } from '@carbon/icons-react';
+import * as pdfjs from 'pdfjs-dist';
+import apiClient from '../../services/apiClient';
+import { bboxToOverlayRect, PdfBBox } from './sourceViewerCoords';
+import './SearchInterface.scss';
+
+pdfjs.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjs.version}/pdf.worker.min.mjs`;
+
+export interface ChunkLocation {
+  page_no: number;
+  char_start?: number;
+  char_end?: number;
+  bbox?: PdfBBox;
+}
+
+interface SourcePdfViewerProps {
+  collectionId: string;
+  documentId: string;
+  pageNumber?: number;
+  locations?: ChunkLocation[];
+  documentLabel?: string;
+  onClose: () => void;
+}
+
+const SourcePdfViewer: React.FC<SourcePdfViewerProps> = ({
+  collectionId,
+  documentId,
+  pageNumber = 1,
+  locations = [],
+  documentLabel,
+  onClose,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [overlayRects, setOverlayRects] = useState<
+    Array<{ left: number; top: number; width: number; height: number }>
+  >([]);
+  const scale = 1.25;
+
+  useEffect(() => {
+    let cancelled = false;
+    const render = async () => {
+      setError(null);
+      try {
+        const blob = await apiClient.fetchDocumentContent(collectionId, documentId, pageNumber);
+        const data = await blob.arrayBuffer();
+        const pdf = await pdfjs.getDocument({ data }).promise;
+        const pageIndex = Math.min(Math.max(pageNumber, 1), pdf.numPages);
+        const page = await pdf.getPage(pageIndex);
+        const viewport = page.getViewport({ scale });
+        const canvas = canvasRef.current;
+        if (!canvas || cancelled) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        canvas.height = viewport.height;
+        canvas.width = viewport.width;
+        await page.render({ canvasContext: ctx, viewport }).promise;
+
+        const pageLocs = locations.filter((loc) => loc.page_no === pageIndex && loc.bbox);
+        const rects = pageLocs.map((loc) =>
+          bboxToOverlayRect(loc.bbox as PdfBBox, viewport.height / scale, scale)
+        );
+        if (!cancelled) setOverlayRects(rects);
+      } catch (e: unknown) {
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : 'Failed to load document');
+        }
+      }
+    };
+    render();
+    return () => {
+      cancelled = true;
+    };
+  }, [collectionId, documentId, pageNumber, locations, scale]);
+
+  return (
+    <div className="source-pdf-viewer-backdrop" role="dialog" aria-modal="true" data-testid="source-pdf-viewer">
+      <div className="source-pdf-viewer-panel">
+        <div className="source-pdf-viewer-header">
+          <span className="source-pdf-viewer-title">
+            {documentLabel || 'Source'} — Page {pageNumber}
+          </span>
+          <button type="button" className="source-pdf-viewer-close" onClick={onClose} aria-label="Close viewer">
+            <Close size={20} />
+          </button>
+        </div>
+        {error && <p className="source-pdf-viewer-error">{error}</p>}
+        <div className="source-pdf-viewer-canvas-wrap" ref={wrapRef}>
+          <canvas ref={canvasRef} className="source-pdf-viewer-canvas" />
+          {overlayRects.map((rect, i) => (
+            <div
+              key={i}
+              className="source-pdf-highlight"
+              data-testid="source-pdf-highlight"
+              style={{
+                left: rect.left,
+                top: rect.top,
+                width: rect.width,
+                height: rect.height,
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default SourcePdfViewer;

@@ -108,16 +108,20 @@ function citationsFrom(data, files) {
   const byId = new Map(files.map((f) => [f.document_id, f.filename]));
   const raw = data.sources?.length
     ? data.sources.map((s) => ({
-      chunk_id: s.metadata?.chunk_id,
-      document_id: s.metadata?.document_id,
-      page_number: s.metadata?.page_number,
-      score: s.metadata?.score,
-      excerpt: s.content,
+      chunk_id: s.chunk_id ?? s.metadata?.chunk_id,
+      document_id: s.document_id ?? s.metadata?.document_id,
+      page_number: s.page_number ?? s.metadata?.page_number,
+      page_numbers: s.page_numbers ?? s.metadata?.page_numbers,
+      locations: s.locations ?? s.metadata?.locations,
+      score: s.score ?? s.metadata?.score,
+      excerpt: s.excerpt ?? s.content,
     }))
     : (data.query_results || []).filter((r) => r.chunk).map((r) => ({
       chunk_id: r.chunk.chunk_id,
       document_id: r.chunk.document_id,
       page_number: r.chunk.metadata?.page_number,
+      page_numbers: r.chunk.metadata?.page_numbers,
+      locations: r.chunk.metadata?.locations,
       score: r.score ?? r.chunk.score,
       excerpt: r.chunk.text,
     }));

@@ -5,7 +5,8 @@ import remarkGfm from 'remark-gfm';
 import { PaperAirplaneIcon } from '@heroicons/react/24/outline';
 import { useNotification } from '../../contexts/NotificationContext';
 import MessageMetadataFooter from './MessageMetadataFooter';
-import SourcesAccordion from './SourcesAccordion';
+import SourcesAccordion, { type Source } from './SourcesAccordion';
+import SourcePdfViewer, { type ChunkLocation } from './SourcePdfViewer';
 import TokenAnalysisAccordion from './TokenAnalysisAccordion';
 import './SearchInterface.scss';
 
@@ -77,6 +78,7 @@ const LightweightSearchInterface: React.FC = () => {
   // Conversation management state
   const [currentConversation, setCurrentConversation] = useState<ConversationSession | null>(null);
 
+  const [viewerSource, setViewerSource] = useState<Source | null>(null);
   // Load specific conversation - wrapped in useCallback to fix exhaustive-deps
   const loadSpecificConversation = useCallback(async (sessionId: string) => {
     try {
@@ -477,6 +479,7 @@ const LightweightSearchInterface: React.FC = () => {
                                 sources={message.sources}
                                 isOpen={true}
                                 onToggle={() => toggleSources(message.id)}
+                                onSourceOpen={(source) => setViewerSource(source)}
                               />
                             )}
 
@@ -646,6 +649,21 @@ const LightweightSearchInterface: React.FC = () => {
               </div>
             </div>
           </div>
+        )}
+
+        {viewerSource && currentCollectionId && viewerSource.document_id && (
+          <SourcePdfViewer
+            collectionId={currentCollectionId}
+            documentId={String(viewerSource.document_id)}
+            pageNumber={
+              viewerSource.page_number ??
+              viewerSource.page_numbers?.[0] ??
+              1
+            }
+            locations={(viewerSource.locations as ChunkLocation[] | undefined) ?? []}
+            documentLabel={viewerSource.original_document_name || viewerSource.document_name}
+            onClose={() => setViewerSource(null)}
+          />
         )}
     </div>
   );

@@ -506,6 +506,17 @@ class ApiClient {
     await this.client.delete(`/api/collections/${collectionId}/documents/${documentId}`);
   }
 
+  async fetchDocumentContent(collectionId: string, documentId: string, page?: number): Promise<Blob> {
+    const response = await this.client.get(
+      `/api/collections/${collectionId}/documents/${encodeURIComponent(documentId)}/content`,
+      {
+        params: page ? { page } : undefined,
+        responseType: 'blob',
+      }
+    );
+    return response.data as Blob;
+  }
+
   // User API
   async getCurrentUser(): Promise<User> {
     // Use the correct auth endpoint that returns user info
