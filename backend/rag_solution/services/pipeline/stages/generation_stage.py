@@ -37,6 +37,8 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
                 context.generated_answer = NO_EVIDENCE_ANSWER
                 context.document_metadata = []
                 context.add_metadata("generation", {"source": "no_evidence", "answer_length": len(NO_EVIDENCE_ANSWER)})
+                # SM-01: zero-hit path must still release any read txn opened by prior stages.
+                self._end_db_transaction()
                 result = StageResult(success=True, context=context)
                 self._log_stage_complete(result)
                 return result

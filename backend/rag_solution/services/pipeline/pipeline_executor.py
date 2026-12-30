@@ -56,8 +56,8 @@ class PipelineExecutor:
                     error_msg = f"Stage {stage.stage_name} failed: {result.error}"
                     logger.error(error_msg)
                     context.add_error(error_msg)
-                    # Continue to next stage even if this one failed
-                    continue
+                    # SM-02: halt on first failed stage (do not waste later LLM/retrieval).
+                    break
 
                 # Update context with stage results
                 context = result.context
@@ -69,13 +69,11 @@ class PipelineExecutor:
                 logger.info("Stage %s completed successfully", stage.stage_name)
 
             except Exception as e:  # pylint: disable=broad-exception-caught
-                # Justification: Catch all exceptions to prevent pipeline failure
                 error_msg = f"Critical error in stage {stage.stage_name}: {e!s}"
                 logger.exception(error_msg)
                 context.add_error(error_msg)
-                # For critical errors, we might want to stop the pipeline
-                # For now, we'll continue but this can be configurable
-                continue
+                # SM-02: halt on first critical stage error.
+                break
 
         # Update final execution time
         context.update_execution_time()
