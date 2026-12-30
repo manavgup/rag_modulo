@@ -35,7 +35,9 @@ const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Stage 6 E
 <table><thead><tr><th>PR</th><th>Slice</th><th>CI</th></tr></thead><tbody>${ciRows}</tbody></table>
 
 <h2>Acceptance (real app, 55-page PDF + appendix, Docling OCR off)</h2>
+<p><strong>Note:</strong> Assistant reply text in this capture is a <em>placeholder</em> from the local LLM stub (it echoes question-generation style lines). That is not a production answer and is not part of Stage 6 acceptance.</p>
 <p>Collection: <code>${meta.collection_id || 'n/a'}</code> — ingested on VM with Milvus/Postgres.</p>
+<p>Screenshots below frame only the embedded <code>source-pdf-viewer</code> panel after canvas + highlight readiness.</p>
 ${img('acceptance-sources-list.png', 'Sources list (≥3 chunks: page 3, page 45, appendix)')}
 ${img('acceptance-click-page3.png', 'Click source α → embedded viewer page 3 + highlight')}
 ${img('acceptance-click-page45.png', 'Click source β → same annual PDF page 45 + highlight')}

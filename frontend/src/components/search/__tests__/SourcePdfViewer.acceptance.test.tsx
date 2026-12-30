@@ -32,6 +32,9 @@ const fetchDocumentContent = apiClient.fetchDocumentContent as jest.Mock;
 describe('SourcePdfViewer acceptance behaviors', () => {
   beforeEach(() => {
     fetchDocumentContent.mockResolvedValue(new Blob(['%PDF'], { type: 'application/pdf' }));
+    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      canvas: document.createElement('canvas'),
+    } as unknown as CanvasRenderingContext2D);
   });
 
   it('renders embedded viewer and switches pages for multi-page chunk locations', async () => {
