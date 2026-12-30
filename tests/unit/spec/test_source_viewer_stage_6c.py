@@ -6,8 +6,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
-from vectordbs.data_types import ChunkBBox, ChunkProvenanceLocation, DocumentChunk, DocumentChunkMetadata, Source
+from rag_solution.search.source_builder import build_sources_from_chunks
+from vectordbs.data_types import (
+    ChunkBBox,
+    ChunkProvenanceLocation,
+    DocumentChunk,
+    DocumentChunkMetadata,
+    QueryResult,
+    Source,
+)
 
 
 def _chunk(chunk_id: str, doc_id: str, page: int, text: str, pages: list[int] | None = None) -> DocumentChunk:
@@ -37,35 +44,39 @@ def _chunk(chunk_id: str, doc_id: str, page: int, text: str, pages: list[int] | 
 @pytest.mark.unit
 class TestSourceViewerMultiSourceSerialization:
     def test_each_source_carries_own_document_page_and_locations(self) -> None:
-        orchestrator = MessageProcessingOrchestrator.__new__(MessageProcessingOrchestrator)
-        orchestrator.settings = SimpleNamespace(generation_top_k=10)
         results = [
-            SimpleNamespace(
+            QueryResult(
                 score=0.91,
-                chunk=_chunk("c1", "annual-doc", 3, "STAGE6_ALPHA_MARKER ops", [3]),
+                chunk=_chunk("c1", "11111111-1111-4111-8111-111111111111", 3, "STAGE6_ALPHA_MARKER ops", [3]),
+                document_id="11111111-1111-4111-8111-111111111111",
             ),
-            SimpleNamespace(
+            QueryResult(
                 score=0.88,
-                chunk=_chunk("c2", "annual-doc", 45, "STAGE6_BRAVO_MARKER revenue", [45]),
+                chunk=_chunk("c2", "11111111-1111-4111-8111-111111111111", 45, "STAGE6_BRAVO_MARKER revenue", [45]),
+                document_id="11111111-1111-4111-8111-111111111111",
             ),
-            SimpleNamespace(
+            QueryResult(
                 score=0.85,
-                chunk=_chunk("c3", "appendix-doc", 1, "STAGE6_CHARLIE_MARKER risk", [1, 2]),
+                chunk=_chunk("c3", "22222222-2222-4222-8222-222222222222", 1, "STAGE6_CHARLIE_MARKER risk", [1, 2]),
+                document_id="22222222-2222-4222-8222-222222222222",
             ),
         ]
         documents = [
-            SimpleNamespace(document_id="annual-doc", document_name="annual.pdf"),
-            SimpleNamespace(document_id="appendix-doc", document_name="appendix_b.pdf"),
+            SimpleNamespace(document_id="11111111-1111-4111-8111-111111111111", document_name="annual.pdf"),
+            SimpleNamespace(document_id="22222222-2222-4222-8222-222222222222", document_name="appendix_b.pdf"),
         ]
 
-        serialized = orchestrator._serialize_documents(documents=documents, query_results=results)
-        assert len(serialized) == 3
-        assert serialized[0]["metadata"]["document_id"] == "annual-doc"
-        assert serialized[0]["metadata"]["page_number"] == 3
-        assert serialized[1]["metadata"]["page_number"] == 45
-        assert serialized[1]["metadata"]["document_id"] == "annual-doc"
-        assert serialized[0]["metadata"]["original_document_name"] == "annual.pdf"
-        assert serialized[2]["metadata"]["document_id"] == "appendix-doc"
-        assert serialized[2]["metadata"]["page_number"] == 1
-        assert len(serialized[2]["metadata"]["page_numbers"]) == 2
-        assert serialized[2]["metadata"]["locations"][0]["bbox"]["l"] == 1.0
+        sources, _ = build_sources_from_chunks(results, documents)
+        assert len(sources) == 3
+        assert str(sources[0].document_id) == "11111111-1111-4111-8111-111111111111"
+        assert sources[0].page_number == 3
+        assert sources[1].page_number == 45
+        assert str(sources[1].document_id) == "11111111-1111-4111-8111-111111111111"
+        assert sources[0].original_document_name == "annual.pdf"
+        assert str(sources[2].document_id) == "22222222-2222-4222-8222-222222222222"
+        assert sources[2].page_number == 1
+        assert sources[2].page_numbers == [1, 2]
+        assert sources[2].locations is not None
+        assert sources[2].locations[0].bbox is not None
+        assert sources[2].locations[0].bbox.l == 1.0
+        assert sources[2].locations[0].bbox.coord_origin == "BOTTOMLEFT"
