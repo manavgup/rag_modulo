@@ -21,7 +21,12 @@ SSH_KEY_FILE="${SSH_KEY_FILE:-}"
 PLAYWRIGHT_DIR="${PLAYWRIGHT_DIR:-/tmp/cloud-e2e-playwright}"
 
 BACKEND_IMAGE="${BACKEND_IMAGE:-ghcr.io/manavgup/rag_modulo/backend:latest}"
-FRONTEND_IMAGE="${FRONTEND_IMAGE:-ghcr.io/manavgup/rag_modulo/frontend:latest}"
+FRONTEND_IMAGE="rag-modulo-cloud-e2e-frontend:local"
+STAGE7_ONE_COLLECTION="${STAGE7_ONE_COLLECTION:-0}"
+case "${STAGE7_ONE_COLLECTION}" in
+    1|true|TRUE|yes|YES) STAGE7=1 ;;
+    *) STAGE7=0 ;;
+esac
 GENERATION_MODEL="Qwen/Qwen3-1.7B"
 EMBEDDING_MODEL="Qwen/Qwen3-Embedding-0.6B"
 EMBEDDING_DIM=1024
@@ -136,7 +141,14 @@ step_done "preflight"
 
 # -----------------------------------------------------------------------------
 STAGE="document-verification"
-jq -c '.documents[]' "${MANIFEST_FILE}" > "${WORK_DIR}/docs.jsonl"
+if [ "${STAGE7}" = 1 ]; then
+    jq -c '.documents[] | select((.company == "IBM" and (.year == 2024 or .year == 2025)) or (.company == "RBC" and .year == 2025))' \
+        "${MANIFEST_FILE}" > "${WORK_DIR}/docs.jsonl"
+    EXPECTED_DOCS=3
+else
+    jq -c '.documents[]' "${MANIFEST_FILE}" > "${WORK_DIR}/docs.jsonl"
+    EXPECTED_DOCS=4
+fi
 VERIFIED='[]'
 while IFS= read -r doc; do
     filename="$(jq -r .filename <<< "${doc}")"
@@ -155,8 +167,9 @@ while IFS= read -r doc; do
     [ "$(head -c 4 "${target}")" = "%PDF" ] || fail "${filename} is not a PDF"
     VERIFIED="$(jq -c --argjson d "${doc}" '. + [($d | {company, year, filename, url, bytes, pages, sha256, verified: true})]' <<< "${VERIFIED}")"
 done < "${WORK_DIR}/docs.jsonl"
-update_results --argjson docs "${VERIFIED}" \
-    '.document_verification = {status: "PASSED", verified_documents: ($docs | length), total_documents: 4, documents: $docs}'
+update_results --argjson docs "${VERIFIED}" --argjson total "${EXPECTED_DOCS}" --argjson stage7 "${STAGE7}" \
+    '.document_verification = {status: "PASSED", verified_documents: ($docs | length), total_documents: $total, documents: $docs}
+     | .stage7 = ($stage7 == 1)'
 step_done "document-verification"
 
 # -----------------------------------------------------------------------------
@@ -223,6 +236,12 @@ chmod 644 "${WORK_DIR}/stack/verify-storage.py"
 mkdir -p "${WORK_DIR}/stack/backend"
 (cd "${REPO_ROOT}/backend" && tar --exclude='__pycache__' -cf - main.py healthcheck.py rag_solution auth core cli vectordbs) \
     | tar -C "${WORK_DIR}/stack/backend" -xf -
+mkdir -p "${WORK_DIR}/stack/frontend"
+(cd "${REPO_ROOT}/frontend" && tar --exclude=node_modules --exclude=build --exclude=coverage \
+    --exclude=playwright-report --exclude=test-results \
+    -cf - Dockerfile.frontend package.json package-lock.json scripts src public \
+    tailwind.config.js postcss.config.js tsconfig.json default.conf) \
+    | tar -C "${WORK_DIR}/stack/frontend" -xf -
 # Long-running RAG answers need more than nginx's default 60s proxy timeout.
 # Inject 300s only into location /api/ — never touch location /ws (86400s).
 bash "${SCRIPT_DIR}/prepare-nginx-conf.sh" \
@@ -234,7 +253,6 @@ bash "${SCRIPT_DIR}/prepare-nginx-conf.sh" \
     umask 077
     cat > "${WORK_DIR}/stack/.env" << EOF
 BACKEND_IMAGE=${BACKEND_IMAGE}
-FRONTEND_IMAGE=${FRONTEND_IMAGE}
 COLLECTIONDB_PASS=$(openssl rand -hex 16)
 MINIO_ROOT_PASSWORD=$(openssl rand -hex 16)
 JWT_SECRET_KEY=$(openssl rand -hex 32)
@@ -261,7 +279,9 @@ step_done "image-and-model-download"
 image_lock="$(remote "sudo docker run --rm --entrypoint sha256sum '${BACKEND_IMAGE}' /app/poetry.lock" | cut -d' ' -f1)"
 [ "${image_lock}" = "$(sha256sum "${REPO_ROOT}/poetry.lock" | cut -d' ' -f1)" ] \
     || fail "${BACKEND_IMAGE} was built from a different poetry.lock than this commit"
-retry 3 remote 'cd ~/rag-e2e && sudo docker compose build --quiet backend' || fail "Backend image build failed"
+retry 3 remote 'cd ~/rag-e2e && sudo docker compose build --quiet backend frontend' || fail "Backend/frontend image build failed"
+remote 'sudo docker run --rm --entrypoint ls rag-modulo-cloud-e2e-frontend:local -l /usr/share/nginx/html/pdf.worker.min.mjs' \
+    || fail "Frontend image is missing pdf.worker.min.mjs"
 # Cache the Docling and reranker models before the backend starts serving.
 retry 3 remote 'cd ~/rag-e2e && sudo docker compose run --rm --no-deps -T backend python -c "
 from core.config import get_settings
@@ -304,7 +324,7 @@ while :; do
 done
 
 SERVICES="$(remote 'cd ~/rag-e2e && sudo docker compose ps --format json' | jq -s '[.[] | {service: .Service, image: .Image, state: .State, health: .Health}]')"
-DIGESTS="$(remote "sudo docker image inspect --format '{{index .RepoDigests 0}}' '${BACKEND_IMAGE}' '${FRONTEND_IMAGE}'" | jq -R . | jq -s .)"
+DIGESTS="$(remote "sudo docker image inspect --format '{{.Id}}' rag-modulo-cloud-e2e-backend:local '${FRONTEND_IMAGE}'" | jq -R . | jq -s .)"
 MODELS="$(remote 'cd ~/rag-e2e && sudo docker compose exec -T backend python -c "
 import json
 from openai import OpenAI
@@ -329,12 +349,19 @@ step_done "health"
 
 # -----------------------------------------------------------------------------
 STAGE="browser-acceptance"
+if [ "${STAGE7}" = 1 ]; then
+    BROWSER_SCRIPT="${SCRIPT_DIR}/stage7-one-collection.mjs"
+    log "Running Stage 7 one-collection browser acceptance"
+else
+    BROWSER_SCRIPT="${SCRIPT_DIR}/capture-screenshots.mjs"
+fi
 NODE_PATH="${PLAYWRIGHT_DIR}/node_modules" \
 APP_URL="${APP_URL}" API_URL="${API_URL}" \
 EVIDENCE_DIR="${EVIDENCE_DIR}" RESULTS_FILE="${RESULTS_FILE}" \
 MANIFEST_FILE="${MANIFEST_FILE}" PDF_DIR="${WORK_DIR}/pdfs" \
 CLOUD_PROVIDER="${CLOUD_PROVIDER}" RUN_ID="${RUN_ID}" INGESTION_TIMEOUT="${INGESTION_TIMEOUT}" \
-    node "${SCRIPT_DIR}/capture-screenshots.mjs" < /dev/null || fail "Browser acceptance failed"
+    node "${BROWSER_SCRIPT}" < /dev/null || fail "Browser acceptance failed"
+step_done "browser-acceptance"
 STEP_STARTED=${SECONDS}
 
 # -----------------------------------------------------------------------------
@@ -360,21 +387,42 @@ step_done "storage-verification"
 
 # -----------------------------------------------------------------------------
 STAGE="final-verification"
-jq -e '
-    (.collections | length) == 2
-    and ([.collections[].files[]] | length) == 4
-    and all(.collections[].files[]; .chunk_count > 0)
-    and (.searches | length) == 4
-    and all(.searches[]; .passed and (.citations | length) > 0 and .supporting_citation.filename == .filename
-        and .screenshot and .citations_screenshot)
-    and .storage_verification.status == "PASSED"
-    and (.storage_verification.collections | length) == 2
-    and ([.storage_verification.collections[].files[]] | length) == 4
-    and all(.storage_verification.collections[].files[];
-        .producer == "IBM Docling" and .docling_chunks > 0 and .docling_chunks == .milvus_vectors)
-    and (.screenshots | length) >= 16
-    and all(.steps[]; .status == "PASSED")
-' "${RESULTS_FILE}" > /dev/null || fail "Acceptance evidence is incomplete"
+if [ "${STAGE7}" = 1 ]; then
+    jq -e '
+        .stage7 == true
+        and (.collections | length) == 1
+        and ([.collections[].files[]] | length) == 3
+        and all(.collections[].files[]; .chunk_count > 0)
+        and (.searches | length) >= 4
+        and all(.searches[]; .passed and (.citations | length) > 0)
+        and (.checks | length) >= 4
+        and all(.checks[]; .passed)
+        and any(.searches[]; .id == "ibm-2024-followup" and (.rewritten_question | type == "string") and (.rewritten_question | length) > 0)
+        and .storage_verification.status == "PASSED"
+        and (.storage_verification.collections | length) == 1
+        and ([.storage_verification.collections[].files[]] | length) == 3
+        and all(.storage_verification.collections[].files[];
+            .producer == "IBM Docling" and .docling_chunks > 0 and .docling_chunks == .milvus_vectors)
+        and (.screenshots | length) >= 8
+        and all(.steps[]; .status == "PASSED")
+    ' "${RESULTS_FILE}" > /dev/null || fail "Stage 7 acceptance evidence is incomplete"
+else
+    jq -e '
+        (.collections | length) == 2
+        and ([.collections[].files[]] | length) == 4
+        and all(.collections[].files[]; .chunk_count > 0)
+        and (.searches | length) == 4
+        and all(.searches[]; .passed and (.citations | length) > 0 and .supporting_citation.filename == .filename
+            and .screenshot and .citations_screenshot)
+        and .storage_verification.status == "PASSED"
+        and (.storage_verification.collections | length) == 2
+        and ([.storage_verification.collections[].files[]] | length) == 4
+        and all(.storage_verification.collections[].files[];
+            .producer == "IBM Docling" and .docling_chunks > 0 and .docling_chunks == .milvus_vectors)
+        and (.screenshots | length) >= 16
+        and all(.steps[]; .status == "PASSED")
+    ' "${RESULTS_FILE}" > /dev/null || fail "Acceptance evidence is incomplete"
+fi
 while IFS= read -r shot; do
     [ -s "${EVIDENCE_DIR}/screenshots/${shot}" ] || fail "Screenshot ${shot} is missing"
 done < <(jq -r '.screenshots[].file' "${RESULTS_FILE}")

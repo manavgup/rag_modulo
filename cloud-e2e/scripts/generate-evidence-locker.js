@@ -366,8 +366,8 @@ function buildEvidenceLockerHtml(providers, options = {}) {
         return `<tr>
         <td><a href="#${p.provider}"><strong>${p.provider.toUpperCase()}</strong></a></td>
         <td>${statusBadge(p.status)}</td>
-        <td>${files.filter((f) => f.chunk_count > 0).length} / 4</td>
-        <td>${searches.filter((s) => s.passed).length} / 4</td>
+        <td>${files.filter((f) => f.chunk_count > 0).length} / ${p.acceptance?.stage7 ? 3 : 4}</td>
+        <td>${searches.filter((s) => s.passed).length} / ${p.acceptance?.stage7 ? Math.max(searches.length, 4) : 4}</td>
         <td>${p.screenshots.length}</td>
         <td>${statusBadge(p.evidence?.teardown?.status || 'not_run')}</td>
     </tr>`;

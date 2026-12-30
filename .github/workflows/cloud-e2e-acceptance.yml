@@ -32,7 +32,6 @@ env:
   AWS_REGION: ca-central-1
   AZURE_LOCATION: canadacentral
   BACKEND_IMAGE: ghcr.io/manavgup/rag_modulo/backend:latest
-  FRONTEND_IMAGE: ghcr.io/manavgup/rag_modulo/frontend:latest
   BUDGET_USD: "5"
 
 jobs:
@@ -131,6 +130,7 @@ jobs:
           EVIDENCE_DIR: evidence/aws
           RUN_ID: ${{ steps.runid.outputs.run_id }}
           GITHUB_SHA: ${{ github.sha }}
+          STAGE7_ONE_COLLECTION: ${{ inputs.stage7_one_collection }}
         run: |
           set -o pipefail
           mkdir -p evidence/aws
@@ -423,6 +423,7 @@ jobs:
           EVIDENCE_DIR: evidence/azure
           RUN_ID: ${{ steps.runid.outputs.run_id }}
           GITHUB_SHA: ${{ github.sha }}
+          STAGE7_ONE_COLLECTION: ${{ inputs.stage7_one_collection }}
         run: |
           set -o pipefail
           mkdir -p evidence/azure
@@ -627,31 +628,62 @@ jobs:
         run: |
           AWS_STATUS="${{ needs.aws-e2e.outputs.status || 'skipped' }}"
           AZURE_STATUS="${{ needs.azure-e2e.outputs.status || 'skipped' }}"
-          echo "AWS=${AWS_STATUS} Azure=${AZURE_STATUS}"
+          SKIP_AWS="${{ inputs.skip_aws }}"
+          SKIP_AZURE="${{ inputs.skip_azure }}"
+          STAGE7="${{ inputs.stage7_one_collection }}"
+          echo "AWS=${AWS_STATUS} Azure=${AZURE_STATUS} skip_aws=${SKIP_AWS} skip_azure=${SKIP_AZURE} stage7=${STAGE7}"
           FAILED=0
-          for CLOUD in aws azure; do
-            FILE="evidence/${CLOUD}/evidence.json"
+          check_cloud() {
+            local CLOUD="$1"
+            local FILE="evidence/${CLOUD}/evidence.json"
             jq -c '{acceptance: .acceptance.overall_status, storage: .acceptance_details.storage_verification.status,
                     teardown: .teardown.status, cost: .cost.estimated_usd, reason: .acceptance_details.failure_reason}' "$FILE" 2>/dev/null \
               || echo "${CLOUD}: evidence.json missing"
-            if ! jq -e --arg run "${{ github.run_id }}" --arg sha "${{ github.sha }}" '
-                .metadata.workflow_run_id == $run and .metadata.github_sha == $sha
-                and .acceptance.overall_status == "PASSED"
-                and .acceptance_details.overall_status == "PASSED"
-                and .acceptance_details.deployment.generation_model == "Qwen/Qwen3-1.7B"
-                and .acceptance_details.deployment.embedding_model == "Qwen/Qwen3-Embedding-0.6B"
-                and .acceptance_details.deployment.embedding_dim == 1024
-                and .acceptance_details.storage_verification.status == "PASSED"
-                and ([.acceptance_details.storage_verification.collections[].files[]] | length) == 4
-                and all(.acceptance_details.storage_verification.collections[].files[];
-                        .docling_chunks > 0 and .docling_chunks == .milvus_vectors)
-                and (.acceptance_details.searches | length) == 4
-                and all(.acceptance_details.searches[]; .passed and .supporting_citation.filename == .filename)
-                and (.acceptance_details.screenshots | length) >= 16
-                and .cost.within_budget == true
-                and .teardown.status == "verified_clean"' "$FILE" > /dev/null 2>&1; then
-              echo "${CLOUD}: acceptance requirements not met"
-              FAILED=1
+            if [ "${STAGE7}" = "true" ]; then
+              if ! jq -e --arg run "${{ github.run_id }}" --arg sha "${{ github.sha }}" '
+                  .metadata.workflow_run_id == $run and .metadata.github_sha == $sha
+                  and .acceptance.overall_status == "PASSED"
+                  and .acceptance_details.overall_status == "PASSED"
+                  and .acceptance_details.deployment.generation_model == "Qwen/Qwen3-1.7B"
+                  and .acceptance_details.deployment.embedding_model == "Qwen/Qwen3-Embedding-0.6B"
+                  and .acceptance_details.deployment.embedding_dim == 1024
+                  and .acceptance_details.storage_verification.status == "PASSED"
+                  and (.acceptance_details.collections | length) == 1
+                  and ([.acceptance_details.storage_verification.collections[].files[]] | length) == 3
+                  and all(.acceptance_details.storage_verification.collections[].files[];
+                          .docling_chunks > 0 and .docling_chunks == .milvus_vectors)
+                  and (.acceptance_details.searches | length) >= 4
+                  and all(.acceptance_details.searches[]; .passed and (.citations | length) > 0)
+                  and (.acceptance_details.checks | length) >= 4
+                  and all(.acceptance_details.checks[]; .passed)
+                  and any(.acceptance_details.searches[]; .id == "ibm-2024-followup"
+                          and (.rewritten_question | type == "string") and (.rewritten_question | length) > 0)
+                  and (.acceptance_details.screenshots | length) >= 8
+                  and .cost.within_budget == true
+                  and .teardown.status == "verified_clean"' "$FILE" > /dev/null 2>&1; then
+                echo "${CLOUD}: Stage 7 acceptance requirements not met"
+                FAILED=1
+              fi
+            else
+              if ! jq -e --arg run "${{ github.run_id }}" --arg sha "${{ github.sha }}" '
+                  .metadata.workflow_run_id == $run and .metadata.github_sha == $sha
+                  and .acceptance.overall_status == "PASSED"
+                  and .acceptance_details.overall_status == "PASSED"
+                  and .acceptance_details.deployment.generation_model == "Qwen/Qwen3-1.7B"
+                  and .acceptance_details.deployment.embedding_model == "Qwen/Qwen3-Embedding-0.6B"
+                  and .acceptance_details.deployment.embedding_dim == 1024
+                  and .acceptance_details.storage_verification.status == "PASSED"
+                  and ([.acceptance_details.storage_verification.collections[].files[]] | length) == 4
+                  and all(.acceptance_details.storage_verification.collections[].files[];
+                          .docling_chunks > 0 and .docling_chunks == .milvus_vectors)
+                  and (.acceptance_details.searches | length) == 4
+                  and all(.acceptance_details.searches[]; .passed and .supporting_citation.filename == .filename)
+                  and (.acceptance_details.screenshots | length) >= 16
+                  and .cost.within_budget == true
+                  and .teardown.status == "verified_clean"' "$FILE" > /dev/null 2>&1; then
+                echo "${CLOUD}: acceptance requirements not met"
+                FAILED=1
+              fi
             fi
             for LOG in acceptance.log logs/stack.log logs/cloud-init.log; do
               test -s "evidence/${CLOUD}/${LOG}" || { echo "${CLOUD}: ${LOG} missing"; FAILED=1; }
@@ -659,13 +691,36 @@ jobs:
             while read -r SHOT; do
               test -s "evidence/${CLOUD}/screenshots/${SHOT}" || { echo "${CLOUD}: ${SHOT} missing"; FAILED=1; }
             done < <(jq -r '.acceptance_details.screenshots[]?.file' "$FILE" 2>/dev/null || true)
-          done
+          }
+          if [ "${SKIP_AWS}" != "true" ]; then
+            check_cloud aws
+            if [ "$AWS_STATUS" != "success" ]; then
+              echo "AWS E2E did not succeed"
+              FAILED=1
+            fi
+          fi
+          if [ "${SKIP_AZURE}" != "true" ]; then
+            check_cloud azure
+            if [ "$AZURE_STATUS" != "success" ]; then
+              echo "Azure E2E did not succeed"
+              FAILED=1
+            fi
+          fi
           test -s evidence/evidence-locker.html || FAILED=1
           grep -q "actions/runs/${{ github.run_id }}" evidence/evidence-locker.html || FAILED=1
           grep -q "commit/${{ github.sha }}" evidence/evidence-locker.html || FAILED=1
-          test "$(grep -o 'data:image/jpeg;base64,' evidence/evidence-locker.html | wc -l)" -ge 32 || FAILED=1
-          if [ "$AWS_STATUS" != "success" ] || [ "$AZURE_STATUS" != "success" ] || [ "$FAILED" != "0" ]; then
-            echo "Cloud E2E acceptance did not fully pass on both providers"
+          JPEG_COUNT="$(grep -o 'data:image/jpeg;base64,' evidence/evidence-locker.html | wc -l)"
+          PNG_COUNT="$(grep -o 'data:image/png;base64,' evidence/evidence-locker.html | wc -l)"
+          EMBEDDED=$((JPEG_COUNT + PNG_COUNT))
+          if [ "${STAGE7}" = "true" ]; then
+            test "${EMBEDDED}" -ge 8 || FAILED=1
+          elif [ "${SKIP_AWS}" != "true" ] && [ "${SKIP_AZURE}" != "true" ]; then
+            test "${EMBEDDED}" -ge 32 || FAILED=1
+          else
+            test "${EMBEDDED}" -ge 16 || FAILED=1
+          fi
+          if [ "$FAILED" != "0" ]; then
+            echo "Cloud E2E acceptance did not fully pass"
             exit 1
           fi
 
