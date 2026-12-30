@@ -8,7 +8,6 @@ live updates.
 import json
 import logging
 from typing import Any
-from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
@@ -22,14 +21,7 @@ from core.mock_auth import (
     is_bypass_mode_active,
     is_mock_token,
 )
-from rag_solution.core.dependencies import get_conversation_service
 from rag_solution.file_management.database import get_db
-from rag_solution.schemas.conversation_schema import (
-    ConversationMessageInput,
-    MessageRole,
-    MessageType,
-)
-from rag_solution.services.conversation_service import ConversationService
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -111,102 +103,18 @@ async def _handle_ping_message(websocket: WebSocket, message_data: dict[str, Any
     await websocket.send_text(json.dumps(pong_response))
 
 
-def _validate_chat_message_data(message_data: dict[str, Any]) -> tuple[str | None, str | None]:
-    """Validate chat message data and extract session_id and content.
-
-    Args:
-        message_data: The message data to validate
-
-    Returns:
-        Tuple of (session_id, content) or (None, None) if invalid
-    """
-    session_id = message_data.get("session_id")
-    content = message_data.get("content")
-
-    if not session_id or not content:
-        return None, None
-
-    return session_id, content
-
-
-def _extract_sources_from_metadata(response_message: Any) -> list[dict[str, Any]]:
-    """Extract sources from response message metadata.
-
-    Args:
-        response_message: The response message with metadata
-
-    Returns:
-        List of source dictionaries
-    """
-    sources: list[dict[str, Any]] = []
-    if response_message.metadata and hasattr(response_message.metadata, "sources"):
-        sources = response_message.metadata.sources or []
-    elif response_message.metadata and isinstance(response_message.metadata, dict):
-        sources = response_message.metadata.get("sources", [])
-    return sources
-
-
-def _create_ai_response(session_id: str, response_message: Any, sources: list[dict[str, Any]]) -> dict[str, Any]:
-    """Create AI response dictionary.
-
-    Args:
-        session_id: The session ID
-        response_message: The response message object
-        sources: List of source documents
-
-    Returns:
-        AI response dictionary
-    """
-    return {
-        "type": "ai_response",
-        "session_id": session_id,
-        "message_id": str(response_message.id),
-        "content": response_message.content,
-        "sources": sources,
-        "token_count": response_message.token_count,
-        "timestamp": response_message.created_at.isoformat() if response_message.created_at else None,
+async def _reject_retired_chat_message(websocket: WebSocket, session_id: str | None = None) -> None:
+    """Reject /ws chat_message — chat is REST-only (ownership enforced on POST /messages)."""
+    error_response: dict[str, Any] = {
+        "type": "error",
+        "code": "chat_message_retired",
+        "message": (
+            "WebSocket chat_message is retired. Send messages via POST /api/conversations/{session_id}/messages."
+        ),
     }
-
-
-async def _process_chat_message(
-    websocket: WebSocket,
-    session_id: str,
-    content: str,
-    conversation_service: ConversationService,
-) -> None:
-    """Process a chat message and send response.
-
-    Args:
-        websocket: The WebSocket connection
-        session_id: The session ID
-        content: The message content
-        conversation_service: The conversation service instance
-    """
-    # Create message input
-    message_input = ConversationMessageInput(
-        session_id=UUID(session_id),
-        content=content,
-        role=MessageRole.USER,
-        message_type=MessageType.QUESTION,
-    )
-
-    # Send acknowledgment that we're processing
-    processing_response = {
-        "type": "processing",
-        "session_id": session_id,
-        "message": "Processing your message...",
-    }
-    await websocket.send_text(json.dumps(processing_response))
-
-    # Process the message and get AI response
-    response_message = await conversation_service.process_user_message(message_input)
-
-    # Extract sources from metadata
-    sources = _extract_sources_from_metadata(response_message)
-
-    # Create and send the AI response
-    ai_response = _create_ai_response(session_id, response_message, sources)
-    await websocket.send_text(json.dumps(ai_response))
+    if session_id:
+        error_response["session_id"] = session_id
+    await websocket.send_text(json.dumps(error_response))
 
 
 async def authenticate_websocket(websocket: WebSocket, db: Session) -> dict[str, Any] | None:  # pylint: disable=too-many-return-statements
@@ -280,15 +188,11 @@ async def authenticate_websocket(websocket: WebSocket, db: Session) -> dict[str,
 async def websocket_endpoint(
     websocket: WebSocket,
     db: Session = Depends(get_db),
-    conversation_service: ConversationService = Depends(get_conversation_service),
 ) -> None:
-    """WebSocket endpoint for real-time chat.
+    """WebSocket endpoint for connection health / presence.
 
-    This endpoint handles:
-    - WebSocket connection establishment
-    - Authentication via token parameter or header
-    - Real-time message processing
-    - Session management
+    Chat messages are REST-only (POST /api/conversations/{id}/messages).
+    The retired ``chat_message`` type is rejected so ownership cannot be bypassed.
     """
     user_data = await authenticate_websocket(websocket, db)
     if not user_data:
@@ -321,28 +225,9 @@ async def websocket_endpoint(
                     continue
 
                 if message_type == "chat_message":
-                    session_id, content = _validate_chat_message_data(message_data)
-
-                    if not session_id or not content:
-                        error_response = {
-                            "type": "error",
-                            "message": "Missing required fields: session_id and content",
-                        }
-                        await websocket.send_text(json.dumps(error_response))
-                        continue
-
-                    # Process the message through the conversation service
-                    try:
-                        await _process_chat_message(websocket, session_id, content, conversation_service)
-
-                    except (ValueError, KeyError, AttributeError) as e:
-                        logger.error("WebSocket: Error processing message: %s", str(e), exc_info=True)
-                        error_response = {
-                            "type": "error",
-                            "session_id": session_id,
-                            "message": f"Processing error: {e}",
-                        }
-                        await websocket.send_text(json.dumps(error_response))
+                    # INV-14: /ws never checked session ownership. Chat is REST-only since stage 3f.
+                    session_id = message_data.get("session_id")
+                    await _reject_retired_chat_message(websocket, str(session_id) if session_id else None)
 
                 else:
                     # Unknown message type
