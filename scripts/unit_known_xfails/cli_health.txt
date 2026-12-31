@@ -1,0 +1,3 @@
+tests.unit.cli.test_cli_health_commands::test_health_database_check_succeeds #1075
+tests.unit.cli.test_cli_health_commands::test_health_vector_db_check_succeeds #1075
+tests.unit.cli.test_cli_health_commands::test_health_backend_down_exit_3 #1077
