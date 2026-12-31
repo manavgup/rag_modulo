@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   PlusIcon,
   DocumentIcon,
@@ -11,46 +12,32 @@ import {
 } from '@heroicons/react/24/outline';
 import { useNotification } from '../../contexts/NotificationContext';
 import LightweightCreateCollectionModal from '../modals/LightweightCreateCollectionModal';
-
-// Import the API client and types
 import apiClient, { Collection } from '../../services/apiClient';
 
-// Remove local interfaces since we're importing from apiClient
-// Types are now imported from apiClient
+const COLLECTIONS_QUERY_KEY = ['collections'];
 
 const LightweightCollections: React.FC = () => {
   const { addNotification } = useNotification();
   const navigate = useNavigate();
-  const [collections, setCollections] = useState<Collection[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
+  const { data: collections = [], isLoading, isError } = useQuery({
+    queryKey: COLLECTIONS_QUERY_KEY,
+    queryFn: () => apiClient.getCollections(),
+  });
+
   useEffect(() => {
-    const loadCollections = async () => {
-      setIsLoading(true);
-      try {
-        // REPLACE MOCK DATA WITH REAL API CALL
-        const collections = await apiClient.getCollections();
+    if (isError) {
+      addNotification('error', 'Loading Error', 'Failed to load collections.');
+    }
+  }, [isError, addNotification]);
 
-        setCollections(collections);
-        addNotification('success', 'Collections Loaded', 'Your collections have been loaded successfully.');
-      } catch (error) {
-        console.error('Error loading collections:', error);
-        addNotification('error', 'Loading Error', 'Failed to load collections.');
-
-        // Fallback to empty array on error
-        setCollections([]);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadCollections();
-  }, []);
-
-  const handleCollectionCreated = (newCollection: any) => {
-    // Modal already created the collection, just add it to the list
-    setCollections(prev => [...prev, newCollection]);
+  const handleCollectionCreated = (newCollection: Collection) => {
+    queryClient.setQueryData<Collection[]>(COLLECTIONS_QUERY_KEY, (current = []) => [
+      ...current,
+      newCollection,
+    ]);
     setIsCreateModalOpen(false);
   };
 
@@ -79,8 +66,6 @@ const LightweightCollections: React.FC = () => {
         return 'bg-yellow-30 text-gray-100';
       case 'error':
         return 'bg-red-50 text-white';
-      case 'warning':
-        return 'bg-yellow-30 text-gray-100';
       default:
         return 'bg-gray-50 text-white';
     }
@@ -124,7 +109,6 @@ const LightweightCollections: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-gray-10 p-6">
-      {/* Header */}
       <div className="flex items-center justify-between mb-8">
         <div>
           <h1 className="text-3xl font-semibold text-gray-100 mb-2">My Collections</h1>
@@ -139,7 +123,6 @@ const LightweightCollections: React.FC = () => {
         </button>
       </div>
 
-      {/* Collections Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {collections.map((collection) => (
           <div
@@ -147,7 +130,6 @@ const LightweightCollections: React.FC = () => {
             onClick={() => handleViewCollection(collection)}
             className="card p-6 cursor-pointer hover:border-blue-60 transition-all duration-200 group"
           >
-            {/* Collection Header */}
             <div className="flex items-start justify-between mb-4">
               <h3 className="text-lg font-semibold text-gray-100 group-hover:text-blue-60 transition-colors duration-200">
                 {collection.name}
@@ -160,12 +142,10 @@ const LightweightCollections: React.FC = () => {
               </div>
             </div>
 
-            {/* Description */}
             {collection.description && (
               <p className="text-gray-70 text-sm mb-4">{collection.description}</p>
             )}
 
-            {/* Documents Preview */}
             <div className="space-y-2 mb-4">
               {collection.documents.slice(0, 3).map((doc) => (
                 <div key={doc.id} className="flex items-center space-x-2 text-sm">
@@ -180,7 +160,6 @@ const LightweightCollections: React.FC = () => {
               )}
             </div>
 
-            {/* Collection Footer */}
             <div className="flex items-center justify-between pt-4 border-t border-gray-20">
               <div className="text-sm text-gray-70">
                 <div>{collection.documentCount} documents</div>
@@ -203,7 +182,6 @@ const LightweightCollections: React.FC = () => {
         ))}
       </div>
 
-      {/* Create Collection Modal */}
       <LightweightCreateCollectionModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
