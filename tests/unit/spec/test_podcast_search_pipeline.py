@@ -18,6 +18,7 @@ from rag_solution.schemas.podcast_schema import (
 )
 from rag_solution.services.pipeline_service import PipelineService
 from rag_solution.services.podcast_service import PodcastService
+from rag_solution.utils.script_parser import PodcastScriptParser
 from vectordbs.data_types import DocumentChunk, DocumentChunkMetadata, QueryResult, Source
 
 pytestmark = pytest.mark.unit
@@ -166,3 +167,13 @@ async def test_podcast_retrieval_denies_user_without_collection_access() -> None
         await service._retrieve_content(podcast_input)
 
     pipeline_service.retrieve_documents_by_id.assert_not_called()
+
+
+def test_script_parser_accepts_markdown_speaker_labels() -> None:
+    parsed = PodcastScriptParser().parse(
+        "**HOST:** What was Atlas Bank FY2024 net income?\n"
+        "**EXPERT:** Atlas Bank FY2024 net income was CAD 10 million after credit losses.\n"
+    )
+    assert len(parsed.script.turns) == 2
+    assert parsed.script.turns[0].text.startswith("What was Atlas Bank")
+    assert "CAD 10 million" in parsed.script.turns[1].text
