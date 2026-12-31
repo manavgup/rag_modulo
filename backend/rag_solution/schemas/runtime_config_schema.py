@@ -20,13 +20,13 @@ Example:
 from __future__ import annotations
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
-class ConfigScope(str, Enum):
+class ConfigScope(StrEnum):
     """Configuration scope hierarchy for precedence resolution.
 
     Precedence order (highest to lowest):
@@ -41,7 +41,7 @@ class ConfigScope(str, Enum):
     COLLECTION = "collection"
 
 
-class ConfigCategory(str, Enum):
+class ConfigCategory(StrEnum):
     """Configuration categories matching Settings structure.
 
     Categories organize related configuration parameters for easier management

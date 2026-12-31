@@ -1,10 +1,10 @@
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field
 
 
-class ModelType(str, Enum):
+class ModelType(StrEnum):
     GENERATION = "generation"
     EMBEDDING = "embedding"
 

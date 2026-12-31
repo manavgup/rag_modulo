@@ -5,7 +5,7 @@ invocation, and search result enrichment.
 """
 
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field
@@ -85,7 +85,7 @@ class MCPInvocationInput(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
 
-class MCPInvocationStatus(str, Enum):
+class MCPInvocationStatus(StrEnum):
     """Status of an MCP tool invocation."""
 
     SUCCESS = "success"

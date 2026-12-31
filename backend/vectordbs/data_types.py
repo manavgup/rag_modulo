@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -14,7 +14,7 @@ Embeddings = list[float]
 EmbeddingsList = list[Embeddings]  # List of embeddings
 
 
-class Source(str, Enum):
+class Source(StrEnum):
     """Source types for documents."""
 
     WEBSITE = "website"

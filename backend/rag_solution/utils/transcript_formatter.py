@@ -8,14 +8,14 @@ Supports multiple formats:
 
 import logging
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 
 from rag_solution.schemas.podcast_schema import PodcastChapter
 
 logger = logging.getLogger(__name__)
 
 
-class TranscriptFormat(str, Enum):
+class TranscriptFormat(StrEnum):
     """Supported transcript download formats."""
 
     TXT = "txt"

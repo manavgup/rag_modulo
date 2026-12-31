@@ -7,13 +7,13 @@ Follows industry best practices from OpenAI, Anthropic, and LangChain for
 structured LLM outputs with provider-level validation guarantees.
 """
 
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
 
 
-class FormatType(str, Enum):
+class FormatType(StrEnum):
     """Format type for structured answer output."""
 
     STANDARD = "standard"  # Regular answer with citations

@@ -10,7 +10,7 @@ This module defines data models for podcast generation, including:
 """
 
 from datetime import datetime
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import ClassVar
 from uuid import UUID
 
@@ -37,7 +37,7 @@ def validate_non_empty_string(value: str, field_name: str) -> str:
     return stripped
 
 
-class PodcastStatus(str, Enum):
+class PodcastStatus(StrEnum):
     """Status of podcast generation process."""
 
     QUEUED = "queued"  # Podcast request received, queued for processing
@@ -47,7 +47,7 @@ class PodcastStatus(str, Enum):
     CANCELLED = "cancelled"  # User cancelled generation
 
 
-class AudioFormat(str, Enum):
+class AudioFormat(StrEnum):
     """Supported audio output formats."""
 
     MP3 = "mp3"
@@ -56,7 +56,7 @@ class AudioFormat(str, Enum):
     FLAC = "flac"
 
 
-class VoiceGender(str, Enum):
+class VoiceGender(StrEnum):
     """Voice gender options for TTS."""
 
     MALE = "male"
@@ -73,7 +73,7 @@ class PodcastDuration(int, Enum):
     EXTENDED = 60  # 60 minutes
 
 
-class Speaker(str, Enum):
+class Speaker(StrEnum):
     """Speaker roles in Q&A dialogue."""
 
     HOST = "HOST"  # Asks questions, provides introductions/transitions

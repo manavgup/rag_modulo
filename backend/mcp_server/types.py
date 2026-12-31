@@ -15,7 +15,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
@@ -144,7 +144,7 @@ def get_global_auth_headers() -> dict[str, str]:
     return _global_auth_headers.copy()
 
 
-class MCPErrorType(str, Enum):
+class MCPErrorType(StrEnum):
     """Standard error types for MCP tool responses.
 
     These error types provide consistent categorization of failures

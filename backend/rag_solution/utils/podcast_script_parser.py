@@ -14,13 +14,13 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from typing import ClassVar
 
 logger = logging.getLogger(__name__)
 
 
-class ParsingStrategy(str, Enum):
+class ParsingStrategy(StrEnum):
     """Enum for different parsing strategies tried."""
 
     XML_TAGS = "xml_tags"

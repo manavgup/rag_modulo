@@ -16,7 +16,7 @@ Key features:
 import asyncio
 import time
 from datetime import UTC, datetime, timedelta
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 import httpx
@@ -35,7 +35,7 @@ from rag_solution.schemas.mcp_schema import (
 logger = get_logger(__name__)
 
 
-class CircuitBreakerState(str, Enum):
+class CircuitBreakerState(StrEnum):
     """Circuit breaker state machine states."""
 
     CLOSED = "closed"  # Normal operation

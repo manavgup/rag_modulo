@@ -20,7 +20,7 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 from functools import wraps
 from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
 
@@ -43,7 +43,7 @@ SPIFFE_ID_PATTERN = re.compile(r"^spiffe://([a-zA-Z0-9._-]+)/(.+)$")
 DEFAULT_SPIFFE_ENDPOINT_SOCKET = "unix:///var/run/spire/agent.sock"
 
 
-class AgentType(str, Enum):
+class AgentType(StrEnum):
     """Enumeration of supported agent types in RAG Modulo.
 
     Each agent type has specific capabilities and is assigned
@@ -59,7 +59,7 @@ class AgentType(str, Enum):
     CUSTOM = "custom"
 
 
-class AgentCapability(str, Enum):
+class AgentCapability(StrEnum):
     """Enumeration of agent capabilities for access control.
 
     Capabilities define what actions an agent is allowed to perform.

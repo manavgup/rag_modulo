@@ -117,6 +117,7 @@ from sqlalchemy.orm import relationship
 from datetime import datetime
 from core.database import Base
 
+
 class Agent(Base):
     __tablename__ = "agents"
 
@@ -135,6 +136,7 @@ class Agent(Base):
     sent_messages = relationship("AgentMessage", foreign_keys="AgentMessage.from_agent_id")
     received_messages = relationship("AgentMessage", foreign_keys="AgentMessage.to_agent_id")
     memories = relationship("AgentMemory", back_populates="agent")
+
 
 class AgentSession(Base):
     __tablename__ = "agent_sessions"
@@ -162,11 +164,12 @@ class AgentSession(Base):
 ```python
 # backend/rag_solution/router/agent_router.py
 
+
 @router.post("/agents/execute", response_model=AgentExecutionResponse)
 async def execute_agent_task(
     request: AgentExecutionRequest,
     current_user: User = Depends(get_current_user),
-    orchestrator: AgentOrchestrator = Depends(get_orchestrator)
+    orchestrator: AgentOrchestrator = Depends(get_orchestrator),
 ):
     """
     Execute a complex task using multiple agents.
@@ -184,41 +187,40 @@ async def execute_agent_task(
     }
     """
 
+
 @router.get("/agents", response_model=List[AgentInfo])
 async def list_available_agents():
     """Get list of available agents and their capabilities."""
+
 
 @router.get("/agents/{agent_id}/status", response_model=AgentStatus)
 async def get_agent_status(agent_id: UUID):
     """Get current status and metrics for an agent."""
 
+
 @router.get("/sessions/{session_id}", response_model=SessionDetails)
-async def get_session_details(
-    session_id: UUID,
-    current_user: User = Depends(get_current_user)
-):
+async def get_session_details(session_id: UUID, current_user: User = Depends(get_current_user)):
     """Get detailed information about an agent session."""
+
 
 @router.post("/sessions/{session_id}/cancel")
 async def cancel_session(session_id: UUID):
     """Cancel a running agent session."""
 
+
 @router.get("/sessions/{session_id}/stream")
 async def stream_session_updates(session_id: UUID):
     """WebSocket endpoint for real-time session updates."""
 
+
 @router.get("/agents/{agent_id}/memory")
-async def get_agent_memory(
-    agent_id: UUID,
-    current_user: User = Depends(get_current_user)
-):
+async def get_agent_memory(agent_id: UUID, current_user: User = Depends(get_current_user)):
     """Retrieve agent's memory for the current user."""
+
 
 @router.post("/agents/{agent_id}/memory")
 async def update_agent_memory(
-    agent_id: UUID,
-    memory_update: MemoryUpdate,
-    current_user: User = Depends(get_current_user)
+    agent_id: UUID, memory_update: MemoryUpdate, current_user: User = Depends(get_current_user)
 ):
     """Update agent's memory store."""
 ```
@@ -330,6 +332,7 @@ class TestAgentOrchestrator:
 
     def test_memory_persistence(self):
         """Test agent memory save/load."""
+
 
 # tests/unit/test_specialized_agents.py
 class TestSpecializedAgents:

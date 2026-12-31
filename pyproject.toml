@@ -111,7 +111,7 @@ optional = true
 
 [tool.poetry.group.dev.dependencies]
 deptry = "^0.24.0"
-ruff = "^0.14.6"
+ruff = "^0.17.8"
 black = "*"
 mypy = "^1.15.0"
 pydocstyle = "^6.3.0"

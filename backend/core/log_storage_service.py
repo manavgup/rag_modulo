@@ -12,13 +12,13 @@ from collections import deque
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from core.identity_service import IdentityService
 
 
-class LogLevel(str, Enum):
+class LogLevel(StrEnum):
     """RFC 5424 log severity levels."""
 
     DEBUG = "debug"

@@ -5,7 +5,7 @@ context management, and question suggestions.
 """
 
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 from uuid import uuid4
 
@@ -17,7 +17,7 @@ from rag_solution.search.model_profile import GenerationMode
 logger = get_logger("conversation.schema")
 
 
-class SessionStatus(str, Enum):
+class SessionStatus(StrEnum):
     """Status of a conversation session."""
 
     ACTIVE = "active"
@@ -27,7 +27,7 @@ class SessionStatus(str, Enum):
     DELETED = "deleted"
 
 
-class MessageRole(str, Enum):
+class MessageRole(StrEnum):
     """Role of a message sender."""
 
     USER = "user"
@@ -35,7 +35,7 @@ class MessageRole(str, Enum):
     SYSTEM = "system"
 
 
-class MessageType(str, Enum):
+class MessageType(StrEnum):
     """Type of message content."""
 
     QUESTION = "question"
@@ -70,7 +70,7 @@ class MessageMetadata(BaseModel):
     model_config = ConfigDict(extra="allow")  # Allow additional fields for flexibility
 
 
-class ExportFormat(str, Enum):
+class ExportFormat(StrEnum):
     """Format for exporting conversation data."""
 
     JSON = "json"
@@ -473,7 +473,7 @@ class SessionStatistics(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict, description="Additional statistics")
 
 
-class SummarizationStrategy(str, Enum):
+class SummarizationStrategy(StrEnum):
     """Strategy for conversation summarization."""
 
     RECENT_PLUS_SUMMARY = "recent_plus_summary"

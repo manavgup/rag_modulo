@@ -7,13 +7,13 @@ Reference: docs/architecture/spire-integration-architecture.md
 """
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Self
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, model_validator
 
 
-class AgentType(str, Enum):
+class AgentType(StrEnum):
     """Enumeration of supported agent types."""
 
     SEARCH_ENRICHER = "search-enricher"
@@ -25,7 +25,7 @@ class AgentType(str, Enum):
     CUSTOM = "custom"
 
 
-class AgentStatus(str, Enum):
+class AgentStatus(StrEnum):
     """Enumeration of agent statuses."""
 
     ACTIVE = "active"
@@ -34,7 +34,7 @@ class AgentStatus(str, Enum):
     PENDING = "pending"
 
 
-class AgentCapability(str, Enum):
+class AgentCapability(StrEnum):
     """Enumeration of agent capabilities for access control."""
 
     MCP_TOOL_INVOKE = "mcp:tool:invoke"

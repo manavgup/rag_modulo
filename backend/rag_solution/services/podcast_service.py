@@ -16,7 +16,7 @@ Orchestrates podcast generation from document collections:
 
 import logging
 import time
-from enum import Enum
+from enum import StrEnum
 from typing import Any, ClassVar
 
 from fastapi import BackgroundTasks, HTTPException
@@ -50,7 +50,7 @@ from rag_solution.utils.script_parser import PodcastScriptParser
 logger = logging.getLogger(__name__)
 
 
-class SupportedLanguage(str, Enum):
+class SupportedLanguage(StrEnum):
     """Supported languages for podcast generation with display names."""
 
     ENGLISH = "en"

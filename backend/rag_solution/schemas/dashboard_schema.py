@@ -1,12 +1,12 @@
 """Dashboard schema definitions for API responses."""
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class ActivityType(str, Enum):
+class ActivityType(StrEnum):
     """Activity type enumeration."""
 
     SEARCH = "search"
@@ -15,7 +15,7 @@ class ActivityType(str, Enum):
     DOCUMENT = "document"
 
 
-class ActivityStatus(str, Enum):
+class ActivityStatus(StrEnum):
     """Activity status enumeration."""
 
     SUCCESS = "success"

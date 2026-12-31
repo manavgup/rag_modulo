@@ -155,6 +155,7 @@ from sqlalchemy import Column, String, Boolean, JSON, ForeignKey, Integer, Float
 from sqlalchemy.dialects.postgresql import UUID
 from datetime import datetime
 
+
 class Workflow(Base):
     __tablename__ = "workflows"
 
@@ -166,7 +167,7 @@ class Workflow(Base):
     version = Column(Integer, default=1)
     parent_workflow_id = Column(UUID(as_uuid=True), ForeignKey("workflows.id"))
     definition = Column(JSON, nullable=False)
-    status = Column(String(50), default='draft')
+    status = Column(String(50), default="draft")
     is_template = Column(Boolean, default=False)
     is_public = Column(Boolean, default=False)
     tags = Column(ARRAY(String))
@@ -190,11 +191,12 @@ class Workflow(Base):
 ```python
 # backend/rag_solution/router/workflow_router.py
 
+
 @router.post("/workflows", response_model=WorkflowResponse)
 async def create_workflow(
     workflow: WorkflowCreate,
     current_user: User = Depends(get_current_user),
-    workflow_service: WorkflowService = Depends()
+    workflow_service: WorkflowService = Depends(),
 ):
     """
     Create a new workflow.
@@ -230,64 +232,60 @@ async def create_workflow(
     }
     """
 
+
 @router.get("/workflows", response_model=List[WorkflowSummary])
 async def list_workflows(
     status: Optional[str] = None,
     tags: Optional[List[str]] = Query(None),
     is_template: bool = False,
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
     """List user's workflows with filtering."""
+
 
 @router.get("/workflows/{workflow_id}", response_model=WorkflowDetail)
 async def get_workflow(workflow_id: UUID):
     """Get detailed workflow definition."""
 
+
 @router.put("/workflows/{workflow_id}", response_model=WorkflowResponse)
-async def update_workflow(
-    workflow_id: UUID,
-    update: WorkflowUpdate,
-    current_user: User = Depends(get_current_user)
-):
+async def update_workflow(workflow_id: UUID, update: WorkflowUpdate, current_user: User = Depends(get_current_user)):
     """Update workflow definition."""
+
 
 @router.post("/workflows/{workflow_id}/execute", response_model=ExecutionResponse)
 async def execute_workflow(
     workflow_id: UUID,
     input_data: Dict[str, Any],
     current_user: User = Depends(get_current_user),
-    background_tasks: BackgroundTasks = BackgroundTasks()
+    background_tasks: BackgroundTasks = BackgroundTasks(),
 ):
     """Execute a workflow with input data."""
 
+
 @router.get("/workflows/{workflow_id}/executions", response_model=List[ExecutionSummary])
-async def list_workflow_executions(
-    workflow_id: UUID,
-    status: Optional[str] = None,
-    limit: int = 10
-):
+async def list_workflow_executions(workflow_id: UUID, status: Optional[str] = None, limit: int = 10):
     """List execution history for a workflow."""
+
 
 @router.get("/executions/{execution_id}", response_model=ExecutionDetail)
 async def get_execution_detail(execution_id: UUID):
     """Get detailed execution information including node execution history."""
 
+
 @router.post("/executions/{execution_id}/cancel")
 async def cancel_execution(execution_id: UUID):
     """Cancel a running workflow execution."""
 
+
 @router.websocket("/executions/{execution_id}/stream")
-async def stream_execution(
-    websocket: WebSocket,
-    execution_id: UUID
-):
+async def stream_execution(websocket: WebSocket, execution_id: UUID):
     """WebSocket for real-time execution updates."""
+
 
 @router.post("/workflows/{workflow_id}/schedule", response_model=ScheduleResponse)
 async def schedule_workflow(
-    workflow_id: UUID,
-    schedule: ScheduleCreate,
-    current_user: User = Depends(get_current_user)
+    workflow_id: UUID, schedule: ScheduleCreate, current_user: User = Depends(get_current_user)
 ):
     """
     Schedule recurring workflow execution.
@@ -301,20 +299,21 @@ async def schedule_workflow(
     }
     """
 
+
 @router.post("/workflows/{workflow_id}/publish")
 async def publish_workflow(workflow_id: UUID):
     """Publish workflow as template."""
+
 
 @router.post("/workflows/{workflow_id}/fork")
 async def fork_workflow(workflow_id: UUID):
     """Create a copy of workflow."""
 
+
 @router.get("/templates", response_model=List[WorkflowTemplate])
-async def list_workflow_templates(
-    category: Optional[str] = None,
-    search: Optional[str] = None
-):
+async def list_workflow_templates(category: Optional[str] = None, search: Optional[str] = None):
     """Browse workflow template marketplace."""
+
 
 @router.post("/workflows/validate", response_model=ValidationResult)
 async def validate_workflow(definition: Dict[str, Any]):
@@ -480,6 +479,7 @@ class TestWorkflowEngine:
 
     def test_workflow_timeout(self):
         """Test workflow timeout handling."""
+
 
 # tests/unit/test_workflow_scheduler.py
 class TestWorkflowScheduler:

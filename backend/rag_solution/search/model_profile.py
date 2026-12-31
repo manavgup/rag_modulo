@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from pydantic import UUID4, BaseModel, ConfigDict
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from core.config import Settings
 
 
-class GenerationMode(str, Enum):
+class GenerationMode(StrEnum):
     fast = "fast"
     deep = "deep"
 

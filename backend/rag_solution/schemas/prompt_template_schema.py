@@ -2,7 +2,7 @@
 
 import re
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -24,7 +24,7 @@ Please provide a structured answer with:
 """
 
 
-class PromptTemplateType(str, Enum):
+class PromptTemplateType(StrEnum):
     """Enum for prompt template types."""
 
     RAG_QUERY = "RAG_QUERY"

@@ -6,12 +6,12 @@ including usage statistics, warnings, and service-specific tracking.
 
 from dataclasses import dataclass
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel, Field, field_validator
 
 
-class ServiceType(str, Enum):
+class ServiceType(StrEnum):
     """Type of service that used LLM tokens."""
 
     SEARCH = "search"
@@ -20,7 +20,7 @@ class ServiceType(str, Enum):
     QUESTION_GENERATION = "question_generation"
 
 
-class TokenWarningType(str, Enum):
+class TokenWarningType(StrEnum):
     """Type of token warning."""
 
     APPROACHING_LIMIT = "approaching_limit"

@@ -3,7 +3,7 @@
 # Type alias for the database model to avoid circular imports
 from contextlib import suppress
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -12,7 +12,7 @@ from rag_solution.models.pipeline import PipelineConfig as PipelineModel
 from vectordbs.data_types import QueryResult
 
 
-class ChunkingStrategy(str, Enum):
+class ChunkingStrategy(StrEnum):
     """Available chunking strategies."""
 
     FIXED = "fixed"
@@ -22,7 +22,7 @@ class ChunkingStrategy(str, Enum):
     SENTENCE = "sentence"
 
 
-class RetrieverType(str, Enum):
+class RetrieverType(StrEnum):
     """Available retriever types."""
 
     VECTOR = "vector"
@@ -30,7 +30,7 @@ class RetrieverType(str, Enum):
     HYBRID = "hybrid"
 
 
-class ContextStrategy(str, Enum):
+class ContextStrategy(StrEnum):
     """Available context handling strategies."""
 
     SIMPLE = "simple"
