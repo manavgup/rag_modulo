@@ -459,15 +459,71 @@ function renderLifecycleSvg(before, after, options = {}) {
 </svg>`;
 }
 
-function renderLifecycleSection(provider, before, after) {
-    if (!before && !after) {
-        return `<div class="alert alert-info"><strong>Lifecycle diagram:</strong> No before/after inventory was captured for this run (legacy or skipped provider).</div>`;
+function renderLifecycleFallbackTable(before, after) {
+    if (!before && !after) return "";
+    const byCategory = before?.summary?.by_category || {};
+    const cats = CATEGORY_ORDER.filter((c) => (byCategory[c] || 0) > 0);
+    if (!cats.length && before?.resources?.length) {
+        for (const r of before.resources) {
+            if (!cats.includes(r.category)) cats.push(r.category);
+        }
     }
+    if (!cats.length) {
+        return "<p>No provisioned resources were recorded.</p>";
+    }
+    const rows = cats
+        .map((cat) => {
+            const label = CATEGORY_LABELS[cat] || cat;
+            const count = byCategory[cat] ?? 0;
+            const clean =
+                after?.clean === true ||
+                (after?.teardown_status === "verified_clean" && (after?.residual_resources?.count || 0) === 0);
+            const afterCell = after ? (clean ? "0 remaining" : `${after?.residual_resources?.count || "?"} residual`) : "n/a";
+            return `<tr><td>${escapeHtml(label)}</td><td>${escapeHtml(String(count))}</td><td>${escapeHtml(afterCell)}</td></tr>`;
+        })
+        .join("");
+    return `<table class="grid lifecycle-table"><thead><tr><th>Category</th><th>Before</th><th>After</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function escapeHtml(text) {
+    if (text === null || text === undefined) return "";
+    return String(text)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+}
+
+function renderLifecycleSection(provider, before, after, options = {}) {
+    const architecturePng = options.architecturePng || null;
+    if (!before && !after) {
+        return `<div class="alert alert-info" id="${escapeXml(provider)}-lifecycle"><strong>Lifecycle diagram:</strong> No before/after inventory was captured for this run (legacy or skipped provider).</div>`;
+    }
+    const providerUpper = String(provider || "cloud").toUpperCase();
     const svg = renderLifecycleSvg(before, after, { provider });
-    return `<div class="lifecycle-diagram" data-provider="${escapeXml(provider)}">
-        <h3>Before &amp; After Cloud Resource Provisioning &amp; Teardown</h3>
-        <div class="lifecycle-svg">${svg}</div>
-    </div>`;
+    const table = renderLifecycleFallbackTable(before, after);
+  let html = `<div class="lifecycle-diagram" id="${escapeXml(provider)}-lifecycle" data-provider="${escapeXml(provider)}">
+        <h3>Cloud Resource Architecture (Provisioned → Teardown)</h3>`;
+    if (architecturePng) {
+        html += `<div class="lifecycle-architecture">
+        <img src="${architecturePng}" alt="${escapeXml(providerUpper)} provisioned architecture and post-teardown verification" loading="eager">
+        </div>`;
+        html += `<details class="lifecycle-fallback"><summary>Inventory diagram fallback</summary>`;
+        if (svg) {
+            html += `<div class="lifecycle-svg">${svg}</div>`;
+        } else {
+            html += table;
+        }
+        html += `</details>`;
+    } else if (svg) {
+        html += `<p class="lifecycle-note">Architecture rendering unavailable; showing inventory diagram fallback.</p>
+        <div class="lifecycle-svg">${svg}</div>`;
+    } else {
+        html += `<p class="lifecycle-note">Architecture and SVG rendering unavailable; showing resource summary.</p>${table}`;
+    }
+    html += `</div>`;
+    return html;
 }
 
 function loadJsonFile(filePath) {
@@ -597,6 +653,7 @@ module.exports = {
     parsePostTeardown,
     renderLifecycleSvg,
     renderLifecycleSection,
+    renderLifecycleFallbackTable,
     main,
 };
 

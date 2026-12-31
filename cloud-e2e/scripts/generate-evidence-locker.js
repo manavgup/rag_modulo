@@ -7,6 +7,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { renderLifecycleSection } = require('./lifecycle-diagram');
 
 const RUN_ID = process.env.RUN_ID || 'unknown';
@@ -39,6 +40,43 @@ function loadImage(filePath) {
         console.error(`Failed to load image ${filePath}: ${e.message}`);
     }
     return null;
+}
+
+const ARCHITECTURE_SCRIPT = path.join(__dirname, 'lifecycle_architecture_diagram.py');
+
+function tryRenderArchitecturePng(provider, evidenceDir) {
+    const beforePath = path.join(evidenceDir, 'lifecycle-before.json');
+    const afterPath = path.join(evidenceDir, 'lifecycle-after.json');
+    if (!fs.existsSync(beforePath) && !fs.existsSync(afterPath)) {
+        return null;
+    }
+    const outputPath = path.join(evidenceDir, `lifecycle-architecture-${provider}.png`);
+    const args = [
+        ARCHITECTURE_SCRIPT,
+        '--provider',
+        provider,
+        '--output',
+        outputPath,
+    ];
+    if (fs.existsSync(beforePath)) args.push('--before', beforePath);
+    if (fs.existsSync(afterPath)) args.push('--after', afterPath);
+    try {
+        execFileSync('python3', args, {
+            cwd: path.join(__dirname, '../..'),
+            stdio: 'pipe',
+            timeout: 180000,
+            encoding: 'utf8',
+        });
+        const embedded = loadImage(outputPath);
+        if (embedded) {
+            console.log(`  ${provider}: architecture diagram embedded (${(fs.statSync(outputPath).size / 1024).toFixed(1)} KB PNG)`);
+        }
+        return embedded;
+    } catch (e) {
+        const detail = e.stderr?.trim() || e.stdout?.trim() || e.message;
+        console.error(`  ${provider}: architecture diagram skipped (${detail})`);
+        return null;
+    }
 }
 
 function findScreenshots(dir) {
@@ -189,6 +227,10 @@ function generateProviderSection(p) {
         html += `<div class="alert alert-warning"><strong>Failure:</strong> ${escapeHtml(acceptance.failure_reason)}</div>`;
     }
 
+    html += renderLifecycleSection(provider, p.lifecycleBefore, p.lifecycleAfter, {
+        architecturePng: p.architecturePng || null,
+    });
+
     const meta = { ...(evidence?.metadata || {}), ...(acceptance?.metadata || {}) };
     const link = (url, label) => (url ? `<a href="${escapeHtml(url)}"><code>${escapeHtml(label)}</code></a>` : `<code>${escapeHtml(label || 'N/A')}</code>`);
     html += `<h3>Run Metadata</h3><table>
@@ -321,7 +363,6 @@ function generateProviderSection(p) {
     if (!screenshots.length) html += `<div class="alert alert-warning">No screenshots embedded.</div>`;
     for (const s of gallery) html += renderScreenshot(s, captions.get(s.name));
 
-    html += renderLifecycleSection(provider, p.lifecycleBefore, p.lifecycleAfter);
     html += `<h3>Teardown Verification</h3>${renderTeardown(evidence?.teardown)}`;
     html += `<h3>Logs</h3>`;
     if (log) html += `<details open><summary>Acceptance log</summary><pre class="log">${escapeHtml(log)}</pre></details>`;
@@ -363,12 +404,17 @@ function buildEvidenceLockerHtml(providers, options = {}) {
     const summaryRows = providers.map((p) => {
         const searches = p.acceptance?.searches || [];
         const files = (Array.isArray(p.acceptance?.collections) ? p.acceptance.collections : []).flatMap((c) => c.files || []);
+        const lifecycleHref =
+            p.lifecycleBefore || p.lifecycleAfter
+                ? `<a href="#${p.provider}-lifecycle">architecture</a>`
+                : '<span class="muted">n/a</span>';
         return `<tr>
         <td><a href="#${p.provider}"><strong>${p.provider.toUpperCase()}</strong></a></td>
         <td>${statusBadge(p.status)}</td>
         <td>${files.filter((f) => f.chunk_count > 0).length} / 4</td>
         <td>${searches.filter((s) => s.passed).length} / 4</td>
         <td>${p.screenshots.length}</td>
+        <td>${lifecycleHref}</td>
         <td>${statusBadge(p.evidence?.teardown?.status || 'not_run')}</td>
     </tr>`;
     }).join('');
@@ -419,9 +465,14 @@ function buildEvidenceLockerHtml(providers, options = {}) {
         details { margin: 12px 0; }
         summary { cursor: pointer; font-weight: 600; }
         .footer { text-align: center; padding: 20px; color: #6f6f6f; font-size: 0.9em; }
-        .lifecycle-diagram { margin: 18px 0 8px; }
+        .lifecycle-diagram { margin: 12px 0 20px; }
+        .lifecycle-architecture { overflow-x: auto; border: 1px solid #e0e0e0; border-radius: 8px; background: #ffffff; padding: 8px; margin: 10px 0; }
+        .lifecycle-architecture img { display: block; width: 100%; max-width: 100%; height: auto; }
+        .lifecycle-note { font-size: 0.95em; color: #525252; margin: 8px 0; }
+        .lifecycle-fallback { margin-top: 10px; }
         .lifecycle-svg { overflow-x: auto; border: 1px solid #e0e0e0; border-radius: 8px; background: #ffffff; padding: 8px; }
         .lifecycle-svg svg { display: block; max-width: 100%; height: auto; }
+        .muted { color: #6f6f6f; }
     </style>
 </head>
 <body>
@@ -439,7 +490,7 @@ function buildEvidenceLockerHtml(providers, options = {}) {
     <div class="card">
         <h2>Summary</h2>
         <table class="grid">
-            <thead><tr><th>Cloud</th><th>Result</th><th>Reports indexed</th><th>Searches passed</th><th>Screenshots</th><th>Teardown</th></tr></thead>
+            <thead><tr><th>Cloud</th><th>Result</th><th>Reports indexed</th><th>Searches passed</th><th>Screenshots</th><th>Lifecycle</th><th>Teardown</th></tr></thead>
             <tbody>${summaryRows}</tbody>
         </table>
         <div class="alert alert-info">
@@ -475,6 +526,11 @@ function generateEvidenceLocker(options = {}) {
         loadProvider('aws', options.awsStatus || AWS_STATUS, evidenceRoot),
         loadProvider('azure', options.azureStatus || AZURE_STATUS, evidenceRoot),
     ];
+    if (options.skipArchitectureRender !== true) {
+        for (const p of providers) {
+            p.architecturePng = tryRenderArchitecturePng(p.provider, path.join(evidenceRoot, p.provider));
+        }
+    }
     const html = buildEvidenceLockerHtml(providers, options);
     fs.mkdirSync(path.dirname(outputPath), { recursive: true });
     fs.writeFileSync(outputPath, html);
@@ -487,6 +543,7 @@ module.exports = {
     generateProviderSection,
     buildEvidenceLockerHtml,
     generateEvidenceLocker,
+    tryRenderArchitecturePng,
     renderTeardown,
     escapeHtml,
 };
