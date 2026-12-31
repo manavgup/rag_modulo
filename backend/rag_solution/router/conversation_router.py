@@ -22,7 +22,6 @@ from rag_solution.core.dependencies import (
     get_conversation_service,
     get_conversation_summarization_service,
     get_current_user,
-    get_message_processing_orchestrator,
     get_search_pipeline,
     require_authenticated_user,
     require_collection_ready,
@@ -55,7 +54,6 @@ from rag_solution.search.pipeline_config import RagPipelineConfig
 from rag_solution.services.collection_service import CollectionService
 from rag_solution.services.conversation_service import ConversationService
 from rag_solution.services.conversation_summarization_service import ConversationSummarizationService
-from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
 
 logger = logging.getLogger(__name__)
 
@@ -709,22 +707,20 @@ async def process_user_message(
     message_data: ConversationMessageInput,
     current_user: dict = Depends(get_current_user),
     conversation_service: ConversationService = Depends(get_conversation_service),
-    orchestrator: MessageProcessingOrchestrator = Depends(get_message_processing_orchestrator),
 ) -> ConversationMessageOutput:
     """Process a user message and generate a response.
 
     SECURITY: Requires authentication. User must own the session.
     CRITICAL: This endpoint consumes LLM API tokens and must be protected.
 
-    This is the main endpoint for chat functionality, using MessageProcessingOrchestrator
-    for proper service separation and comprehensive message processing.
+    Remaining /process compatibility path until slice 5c. Uses ConversationService
+    and SearchPipeline rather than MessageProcessingOrchestrator.
 
     Args:
         session_id: Conversation session ID
         message_data: User message to process
         current_user: Current authenticated user
         conversation_service: Conversation service dependency
-        orchestrator: Message processing orchestrator
 
     Returns:
         Assistant response message
@@ -742,8 +738,7 @@ async def process_user_message(
         # Ensure session_id matches
         message_data.session_id = session_id
 
-        # Use MessageProcessingOrchestrator for comprehensive message processing
-        response = await orchestrator.process_user_message(message_data)
+        response = await conversation_service.process_user_message(message_data)
         logger.info("Processed message for session %s for user %s", str(session_id), str(user_id))
         return response
 
