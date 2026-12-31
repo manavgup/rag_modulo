@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from rag_solution.core.dependencies import get_current_user, get_db, get_search_pipeline
-from rag_solution.search.response_schema import SearchResponse
 from rag_solution.models.collection import Collection
 from rag_solution.models.conversation import ConversationMessage, ConversationSession, ConversationSummary
 from rag_solution.models.file import File
@@ -24,6 +23,7 @@ from rag_solution.models.question import SuggestedQuestion
 from rag_solution.models.user import User
 from rag_solution.models.user_collection import UserCollection
 from rag_solution.router.conversation_router import router
+from rag_solution.search.response_schema import SearchResponse
 
 pytestmark = pytest.mark.unit
 
