@@ -854,10 +854,10 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
             FileOutput object for the uploaded file
         """
         try:
-            # Verify collection exists
-            collection = self.get_collection(collection_id)
+            collection = self.collection_repository.get_by_id_scalar(collection_id)
+            if collection is None:
+                raise NotFoundError(resource_type="Collection", resource_id=str(collection_id))
 
-            # Use shared processing logic
             file_records = self._upload_files_and_trigger_processing(
                 [file],
                 user_id,
@@ -875,7 +875,7 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
     def update_collection_status(self, collection_id: UUID4, status: CollectionStatus) -> None:
         """Update the status of a collection."""
         try:
-            self.collection_repository.update(collection_id, {"status": status})
+            self.collection_repository.update_status(collection_id, status)
             logger.info("Updated collection %s status to %s", str(collection_id), status)
         except (ValueError, KeyError, AttributeError) as e:
             logger.error(
