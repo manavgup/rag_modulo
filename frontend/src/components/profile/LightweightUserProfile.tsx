@@ -152,8 +152,8 @@ const LightweightUserProfile: React.FC = () => {
 
         const mockProfile: UserProfile = {
           id: user?.id || '1',
-          name: (user as any)?.name || 'John Doe',
-          email: user?.email || 'john.doe@company.com',
+          name: user?.username || user?.email || 'Signed-in user',
+          email: user?.email || '',
           role: 'Data Scientist',
           department: 'AI Research',
           joined: new Date('2023-03-15'),
@@ -258,16 +258,7 @@ const LightweightUserProfile: React.FC = () => {
   }, [user, addNotification]);
 
   const handleSaveProfile = () => {
-    if (!profile) return;
-
-    setProfile(prev => prev ? {
-      ...prev,
-      name: editForm.name,
-      department: editForm.department,
-    } : null);
-
-    setIsEditing(false);
-    addNotification('success', 'Profile Updated', 'Your profile has been saved successfully.');
+    addNotification('info', 'Save unavailable', 'Profile name and department are not persisted. The save control is disabled.');
   };
 
   const handleCancelEdit = () => {
@@ -290,7 +281,7 @@ const LightweightUserProfile: React.FC = () => {
           : value,
       },
     } : null);
-    addNotification('success', 'Preference Updated', 'Your settings have been saved.');
+    addNotification('info', 'Save unavailable', 'Preference changes are not persisted.');
   };
 
   const handlePasswordChange = () => {
@@ -326,7 +317,7 @@ const LightweightUserProfile: React.FC = () => {
       showConfirm: false,
     });
     setShowPasswordModal(false);
-    addNotification('success', 'Password Changed', 'Your password has been updated successfully.');
+    addNotification('info', 'Save unavailable', 'Password changes are not persisted.');
   };
 
   const toggleTwoFactor = () => {
@@ -338,8 +329,7 @@ const LightweightUserProfile: React.FC = () => {
       },
     } : null);
 
-    const status = profile?.security.twoFactorEnabled ? 'disabled' : 'enabled';
-    addNotification('success', 'Two-Factor Authentication', `Two-factor authentication has been ${status}.`);
+    addNotification('info', 'Save unavailable', 'Two-factor authentication is not persisted.');
   };
 
   const handleLogout = async () => {
@@ -534,7 +524,7 @@ const LightweightUserProfile: React.FC = () => {
                 ...prev,
                 security: { ...prev.security, sessionTimeout: hours },
               } : null);
-              addNotification('success', 'Settings Updated', 'Session timeout has been updated.');
+              addNotification('info', 'Save unavailable', 'Session timeout is not persisted.');
             }}
           />
         )}
@@ -706,11 +696,13 @@ const LightweightUserProfile: React.FC = () => {
                 <button
                   onClick={() => {
                     setShowProviderModal(false);
-                    addNotification('success', 'Provider Updated', 'LLM provider has been updated successfully.');
+                    addNotification('info', 'Save unavailable', 'LLM provider changes are not persisted.');
                   }}
-                  className="btn-primary"
+                  disabled
+                  title="LLM provider changes are not persisted"
+                  className="btn-primary disabled:opacity-50"
                 >
-                  Save Changes
+                  Save Changes (not saved)
                 </button>
               </div>
             </div>
@@ -872,11 +864,13 @@ const LightweightUserProfile: React.FC = () => {
                 <button
                   onClick={() => {
                     setShowParametersModal(false);
-                    addNotification('success', 'Parameters Updated', 'LLM parameters have been updated successfully.');
+                    addNotification('info', 'Save unavailable', 'LLM parameter changes from this modal are not persisted.');
                   }}
-                  className="btn-primary"
+                  disabled
+                  title="LLM parameter changes from this modal are not persisted"
+                  className="btn-primary disabled:opacity-50"
                 >
-                  Save Parameters
+                  Save Parameters (not saved)
                 </button>
               </div>
             </div>
@@ -1250,11 +1244,13 @@ const LightweightUserProfile: React.FC = () => {
                 <button
                   onClick={() => {
                     setShowPipelineModal(false);
-                    addNotification('success', 'Pipeline Updated', 'Pipeline configuration has been updated successfully.');
+                    addNotification('info', 'Save unavailable', 'Pipeline configuration changes from this modal are not persisted.');
                   }}
-                  className="btn-primary"
+                  disabled
+                  title="Pipeline configuration changes from this modal are not persisted"
+                  className="btn-primary disabled:opacity-50"
                 >
-                  Save Configuration
+                  Save Configuration (not saved)
                 </button>
               </div>
             </div>
