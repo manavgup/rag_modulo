@@ -112,6 +112,18 @@ def test_cli_start_rejects_unknown_provider(client: TestClient) -> None:
     assert "IBM" in response.json()["detail"]
 
 
+def test_userinfo_without_auth_is_401_when_skip_auth_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SKIP_AUTH", "false")
+    get_settings.cache_clear()
+    app = FastAPI()
+    app.include_router(router)
+    try:
+        response = TestClient(app).get("/api/auth/userinfo")
+        assert response.status_code == 401
+    finally:
+        get_settings.cache_clear()
+
+
 def test_cli_start_returns_browser_auth_url(client: TestClient) -> None:
     response = client.post("/api/auth/cli/start", json={"provider": "ibm", "callback_port": 9090})
     assert response.status_code == 200
