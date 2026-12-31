@@ -1,4 +1,6 @@
-"""CLI HTTP client exercised against a real local HTTP server."""
+"""CLI HTTP client contract tests against a real local HTTP server."""
+
+# Expected behavior comes from docs/specs/cli.md.
 
 from __future__ import annotations
 
@@ -11,14 +13,14 @@ from typing import Any
 import pytest
 from rag_solution.cli.client import RAGAPIClient
 from rag_solution.cli.config import RAGConfig
-from rag_solution.cli.exceptions import APIError, AuthenticationError
+from rag_solution.cli.exceptions import APIError, AuthenticationError, RAGCLIError
 
 pytestmark = pytest.mark.unit
 
 TOKEN = "aaa.bbb.ccc"
 
 
-class _ClientAPI(BaseHTTPRequestHandler):
+class ClientAPI(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         return
 
@@ -35,14 +37,14 @@ class _ClientAPI(BaseHTTPRequestHandler):
         if path == "/api/health":
             self._send(200, {"status": "healthy"})
             return
-        if path == "/api/collections":
-            self._send(200, [{"id": "c1", "name": "docs"}])
-            return
         if path == "/api/auth/me":
             if self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 self._send(401, {"error": "Authentication failed"})
                 return
             self._send(200, {"email": "dev@example.com"})
+            return
+        if path == "/api/forbidden":
+            self._send(403, {"error": "forbidden"})
             return
         self._send(404, {"error": "missing"})
 
@@ -62,7 +64,7 @@ class _ClientAPI(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def api_url() -> Any:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _ClientAPI)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ClientAPI)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     host, port = server.server_address[:2]
@@ -96,10 +98,16 @@ def test_client_auth_header_round_trip(client: RAGAPIClient) -> None:
         client.get("/api/auth/me")
 
 
-def test_client_missing_route_raises_api_error(client: RAGAPIClient) -> None:
+def test_client_404_raises_api_error(client: RAGAPIClient) -> None:
     with pytest.raises(APIError) as exc:
         client.get("/api/does-not-exist")
     assert exc.value.status_code == 404
+
+
+def test_client_403_raises_api_error(client: RAGAPIClient) -> None:
+    with pytest.raises(APIError) as exc:
+        client.get("/api/forbidden")
+    assert exc.value.status_code == 403
 
 
 def test_client_file_upload(client: RAGAPIClient, tmp_path: Path) -> None:
@@ -108,3 +116,16 @@ def test_client_file_upload(client: RAGAPIClient, tmp_path: Path) -> None:
     result = client.post_file("/upload", document)
     assert result["uploaded"] is True
     assert result["bytes"] > 0
+
+
+def test_client_missing_file_raises(client: RAGAPIClient, tmp_path: Path) -> None:
+    with pytest.raises(RAGCLIError):
+        client.post_file("/upload", tmp_path / "missing.txt")
+
+
+def test_client_backend_down_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    client = RAGAPIClient(RAGConfig(api_url="http://127.0.0.1:9", profile="down", timeout=1, max_retries=0))
+    with pytest.raises(APIError):
+        client.get("/api/health")
+    assert client.test_connection() is False
