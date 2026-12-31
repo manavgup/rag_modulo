@@ -5,25 +5,24 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
+
+from rag_solution.cli.main import main_cli
 
 pytestmark = pytest.mark.unit
 
 TOKEN = "aaa.bbb.ccc"
-REPO = Path(__file__).resolve().parents[3]
 
 
 class HealthAPI(BaseHTTPRequestHandler):
-    status_overrides: dict[str, int] = {}
-    health_status = "healthy"
+    status_overrides: ClassVar[dict[str, int]] = {}
+    health_status: ClassVar[str] = "healthy"
+    last_path: ClassVar[str] = ""
 
     def log_message(self, format: str, *args: Any) -> None:
         return
@@ -38,6 +37,7 @@ class HealthAPI(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = self.path.split("?", 1)[0]
+        type(self).last_path = path
         if path in self.status_overrides:
             self._send(self.status_overrides[path], {"detail": "forced", "error": "forced"})
             return
@@ -46,31 +46,33 @@ class HealthAPI(BaseHTTPRequestHandler):
             return
         if path == "/api/health":
             if self.health_status != "healthy":
-                self._send(503, {"detail": "unhealthy", "status": self.health_status})
+                self._send(
+                    200, {"status": self.health_status, "components": {"datastore": {"status": self.health_status}}}
+                )
                 return
             self._send(200, {"status": "healthy", "components": {"datastore": {"status": "healthy"}}})
             return
         self._send(404, {"detail": "Not Found", "error": "Not Found"})
 
 
-def run_cli(args: list[str], home: Path) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
-    env["HOME"] = str(home)
-    env["PYTHONPATH"] = str(REPO / "backend")
-    return subprocess.run(
-        [sys.executable, "-m", "rag_solution.cli.main", *args],
-        cwd=REPO,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
+def run_cli(
+    args: list[str], home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> tuple[int, str]:
+    monkeypatch.setenv("HOME", str(home))
+    try:
+        result = main_cli(args)
+        code = result.exit_code
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 1
+    captured = capsys.readouterr()
+    return code, captured.out + captured.err
 
 
 @pytest.fixture
 def api_url() -> Any:
     HealthAPI.status_overrides = {}
-    HealthAPI.health_status = "healthy"
+    HealthAPI.health_status: ClassVar[str] = "healthy"
+    HealthAPI.last_path: ClassVar[str] = ""
     server = ThreadingHTTPServer(("127.0.0.1", 0), HealthAPI)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -80,48 +82,111 @@ def api_url() -> Any:
     thread.join(timeout=5)
 
 
-def test_health_check_reports_healthy(api_url: str, tmp_path: Path) -> None:
-    result = run_cli(["--api-url", api_url, "--output", "json", "health", "check"], tmp_path)
-    assert result.returncode == 0, result.stdout + result.stderr
-    payload = json.loads(result.stdout)
+def test_health_check_reports_healthy(
+    api_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_cli(["--api-url", api_url, "--output", "json", "health", "check"], tmp_path, monkeypatch, capsys)
+    assert code == 0, output
+    payload = json.loads(output)
     assert payload["checks"][0]["status"] == "healthy"
+    assert HealthAPI.last_path == "/api/health"
 
 
-def test_health_check_unhealthy_exits_1(api_url: str, tmp_path: Path) -> None:
+def test_health_check_api_flag_uses_health_route(
+    api_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_cli(
+        ["--api-url", api_url, "--output", "json", "health", "check", "--api"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, output
+    assert json.loads(output)["checks"][0]["status"] == "healthy"
+
+
+def test_health_check_unhealthy_exits_1(
+    api_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     HealthAPI.health_status = "unhealthy"
-    result = run_cli(["--api-url", api_url, "health", "check"], tmp_path)
-    assert result.returncode == 1
-    assert "Error" in result.stdout + result.stderr or "failed" in result.stdout + result.stderr
+    code, output = run_cli(["--api-url", api_url, "health", "check"], tmp_path, monkeypatch, capsys)
+    assert code == 1
+    assert "Error" in output or "failed" in output.lower() or "unhealthy" in output.lower()
 
 
-def test_health_missing_subcommand_fails(tmp_path: Path) -> None:
-    result = run_cli(["health"], tmp_path)
-    assert result.returncode != 0
+def test_health_check_api_404_exits_1(
+    api_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    HealthAPI.status_overrides["/api/health"] = 404
+    code, output = run_cli(["--api-url", api_url, "health", "check"], tmp_path, monkeypatch, capsys)
+    assert code == 1
+    assert "Error" in output
 
 
-def test_health_unknown_subcommand_exits_2(tmp_path: Path) -> None:
-    result = run_cli(["health", "nope"], tmp_path)
-    assert result.returncode == 2
+def test_health_missing_subcommand_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _output = run_cli(["health"], tmp_path, monkeypatch, capsys)
+    assert code != 0
 
 
-@pytest.mark.xfail(strict=True, reason="bug vs docs/specs/cli.md: #1075 health check --database calls missing /api/health/database")
-def test_health_database_check_succeeds(api_url: str, tmp_path: Path) -> None:
-    login = run_cli(["--api-url", api_url, "auth", "set-token", TOKEN], tmp_path)
-    assert login.returncode == 0
-    result = run_cli(["--api-url", api_url, "--output", "json", "health", "check", "--database"], tmp_path)
-    assert result.returncode == 0, result.stdout + result.stderr
+def test_health_unknown_subcommand_exits_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_cli(["health", "nope"], tmp_path, monkeypatch, capsys)
+    assert code == 2
+    assert "nope" in output or "invalid choice" in output
 
 
-@pytest.mark.xfail(strict=True, reason="bug vs docs/specs/cli.md: #1075 health check --vector-db calls missing /api/health/vector-db")
-def test_health_vector_db_check_succeeds(api_url: str, tmp_path: Path) -> None:
-    login = run_cli(["--api-url", api_url, "auth", "set-token", TOKEN], tmp_path)
-    assert login.returncode == 0
-    result = run_cli(["--api-url", api_url, "--output", "json", "health", "check", "--vector-db"], tmp_path)
-    assert result.returncode == 0, result.stdout + result.stderr
+@pytest.mark.xfail(
+    strict=True, reason="bug vs docs/specs/cli.md: #1075 health check --database calls missing /api/health/database"
+)
+def test_health_database_check_succeeds(
+    api_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    login_code, login_output = run_cli(
+        ["--api-url", api_url, "auth", "set-token", TOKEN], tmp_path, monkeypatch, capsys
+    )
+    assert login_code == 0, login_output
+    code, output = run_cli(
+        ["--api-url", api_url, "--output", "json", "health", "check", "--database"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, output
 
 
-@pytest.mark.xfail(strict=True, reason="bug vs docs/specs/cli.md: #1077 backend-down health check exits 1, contract exit code is 3")
-def test_health_backend_down_exit_3(tmp_path: Path) -> None:
-    result = run_cli(["--api-url", "http://127.0.0.1:9", "--timeout", "1", "health", "check"], tmp_path)
-    assert result.returncode == 3
-    assert "Error" in result.stdout + result.stderr or "failed" in (result.stdout + result.stderr).lower()
+@pytest.mark.xfail(
+    strict=True, reason="bug vs docs/specs/cli.md: #1075 health check --vector-db calls missing /api/health/vector-db"
+)
+def test_health_vector_db_check_succeeds(
+    api_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    login_code, login_output = run_cli(
+        ["--api-url", api_url, "auth", "set-token", TOKEN], tmp_path, monkeypatch, capsys
+    )
+    assert login_code == 0, login_output
+    code, output = run_cli(
+        ["--api-url", api_url, "--output", "json", "health", "check", "--vector-db"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, output
+
+
+@pytest.mark.xfail(
+    strict=True, reason="bug vs docs/specs/cli.md: #1077 backend-down health check exits 1, contract exit code is 3"
+)
+def test_health_backend_down_exit_3(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_cli(
+        ["--api-url", "http://127.0.0.1:9", "--timeout", "1", "health", "check"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 3
+    assert "Error" in output or "failed" in output.lower()
