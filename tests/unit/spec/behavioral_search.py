@@ -232,6 +232,14 @@ def search_harness() -> Iterator[SearchHarness]:
         pipeline.get_default_pipeline = Mock(return_value=SimpleNamespace(id=pipeline_id))
         pipeline._validate_configuration = Mock(return_value=(None, {}, provider))
         pipeline._get_templates = Mock(return_value=(template, None))
+
+        def _bind(context):
+            context.pipeline_id = pipeline_id
+            context.llm_parameters = {}
+            context.llm_provider = provider
+            context.rag_template = template
+
+        pipeline.bind_search_config = _bind
         # Keep production QueryRewriter so FollowUpRewrite uses provider.
         pipeline.retrieve_documents_by_id = retrieval
         pipeline.generate_document_metadata = Mock(

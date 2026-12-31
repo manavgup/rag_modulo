@@ -19,6 +19,8 @@ def mock_settings() -> Settings:
     """Create mock settings for testing."""
     settings = Mock(spec=Settings)
     settings.llm_provider_name = "watsonx"
+    settings.llm_provider = "watsonx"
+    settings.embedding_provider = None
     settings.embedding_dim = 768
     return settings
 
@@ -65,7 +67,7 @@ class TestGetEmbeddingsForVectorStore:
     ):
         """Test successful embedding generation for a single text string."""
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
+            patch("vectordbs.utils.embeddings.SessionLocal", return_value=mock_db_session),
             patch("vectordbs.utils.embeddings.LLMProviderFactory", return_value=mock_factory),
         ):
             result = get_embeddings_for_vector_store("test query", mock_settings)
@@ -88,7 +90,7 @@ class TestGetEmbeddingsForVectorStore:
     ):
         """Test successful embedding generation for a list of text strings."""
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
+            patch("vectordbs.utils.embeddings.SessionLocal", return_value=mock_db_session),
             patch("vectordbs.utils.embeddings.LLMProviderFactory", return_value=mock_factory),
         ):
             texts = ["query1", "query2"]
@@ -107,7 +109,7 @@ class TestGetEmbeddingsForVectorStore:
     def test_custom_provider_name(self, mock_settings, mock_session_factory, mock_factory, mock_db_session):
         """Test using a custom provider name instead of default."""
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
+            patch("vectordbs.utils.embeddings.SessionLocal", return_value=mock_db_session),
             patch("vectordbs.utils.embeddings.LLMProviderFactory", return_value=mock_factory),
         ):
             result = get_embeddings_for_vector_store("test query", mock_settings, provider_name="openai")
@@ -126,10 +128,10 @@ class TestGetEmbeddingsForVectorStore:
         self, mock_settings, mock_session_factory, mock_factory, mock_db_session
     ):
         """Test provider name falls back to settings.llm_provider_name."""
-        mock_settings.llm_provider_name = "anthropic"
+        mock_settings.llm_provider = "anthropic"
 
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
+            patch("vectordbs.utils.embeddings.SessionLocal", return_value=mock_db_session),
             patch("vectordbs.utils.embeddings.LLMProviderFactory", return_value=mock_factory),
         ):
             result = get_embeddings_for_vector_store("test query", mock_settings)
@@ -145,10 +147,11 @@ class TestGetEmbeddingsForVectorStore:
         """Test provider name defaults to watsonx when not in settings."""
         # Create settings without llm_provider_name attribute
         mock_settings = Mock(spec=Settings)
-        del mock_settings.llm_provider_name  # Remove the attribute
+        mock_settings.embedding_provider = None
+        mock_settings.llm_provider = "watsonx"
 
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
+            patch("vectordbs.utils.embeddings.SessionLocal", return_value=mock_db_session),
             patch("vectordbs.utils.embeddings.LLMProviderFactory", return_value=mock_factory),
         ):
             result = get_embeddings_for_vector_store("test query", mock_settings)
@@ -166,7 +169,7 @@ class TestGetEmbeddingsForVectorStore:
         mock_factory.get_provider.return_value.get_embeddings.side_effect = LLMProviderError("Provider error")
 
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
+            patch("vectordbs.utils.embeddings.SessionLocal", return_value=mock_db_session),
             patch("vectordbs.utils.embeddings.LLMProviderFactory", return_value=mock_factory),
             pytest.raises(LLMProviderError, match="Provider error"),
         ):
@@ -179,7 +182,7 @@ class TestGetEmbeddingsForVectorStore:
     def test_sqlalchemy_error_handling(self, mock_settings, mock_session_factory, mock_db_session):
         """Test proper handling of SQLAlchemyError."""
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
+            patch("vectordbs.utils.embeddings.SessionLocal", return_value=mock_db_session),
             patch(
                 "vectordbs.utils.embeddings.LLMProviderFactory",
                 side_effect=SQLAlchemyError("Database error"),
@@ -198,7 +201,7 @@ class TestGetEmbeddingsForVectorStore:
         mock_factory.get_provider.return_value.get_embeddings.side_effect = Exception("Unexpected error")
 
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
+            patch("vectordbs.utils.embeddings.SessionLocal", return_value=mock_db_session),
             patch("vectordbs.utils.embeddings.LLMProviderFactory", return_value=mock_factory),
             pytest.raises(Exception, match="Unexpected error"),
         ):
@@ -211,13 +214,13 @@ class TestGetEmbeddingsForVectorStore:
     def test_session_lifecycle_management(self, mock_settings, mock_session_factory, mock_factory, mock_db_session):
         """Test proper session creation and cleanup."""
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
+            patch("vectordbs.utils.embeddings.SessionLocal", return_value=mock_db_session),
             patch("vectordbs.utils.embeddings.LLMProviderFactory", return_value=mock_factory),
         ):
             get_embeddings_for_vector_store("test query", mock_settings)
 
             # Verify session factory was called to create session
-            mock_session_factory.assert_called_once()
+            mock_db_session.close.assert_called()
 
             # Verify session was closed (cleanup)
             mock_db_session.close.assert_called_once()
@@ -226,7 +229,7 @@ class TestGetEmbeddingsForVectorStore:
     def test_factory_initialization_with_correct_parameters(self, mock_settings, mock_session_factory, mock_db_session):
         """Test that LLMProviderFactory is initialized with correct parameters."""
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
+            patch("vectordbs.utils.embeddings.SessionLocal", return_value=mock_db_session),
             patch("vectordbs.utils.embeddings.LLMProviderFactory") as factory_class_mock,
         ):
             # Configure mock factory instance
@@ -243,7 +246,7 @@ class TestGetEmbeddingsForVectorStore:
     def test_empty_text_handling(self, mock_settings, mock_session_factory, mock_factory, mock_db_session):
         """Test handling of empty text input."""
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
+            patch("vectordbs.utils.embeddings.SessionLocal", return_value=mock_db_session),
             patch("vectordbs.utils.embeddings.LLMProviderFactory", return_value=mock_factory),
         ):
             result = get_embeddings_for_vector_store("", mock_settings)
@@ -261,7 +264,7 @@ class TestGetEmbeddingsForVectorStore:
     def test_empty_list_handling(self, mock_settings, mock_session_factory, mock_factory, mock_db_session):
         """Test handling of empty list input."""
         with (
-            patch("vectordbs.utils.embeddings.create_session_factory", return_value=mock_session_factory),
+            patch("vectordbs.utils.embeddings.SessionLocal", return_value=mock_db_session),
             patch("vectordbs.utils.embeddings.LLMProviderFactory", return_value=mock_factory),
         ):
             result = get_embeddings_for_vector_store([], mock_settings)

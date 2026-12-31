@@ -409,7 +409,9 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
 
     def user_can_query(self, user_id: UUID4, collection_id: UUID4) -> bool:
         """Return True when the user may run search/query against the collection."""
-        return any(row.id == collection_id for row in self.get_user_collections(user_id))
+        from rag_solution.repository.user_collection_repository import UserCollectionRepository
+
+        return UserCollectionRepository(self.db).user_has_access(user_id, collection_id)
 
     def create_collection_with_documents(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,

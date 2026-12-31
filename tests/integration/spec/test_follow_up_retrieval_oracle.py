@@ -181,6 +181,14 @@ async def oracle_harness() -> AsyncIterator[OraclePipelineHarness]:
         pipeline_service.get_default_pipeline = Mock(return_value=SimpleNamespace(id=pipeline_id))
         pipeline_service._validate_configuration = Mock(return_value=(None, {}, provider))
         pipeline_service._get_templates = Mock(return_value=(template, None))
+
+        def _bind(context):
+            context.pipeline_id = pipeline_id
+            context.llm_parameters = {}
+            context.llm_provider = provider
+            context.rag_template = template
+
+        pipeline_service.bind_search_config = _bind
         pipeline_service.retrieve_documents_by_id = retrieval
         pipeline_service.generate_document_metadata = Mock(
             side_effect=lambda results, _collection: [
