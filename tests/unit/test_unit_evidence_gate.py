@@ -68,6 +68,12 @@ def test_missing_report_rejected(tmp_path: Path) -> None:
     assert result.returncode != 0
 
 
+def test_unit_workflow_collects_full_tests_tree() -> None:
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["unit-tests"]["steps"]
+    collect = next(step for step in steps if "pytest tests/ --collect-only" in step.get("run", ""))
+    assert not collect.get("continue-on-error", False)
+
+
 def test_workflow_gate_scope_and_precision() -> None:
     steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["unit-tests"]["steps"]
     command = next(step for step in steps if "pytest tests/unit/" in step.get("run", ""))
