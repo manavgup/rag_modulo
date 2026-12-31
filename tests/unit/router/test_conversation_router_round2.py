@@ -13,9 +13,11 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from rag_solution.core.dependencies import get_current_user, get_db
+from rag_solution.core.dependencies import get_current_user, get_db, get_search_pipeline
+from rag_solution.search.response_schema import SearchResponse
 from rag_solution.models.collection import Collection
 from rag_solution.models.conversation import ConversationMessage, ConversationSession, ConversationSummary
+from rag_solution.models.file import File
 from rag_solution.models.llm_model import LLMModel
 from rag_solution.models.llm_provider import LLMProvider
 from rag_solution.models.question import SuggestedQuestion
@@ -70,6 +72,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, object, o
         User.__table__,
         Collection.__table__,
         UserCollection.__table__,
+        File.__table__,
         ConversationSession.__table__,
         ConversationMessage.__table__,
         ConversationSummary.__table__,
@@ -83,7 +86,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, object, o
     db = factory()
     owner = User(ibm_id=f"owner-{uuid4()}", email=f"{uuid4()}@example.com", name="Owner")
     stranger = User(ibm_id=f"stranger-{uuid4()}", email=f"{uuid4()}@example.com", name="Stranger")
-    collection = Collection(name=f"chat-{uuid4()}", vector_db_name=f"vec_{uuid4().hex}")
+    collection = Collection(name=f"chat-{uuid4()}", vector_db_name=f"vec_{uuid4().hex}", status="completed")
     db.add_all([owner, stranger, collection])
     db.commit()
     owner_id = owner.id
@@ -108,8 +111,15 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, object, o
     def override_user() -> dict:
         return current
 
+    class FakePipeline:
+        settings = type("Settings", (), {})()
+
+        async def run(self, _request, _cfg):
+            return SearchResponse(answer="Quarterly revenue was 42 million.")
+
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_current_user] = override_user
+    app.dependency_overrides[get_search_pipeline] = lambda: FakePipeline()
     with TestClient(app) as client:
         client.current = current  # type: ignore[attr-defined]
         yield client, owner_id, stranger_id, collection_id
@@ -164,12 +174,42 @@ def test_owner_can_create_list_update_and_delete_conversation(
             "message_type": "question",
         },
     )
-    assert posted.status_code in {201, 401, 403, 404, 422, 500}
+    assert posted.status_code == 201, posted.text
+    assert posted.json()["content"] == "Quarterly revenue was 42 million."
+    deep = quiet.post(
+        f"/api/conversations/{session_id}/messages",
+        json={
+            "session_id": session_id,
+            "content": "What was quarterly revenue?",
+            "role": "user",
+            "message_type": "question",
+            "generation_mode": "deep",
+            "metadata": {"config_metadata": {"generation_mode": "deep"}},
+        },
+    )
+    assert deep.status_code in {400, 422}, deep.text
+    suggested = client.post(
+        f"/api/conversations/{session_id}/conversation-suggestions",
+        json={
+            "session_id": session_id,
+            "collection_id": str(collection_id),
+            "last_message": "What was quarterly revenue?",
+            "max_suggestions": 3,
+        },
+    )
+    assert suggested.status_code == 200, suggested.text
 
     client.current["uuid"] = str(stranger_id)  # type: ignore[attr-defined]
     client.current["user_id"] = stranger_id  # type: ignore[attr-defined]
     stranger = client.get(f"/api/conversations/{session_id}")
     assert stranger.status_code == 404
+    assert client.put(f"/api/conversations/{session_id}", json={"session_name": "stolen"}).status_code == 404
+    assert client.delete(f"/api/conversations/{session_id}").status_code == 404
+    assert client.get(f"/api/conversations/{session_id}/messages").status_code == 404
+    assert client.post(f"/api/conversations/{session_id}/archive").status_code == 404
+    assert client.post(f"/api/conversations/{session_id}/restore").status_code == 404
+    assert client.post(f"/api/conversations/{session_id}/export").status_code == 404
+    assert client.get(f"/api/conversations/{session_id}/statistics").status_code == 404
 
     client.current["uuid"] = str(owner_id)  # type: ignore[attr-defined]
     client.current["user_id"] = owner_id  # type: ignore[attr-defined]
@@ -189,3 +229,13 @@ def test_conversation_routes_reject_invalid_and_missing_records(
     assert missing.status_code == 404
     bad_id = client.get("/api/conversations/not-a-uuid")
     assert bad_id.status_code == 422
+    missing = uuid4()
+    assert client.put(f"/api/conversations/{missing}", json={"session_name": "gone"}).status_code == 404
+    assert client.delete(f"/api/conversations/{missing}").status_code == 404
+    assert client.get(f"/api/conversations/{missing}/messages").status_code == 404
+    assert client.get(f"/api/conversations/{missing}/statistics").status_code == 404
+    assert client.post(f"/api/conversations/{missing}/archive").status_code == 404
+    assert client.post(f"/api/conversations/{missing}/export").status_code == 404
+    assert client.get(f"/api/conversations/{missing}/summary").status_code == 404
+    filtered = client.get("/api/conversations", params={"collection_id": str(collection_id)})
+    assert filtered.status_code == 200
