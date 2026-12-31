@@ -1,18 +1,10 @@
 import React from 'react';
 import { ChevronDown, ChevronUp, Document } from '@carbon/icons-react';
+import type { SourceItem } from '../../services/apiClient';
 import './SearchInterface.scss';
 
-interface Source {
-  document_name: string;
-  content: string;
-  metadata: {
-    score?: number;
-    [key: string]: any;
-  };
-}
-
 interface SourcesAccordionProps {
-  sources: Source[];
+  sources: SourceItem[];
   isOpen: boolean;
   onToggle: () => void;
 }
@@ -49,11 +41,10 @@ const SourcesAccordion: React.FC<SourcesAccordionProps> = ({ sources, isOpen, on
       {isOpen && (
         <div className="source-accordion-content">
           {sources.map((source, index) => {
-            const confidence = source.metadata?.score || 0;
-            const confidenceLevel = getConfidenceLevel(confidence);
+            const confidenceLevel = getConfidenceLevel(source.score);
 
             return (
-              <div key={index} className="source-card">
+              <div key={source.source_id || index} className="source-card">
                 <div className="source-card-header">
                   <div className="source-card-title-section">
                     <Document className="source-card-icon" />
@@ -61,29 +52,30 @@ const SourcesAccordion: React.FC<SourcesAccordionProps> = ({ sources, isOpen, on
                   </div>
                   <div className={`source-confidence-badge source-confidence-${confidenceLevel}`}>
                     <span className="source-confidence-value">
-                      {formatConfidence(confidence)}
+                      {formatConfidence(source.score)}
                     </span>
                   </div>
                 </div>
 
                 <div className="source-card-content">
                   <p className="source-card-text">
-                    {source.content}
+                    {source.excerpt}
                   </p>
                 </div>
 
-                {source.metadata && Object.keys(source.metadata).length > 0 && (
-                  <div className="source-card-footer">
-                    <div className="source-card-metadata">
-                      {source.metadata.page_number && (
-                        <span className="metadata-tag">Page {source.metadata.page_number}</span>
-                      )}
-                      {source.metadata.chunk_id && (
-                        <span className="metadata-tag">Chunk {source.metadata.chunk_id}</span>
-                      )}
-                    </div>
+                <div className="source-card-footer">
+                  <div className="source-card-metadata">
+                    {source.page_number != null && (
+                      <span className="metadata-tag">Page {source.page_number}</span>
+                    )}
+                    {source.chunk_id && (
+                      <span className="metadata-tag">Chunk {source.chunk_id}</span>
+                    )}
+                    {source.document_id && (
+                      <span className="metadata-tag">Doc {source.document_id}</span>
+                    )}
                   </div>
-                )}
+                </div>
               </div>
             );
           })}

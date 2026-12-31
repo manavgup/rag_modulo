@@ -623,6 +623,15 @@ class SearchService:
                 else "NO DOCUMENT_NAME",
             )
 
+        from rag_solution.search.inline_citations import validate_inline_citations
+        from rag_solution.search.source_builder import build_sources_from_chunks
+
+        sources, chunk_provenance = build_sources_from_chunks(
+            result_context.query_results or [],
+            result_context.document_metadata or [],
+        )
+        cleaned_answer, sources = validate_inline_citations(cleaned_answer, sources)
+
         search_output = SearchOutput(
             answer=cleaned_answer,
             documents=result_context.document_metadata,
@@ -633,6 +642,8 @@ class SearchService:
             cot_output=cot_output_dict,
             token_warning=result_context.token_warning,
             structured_answer=result_context.structured_answer,
+            sources=sources,
+            chunk_provenance=chunk_provenance,
             metadata={
                 "pipeline_architecture": "v2_stage_based",
                 "stages_executed": executor.get_stage_names(),
