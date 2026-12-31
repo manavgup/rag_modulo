@@ -1,4 +1,6 @@
-"""CLI output formatting exercised with real formatter functions."""
+"""CLI output formatting contract tests."""
+
+# Expected behavior comes from docs/specs/cli.md.
 
 from __future__ import annotations
 
@@ -21,11 +23,19 @@ def test_table_output_includes_collection_name() -> None:
     rendered = format_table_output([{"id": "c1", "name": "ml-notes", "status": "completed"}])
     assert "ml-notes" in rendered
     assert "completed" in rendered
+    assert "c1" in rendered
 
 
 def test_table_output_empty_list() -> None:
     formatter = OutputFormatter()
     assert formatter.format_table([]) == "No data to display"
+
+
+def test_table_output_renders_booleans_and_missing_values() -> None:
+    rendered = format_table_output([{"name": "ml-notes", "private": True, "owner": None}])
+    assert "ml-notes" in rendered
+    assert "✅" in rendered
+    assert "-" in rendered
 
 
 def test_json_output_round_trip() -> None:
@@ -50,7 +60,10 @@ def test_operation_result_includes_counts() -> None:
 
 def test_print_status_and_error(capsys: pytest.CaptureFixture[str]) -> None:
     print_status("Token set successfully", "success")
-    print_error("Authentication required")
+    print_status("Check the backend", "warning")
+    print_error("Authentication required", details="token missing")
     captured = capsys.readouterr()
     assert "Token set successfully" in captured.out
+    assert "Check the backend" in captured.out
     assert "Authentication required" in captured.out
+    assert "token missing" in captured.out
