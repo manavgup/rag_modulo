@@ -18,6 +18,7 @@ import {
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { useNotification } from '../../contexts/NotificationContext';
+import PrototypeBanner from '../common/PrototypeBanner';
 
 interface Agent {
   id: string;
@@ -324,6 +325,7 @@ const LightweightAgentOrchestration: React.FC = () => {
   return (
     <div className="min-h-screen bg-gray-10 p-6">
       <div className="max-w-6xl mx-auto">
+        <PrototypeBanner />
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div>
