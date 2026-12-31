@@ -132,57 +132,14 @@ class UserService:
             )
 
     def get_or_create_user(self, user_input: UserInput) -> UserOutput:
-        """Gets existing user or creates new one, ensuring all required defaults exist.
+        """Gets existing user or creates new one.
 
-        This method provides defensive initialization to handle edge cases where users
-        may exist in the database but are missing required defaults (e.g., after database
-        wipes, failed initializations, or data migrations).
-
-        Args:
-            user_input: User data for creation or lookup
-
-        Returns:
-            UserOutput: User with all required defaults initialized
-
-        Note:
-            Automatically reinitializes missing defaults (templates, parameters, pipelines)
-            for existing users. This adds one DB query per user access but prevents
-            silent failures during collection creation or search operations.
+        New users receive required defaults in `create_user`. Existing users are
+        returned without a per-request templates lookup.
         """
         try:
-            existing_user = self.user_repository.get_by_ibm_id(user_input.ibm_id)
-
-            # Defensive check: Ensure user has required defaults
-            # Handles edge case where user exists after DB wipe but missing defaults
-            templates = self.prompt_template_service.get_user_templates(existing_user.id)
-
-            if not templates or len(templates) < MIN_REQUIRED_TEMPLATES:
-                logger.warning(
-                    "User %s exists but missing defaults (has %d/%d templates) - attempting recovery...",
-                    existing_user.id,
-                    len(templates) if templates else 0,
-                    MIN_REQUIRED_TEMPLATES,
-                )
-                try:
-                    _, reinit_templates, parameters = self.user_provider_service.initialize_user_defaults(
-                        existing_user.id
-                    )
-                    logger.info(
-                        "✅ Successfully recovered user %s: %d templates, %s parameters",
-                        existing_user.id,
-                        len(reinit_templates),
-                        "created" if parameters else "failed",
-                    )
-                except Exception as e:
-                    logger.error("❌ Failed to recover user %s: %s", existing_user.id, str(e))
-                    raise ValidationError(
-                        f"User {existing_user.id} missing required defaults and recovery failed: {e}",
-                        field="user_initialization",
-                    ) from e
-
-            return existing_user
+            return self.user_repository.get_by_ibm_id(user_input.ibm_id)
         except NotFoundError:
-            # User doesn't exist, create with full initialization
             return self.create_user(user_input)
 
     def get_user_by_id(self, user_id: UUID4) -> UserOutput:

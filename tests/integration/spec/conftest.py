@@ -258,10 +258,9 @@ def jwt_headers(user_id, email: str, name: str, role: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-@pytest.fixture
-def budget_app(postgres_available, monkeypatch) -> Iterator[tuple[TestClient, dict, Session, dict]]:
-    monkeypatch.setenv("SKIP_AUTH", "false")
-    monkeypatch.setenv("DEVELOPMENT_MODE", "false")
+def _budget_app(monkeypatch, *, skip_auth: bool) -> Iterator[tuple[TestClient, dict, Session, dict]]:
+    monkeypatch.setenv("SKIP_AUTH", "true" if skip_auth else "false")
+    monkeypatch.setenv("DEVELOPMENT_MODE", "true" if skip_auth else "false")
     monkeypatch.setenv("TESTING", "false")
     monkeypatch.setenv("SEARCH_MODEL_PROFILE", "local_fixture")
     monkeypatch.setenv("LLM_PROVIDER", "openai")
@@ -273,6 +272,10 @@ def budget_app(postgres_available, monkeypatch) -> Iterator[tuple[TestClient, di
         monkeypatch.setenv("COLLECTIONDB_HOST", "127.0.0.1")
     monkeypatch.setenv("COLLECTIONDB_NAME", "rag_modulo")
     monkeypatch.setenv("JWT_SECRET_KEY", "measure-jwt-secret-key-for-query-budget")
+    if skip_auth:
+        monkeypatch.setenv("MOCK_USER_EMAIL", "budget@example.com")
+        monkeypatch.setenv("MOCK_USER_IBM_ID", "budget-ibm-id")
+        monkeypatch.setenv("MOCK_USER_NAME", "Budget User")
     from core.config import get_settings
 
     get_settings.cache_clear()
@@ -328,6 +331,16 @@ def budget_app(postgres_available, monkeypatch) -> Iterator[tuple[TestClient, di
             item.stop()
         db.close()
         get_settings.cache_clear()
+
+
+@pytest.fixture
+def budget_app(postgres_available, monkeypatch) -> Iterator[tuple[TestClient, dict, Session, dict]]:
+    yield from _budget_app(monkeypatch, skip_auth=False)
+
+
+@pytest.fixture
+def skip_auth_budget_app(postgres_available, monkeypatch) -> Iterator[tuple[TestClient, dict, Session, dict]]:
+    yield from _budget_app(monkeypatch, skip_auth=True)
 
 
 def search(client: TestClient, ids: dict, headers: dict | None = None):

@@ -117,7 +117,6 @@ def ensure_mock_user_exists(db: Session, settings: Settings, user_key: str = "de
     - LLM provider assignment
     - LLM parameters
     - Pipeline configuration
-    - Defensive reinitialization if defaults are missing
 
     Args:
         db: Database session
