@@ -122,6 +122,7 @@ def test_collections_list_prints_collection(
     assert payload["total"] == 1
     assert payload["collections"][0]["name"] == "cli-live-ml"
     assert CollectionAPI.last_auth == f"Bearer {TOKEN}"
+    assert CollectionAPI.last_query == ""
 
 
 def test_collections_list_private_filter_is_sent(
@@ -135,6 +136,21 @@ def test_collections_list_private_filter_is_sent(
     )
     assert code == 0, output
     assert parse_qs(CollectionAPI.last_query).get("private") == ["True"]
+
+
+def test_collections_list_shared_and_team_filters_are_sent(
+    logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_cli(
+        ["--api-url", logged_in, "--output", "json", "collections", "list", "--shared", "--team", "ml"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, output
+    query = parse_qs(CollectionAPI.last_query)
+    assert query.get("shared") == ["True"]
+    assert query.get("team") == ["ml"]
 
 
 def test_collections_list_accepts_wrapped_response(
@@ -165,6 +181,19 @@ def test_collections_create_prints_new_collection(
     assert payload["name"] == "research-notes"
     assert CollectionAPI.last_create["name"] == "research-notes"
     assert CollectionAPI.last_create["is_private"] is True
+
+
+def test_collections_create_defaults_to_shared(
+    logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_cli(
+        ["--api-url", logged_in, "--output", "json", "collections", "create", "open-notes"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, output
+    assert CollectionAPI.last_create["is_private"] is False
 
 
 def test_collections_missing_subcommand_fails(
