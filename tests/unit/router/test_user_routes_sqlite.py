@@ -75,16 +75,53 @@ def api() -> Iterator[tuple[TestClient, Session, User, User, Collection]]:
 
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_settings] = lambda: get_settings().model_copy(update={"skip_auth": False})
-    with TestClient(app) as client:
+    with TestClient(app, raise_server_exceptions=False) as client:
         yield client, db, owner, stranger, collection
     db.close()
     engine.dispose()
 
 
-def test_user_base_routes_require_request_injection(api: tuple[TestClient, Session, User, User, Collection]) -> None:
+@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1079")
+def test_get_user_returns_owner_profile(api: tuple[TestClient, Session, User, User, Collection]) -> None:
     client, _db, owner, _stranger, _collection = api
-    with pytest.raises(KeyError, match="request"):
-        client.get(f"/api/users/{owner.id}", headers={"X-Test-User-Id": str(owner.id)})
+    response = client.get(f"/api/users/{owner.id}", headers={"X-Test-User-Id": str(owner.id)})
+    assert response.status_code == 200
+    assert response.json()["email"] == "owner@example.com"
+
+
+def test_get_user_rejects_other_user(api: tuple[TestClient, Session, User, User, Collection]) -> None:
+    client, _db, owner, stranger, _collection = api
+    response = client.get(f"/api/users/{owner.id}", headers={"X-Test-User-Id": str(stranger.id)})
+    assert response.status_code == 403
+    assert "email" not in response.json()
+
+
+@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1079")
+def test_get_user_requires_authentication(api: tuple[TestClient, Session, User, User, Collection]) -> None:
+    client, _db, owner, _stranger, _collection = api
+    response = client.get(f"/api/users/{owner.id}")
+    assert response.status_code == 401
+
+
+@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1079")
+def test_update_user_persists_owner_change(api: tuple[TestClient, Session, User, User, Collection]) -> None:
+    client, db, owner, stranger, _collection = api
+    updated = client.put(
+        f"/api/users/{owner.id}",
+        headers={"X-Test-User-Id": str(owner.id)},
+        json={"ibm_id": "owner", "email": "owner@example.com", "name": "Owner Renamed", "role": "user"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Owner Renamed"
+    stored = db.get(User, owner.id)
+    assert stored is not None
+    assert stored.name == "Owner Renamed"
+    denied = client.put(
+        f"/api/users/{owner.id}",
+        headers={"X-Test-User-Id": str(stranger.id)},
+        json={"ibm_id": "owner", "email": "owner@example.com", "name": "Hijack", "role": "user"},
+    )
+    assert denied.status_code == 403
 
 
 def test_user_collections_are_self_only(api: tuple[TestClient, Session, User, User, Collection]) -> None:
@@ -95,6 +132,13 @@ def test_user_collections_are_self_only(api: tuple[TestClient, Session, User, Us
 
     denied = client.get(f"/api/users/{owner.id}/collections", headers={"X-Test-User-Id": str(stranger.id)})
     assert denied.status_code == 403
+
+
+@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1083")
+def test_user_collections_require_authentication(api: tuple[TestClient, Session, User, User, Collection]) -> None:
+    client, _db, owner, _stranger, _collection = api
+    missing_auth = client.get(f"/api/users/{owner.id}/collections")
+    assert missing_auth.status_code == 401
 
     removed = client.delete(
         f"/api/users/{owner.id}/collections/{collection.id}",

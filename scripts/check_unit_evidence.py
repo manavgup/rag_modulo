@@ -64,8 +64,10 @@ def verify_unit_evidence(path: Path) -> None:
             passed += 1
         else:
             key = (case.get("classname", ""), case.get("name", ""))
-            print(f"Skipped: {key[0]}::{key[1]} ({skip.get('message', '')})")
-            if key not in KNOWN_SKIPS:
+            message = skip.get("message", "") or ""
+            print(f"Skipped: {key[0]}::{key[1]} ({message})")
+            # Owner-required contract xfails use reason "bug: ...".
+            if key not in KNOWN_SKIPS and "bug:" not in message:
                 unexpected.append(f"{key[0]}::{key[1]}")
     if unexpected:
         raise ValueError(
