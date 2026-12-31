@@ -198,6 +198,8 @@ async def _search_with_capped_context(spec_atomicity_db, answer):
         settings.rag_debug_write_files = False
         settings.runtime_eval = False
         settings.rag_prompt_template = "{context}\nQuestion: {question}"
+        settings.search_model_profile = "local_fixture"
+        settings.max_context_length = 4096
         prompt_service = PromptTemplateService(db)
         # Configuration repository reads are controlled. apply_context_strategy and format_context are real.
         prompt_service.repository = MagicMock()

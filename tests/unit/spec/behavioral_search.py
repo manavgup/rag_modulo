@@ -179,6 +179,7 @@ def search_harness() -> Iterator[SearchHarness]:
             rag_debug_write_files=False,
             rag_prompt_template="EVIDENCE:\n{context}\nQUESTION:\n{question}",
             max_context_length=1024,
+            search_model_profile="local_fixture",
         )
         templates = PromptTemplateService(db)
         templates.repository = Mock()

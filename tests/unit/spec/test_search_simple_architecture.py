@@ -180,6 +180,7 @@ class TestConversationFlow:
     )
     def test_history_slice_includes_newest_complete_qa_without_changing_saved_transcript(self, search_harness):
         h = search_harness
+        h.settings.max_context_length = 8192
         old = "old " * 1500
         h.chat(old)
         h.model.generate_text.return_value = "RECENT_ANSWER_TOKEN"
@@ -325,11 +326,6 @@ class TestPromptBudget:
             f"provider got {count} input tokens against 16384 context with 1024 reserved; oversized evidence was included",
         )
 
-    @pytest.mark.xfail(
-        reason="C05: oversized current question reaches generation instead of an explicit limit response",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_current_question_over_context_window_is_rejected_without_generation(self, search_harness):
         from tokenizers import Tokenizer, models, pre_tokenizers
 

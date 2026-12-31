@@ -418,6 +418,20 @@ class SearchService:
         """Validate search input parameters."""
         if not search_input.question or not search_input.question.strip():
             raise ValidationError("Query cannot be empty")
+        from rag_solution.search.model_profile import (
+            GenerationMode,
+            profile_for_runtime,
+            question_exceeds_profile_context,
+        )
+        from rag_solution.search.tokenizer_loader import load_generation_tokenizer
+
+        profile = profile_for_runtime(self.settings)
+        mode = GenerationMode.fast
+        if search_input.config_metadata and search_input.config_metadata.get("generation_mode") == "deep":
+            mode = GenerationMode.deep
+        tokenizer = load_generation_tokenizer(profile)
+        if question_exceeds_profile_context(profile, tokenizer, search_input.question, mode):
+            raise ValidationError("Question exceeds model context window")
 
     def _validate_collection_access(self, collection_id: UUID4, user_id: UUID4 | None) -> None:
         """Validate collection access."""

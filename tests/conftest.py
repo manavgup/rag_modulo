@@ -26,6 +26,8 @@ def pytest_configure(config):
             break
 
     # Set environment variables BEFORE any backend code is imported
+    # Unit/integration use the offline local_fixture profile; cloud-e2e sets qwen3 explicitly.
+    os.environ.setdefault("SEARCH_MODEL_PROFILE", "local_fixture")
     if test_type == "e2e":
         os.environ["MILVUS_COLLECTION_PREFIX"] = "e2e_"
         # Enable mock authentication for E2E tests (bypasses OIDC)
@@ -53,6 +55,7 @@ for arg in sys.argv:
 
 # Set collection prefixes based on test type for Milvus isolation
 # Database isolation is handled by transaction rollback (no separate DB needed)
+os.environ.setdefault("SEARCH_MODEL_PROFILE", "local_fixture")
 if test_type == "e2e":
     os.environ.setdefault("MILVUS_COLLECTION_PREFIX", "e2e_")
     # Enable mock authentication for E2E tests (bypasses OIDC)
