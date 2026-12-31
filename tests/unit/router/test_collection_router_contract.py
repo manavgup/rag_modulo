@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -17,10 +17,10 @@ from rag_solution.core.dependencies import get_db
 from rag_solution.models.collection import Collection
 from rag_solution.models.conversation import ConversationMessage, ConversationSession, ConversationSummary
 from rag_solution.models.file import File
-from rag_solution.models.podcast import Podcast
-from rag_solution.models.question import SuggestedQuestion
 from rag_solution.models.llm_model import LLMModel
 from rag_solution.models.llm_provider import LLMProvider
+from rag_solution.models.podcast import Podcast
+from rag_solution.models.question import SuggestedQuestion
 from rag_solution.models.user import User
 from rag_solution.models.user_collection import UserCollection
 from rag_solution.router.collection_router import router
@@ -49,10 +49,16 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, object, o
     monkeypatch.setattr(
         "vectordbs.factory.VectorStoreFactory.get_datastore",
         lambda _self, _name: type(
-            "Store", (), {"create_collection": lambda *a, **k: None, "delete_collection": lambda *a, **k: None}
+            "Store",
+            (),
+            {
+                "create_collection": lambda *_args, **_kwargs: None,
+                "delete_collection": lambda *_args, **_kwargs: None,
+            },
         )(),
     )
-    if _postgres_available():
+    use_postgres = _postgres_available()
+    if use_postgres:
         engine = create_engine(POSTGRES_URL)
     else:
         engine = create_engine(
@@ -98,7 +104,13 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, object, o
     @app.middleware("http")
     async def inject_user(request, call_next):
         user_uuid = request.headers.get("X-Test-User-Id")
-        request.state.user = {"uuid": user_uuid} if user_uuid else {}
+        if not user_uuid:
+            request.state.user = {}
+        elif use_postgres:
+            request.state.user = {"uuid": user_uuid}
+        else:
+            # SQLite cannot bind the string user id that Postgres accepts.
+            request.state.user = {"uuid": UUID(user_uuid)}
         return await call_next(request)
 
     app.include_router(router)
