@@ -195,3 +195,37 @@ def test_list_conversations_without_user_uuid_is_401(api: tuple[TestClient, Sess
     client, _db, _owner, _stranger, _collection = api
     response = client.get("/api/conversations")
     assert response.status_code == 401
+
+
+def test_create_conversation_rejects_invalid_body(api: tuple[TestClient, Session, User, User, Collection]) -> None:
+    client, _db, owner, _stranger, _collection = api
+    response = client.post(
+        "/api/conversations",
+        headers={"X-Test-User-Id": str(owner.id)},
+        json={"session_name": ""},
+    )
+    assert response.status_code == 422
+
+
+def test_missing_conversation_is_404(api: tuple[TestClient, Session, User, User, Collection]) -> None:
+    client, _db, owner, _stranger, _collection = api
+    response = client.get(f"/api/conversations/{uuid4()}", headers={"X-Test-User-Id": str(owner.id)})
+    assert response.status_code == 404
+
+
+@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1078")
+def test_list_conversations_rejects_another_users_id(api: tuple[TestClient, Session, User, User, Collection]) -> None:
+    client, _db, owner, stranger, collection = api
+    created = client.post(
+        "/api/conversations",
+        headers={"X-Test-User-Id": str(owner.id)},
+        json={"collection_id": str(collection.id), "session_name": "Private"},
+    )
+    assert created.status_code == 201
+    leaked = client.get(
+        "/api/conversations",
+        headers={"X-Test-User-Id": str(stranger.id)},
+        params={"user_id": str(owner.id)},
+    )
+    assert leaked.status_code == 403
+    assert created.json()["id"] not in [row.get("id") for row in leaked.json()]
