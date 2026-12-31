@@ -234,6 +234,7 @@ class TestCollectionService:
 
         # Mock file management service
         mock_file_output = Mock(spec=FileOutput)
+        mock_file_output.file_path = "/mock/path"
         collection_service.file_management_service.upload_and_create_file_record.return_value = mock_file_output
 
         # Act
@@ -435,9 +436,8 @@ class TestCollectionService:
 
         # Mock file management service
         mock_file_record = Mock(spec=FileOutput)
-        # Mock the side effect for multiple calls
+        mock_file_record.file_path = "/mock/path"
         collection_service.file_management_service.upload_and_create_file_record.side_effect = [mock_file_record, mock_file_record]
-        collection_service.file_management_service.get_file_path.return_value = "/mock/path"
 
         # Act
         result = collection_service.create_collection_with_documents(
@@ -485,9 +485,9 @@ class TestCollectionService:
 
         # Mock file management service
         mock_file_outputs = [Mock(spec=FileOutput), Mock(spec=FileOutput)]
-        # FIX: Side effect for multiple calls
+        for mock_file in mock_file_outputs:
+            mock_file.file_path = "/mock/path"
         collection_service.file_management_service.upload_and_create_file_record.side_effect = mock_file_outputs
-        collection_service.file_management_service.get_file_path.return_value = "/mock/path"
 
         # Act
         result = collection_service._upload_files_and_trigger_processing(
