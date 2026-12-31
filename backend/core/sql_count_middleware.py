@@ -12,7 +12,7 @@ _sql_count: ContextVar[int] = ContextVar("sql_count", default=0)
 _listening = False
 
 
-def _count_sql(conn, cursor, statement, parameters, context, executemany) -> None:  # noqa: ARG001
+def _count_sql(conn, cursor, statement, parameters, context, executemany) -> None:
     _sql_count.set(_sql_count.get() + 1)
 
 

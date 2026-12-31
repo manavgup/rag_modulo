@@ -20,11 +20,11 @@ from starlette.middleware.sessions import SessionMiddleware
 # Middleware & Config
 from core.authentication_middleware import AuthenticationMiddleware
 from core.config import get_settings
-from core.sql_count_middleware import SqlCountMiddleware, install_sql_counter
 
 # Logging
 from core.logging_utils import get_logger, setup_logging
 from core.loggingcors_middleware import LoggingCORSMiddleware
+from core.sql_count_middleware import SqlCountMiddleware, install_sql_counter
 
 # Database
 from rag_solution.file_management.database import Base, engine, get_db
