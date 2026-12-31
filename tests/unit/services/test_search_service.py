@@ -103,6 +103,7 @@ def mock_pipeline_stage_methods(search_service, sample_query_results, test_pipel
     # Stage 3: Retrieval - retrieve_documents_by_id, generate_document_metadata
     search_service.pipeline_service.retrieve_documents_by_id = Mock(return_value=sample_query_results)
     search_service.pipeline_service.generate_document_metadata = Mock(return_value=[])
+    search_service.pipeline_service.file_management_service.get_files_by_collection.return_value = []
     search_service.pipeline_service.settings = Mock(number_of_results=10)
 
     # Stage 4: Reranking - get_reranker (optional, can return None)
