@@ -18,6 +18,7 @@ from rag_solution.core.dependencies import (
     AuthenticatedUser,
     get_collection_service,
     get_current_user,
+    verify_collection_access,
     require_authenticated_user,
     require_collection_access_for_search,
     require_collection_ready,
@@ -132,6 +133,34 @@ def test_verify_user_access_missing_user_is_404(db: Session) -> None:
     with pytest.raises(HTTPException) as exc:
         verify_user_access(missing_id, request, db, get_settings().model_copy(update={"skip_auth": False}))
     assert exc.value.status_code == 404
+
+
+def test_verify_collection_access_allows_member_and_rejects_others(db: Session) -> None:
+    owner = _user(db)
+    stranger = _user(db)
+    collection = Collection(
+        id=uuid4(),
+        name="Access",
+        vector_db_name="access_coll",
+        status=CollectionStatus.COMPLETED,
+        is_private=True,
+    )
+    db.add(collection)
+    db.add(UserCollection(user_id=owner.id, collection_id=collection.id))
+    db.commit()
+    settings = get_settings().model_copy(update={"skip_auth": False})
+    owner_request = SimpleNamespace(state=SimpleNamespace(user={"uuid": str(owner.id)}))
+    assert verify_collection_access(collection.id, owner.id, owner_request, db, settings) is True
+
+    stranger_request = SimpleNamespace(state=SimpleNamespace(user={"uuid": str(stranger.id)}))
+    with pytest.raises(HTTPException) as denied:
+        verify_collection_access(collection.id, stranger.id, stranger_request, db, settings)
+    assert denied.value.status_code == 403
+
+    missing_request = SimpleNamespace(state=SimpleNamespace(user={"uuid": str(owner.id)}))
+    with pytest.raises(HTTPException) as missing:
+        verify_collection_access(uuid4(), owner.id, missing_request, db, settings)
+    assert missing.value.status_code == 403
 
 
 @pytest.mark.parametrize(
