@@ -19,7 +19,7 @@ RAG Modulo performance depends on multiple factors:
 
 1. **Database Performance**: PostgreSQL query optimization
 2. **Vector Search**: Milvus index types and search parameters
-3. **LLM API Latency**: WatsonX/OpenAI/Anthropic response times
+3. **LLM API Latency**: OpenAI/Anthropic response times
 4. **Network I/O**: API calls, database connections
 5. **Application Logic**: Python code efficiency
 6. **Resource Allocation**: CPU, memory, disk I/O
@@ -857,4 +857,4 @@ locust -f locustfile.py --host=http://localhost:8000
 - [Debugging Guide](debugging.md) - Debug tools and techniques
 - [Docker Troubleshooting](docker.md) - Container performance
 - [Monitoring Guide](../deployment/monitoring.md) - Performance metrics
-- [Database Management](../development/backend/database.md) - Database optimization
+- [Database Management](../architecture/performance.md) - Database optimization

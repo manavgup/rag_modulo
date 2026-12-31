@@ -886,6 +886,6 @@ poetry run pytest tests/integration/test_mcp_server.py -v
 - [MCP Context Forge Documentation](https://ibm.github.io/mcp-context-forge/)
 - [Proxy Authentication Guide](https://ibm.github.io/mcp-context-forge/manage/proxy/)
 - [Search & Retrieval](search-retrieval.md) - Core search functionality
-- [Chain of Thought](chain-of-thought/index.md) - Advanced reasoning
+- [Search pipeline](search-pipeline.md) - Current search and chat flow
 - [LLM Integration](llm-integration.md) - Provider configuration
 - [FastMCP Documentation](https://github.com/anthropics/anthropic-sdk-python) - MCP SDK

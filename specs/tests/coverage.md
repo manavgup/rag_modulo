@@ -1,3 +1,5 @@
 # Test Coverage Spec
-- Test pyramid (atomic, unit, integration, e2e)
-- Coverage and quality gates; performance targets
+
+- Coverage minimum: 60% (`make coverage`)
+- Markers: atomic, unit, integration, e2e, api
+- Commands: `make test-atomic`, `make test-unit-fast`, `make test-integration`, `make test-e2e`

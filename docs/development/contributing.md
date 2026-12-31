@@ -98,7 +98,7 @@ a validation gate.
 
 ```bash
 # Start development environment
-make dev-setup
+make local-dev-setup
 
 # Run tests
 make test

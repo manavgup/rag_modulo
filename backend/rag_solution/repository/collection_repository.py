@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, joinedload
 from rag_solution.core.exceptions import AlreadyExistsError, NotFoundError, ValidationError
 from rag_solution.models.collection import Collection
 from rag_solution.models.user_collection import UserCollection
-from rag_solution.schemas.collection_schema import CollectionInput, CollectionOutput, FileInfo
+from rag_solution.schemas.collection_schema import CollectionInput, CollectionOutput, CollectionStatus, FileInfo
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +117,25 @@ class CollectionRepository:
     def get_by_id_scalar(self, collection_id: UUID) -> Collection | None:
         """Get collection without loading relationships. For pipeline use."""
         return self.db.query(Collection).filter(Collection.id == collection_id).first()
+
+    def update_status(self, collection_id: UUID4, status: CollectionStatus) -> None:
+        """Update collection status without loading users or files."""
+        try:
+            updated = (
+                self.db.query(Collection)
+                .filter(Collection.id == collection_id)
+                .update({"status": status}, synchronize_session=False)
+            )
+            if updated == 0:
+                raise NotFoundError(resource_type="Collection", resource_id=str(collection_id))
+            self.db.commit()
+        except NotFoundError:
+            self.db.rollback()
+            raise
+        except SQLAlchemyError as e:
+            self.db.rollback()
+            logger.error("Error updating collection %s status: %s", str(collection_id), str(e))
+            raise
 
     def get_user_collections(self, user_id: UUID4) -> list[CollectionOutput]:
         """Get all collections for a specific user.

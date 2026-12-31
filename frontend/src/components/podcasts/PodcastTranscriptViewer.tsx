@@ -20,8 +20,9 @@ const PodcastTranscriptViewer: React.FC<PodcastTranscriptViewerProps> = ({
     let currentText = '';
 
     for (const line of lines) {
-      const hostMatch = line.match(/^(HOST|Host):\s*(.+)$/);
-      const expertMatch = line.match(/^(EXPERT|Expert):\s*(.+)$/);
+      const cleaned = line.replace(/\*\*/g, '');
+      const hostMatch = cleaned.match(/^(HOST|Host):\s*(.+)$/);
+      const expertMatch = cleaned.match(/^(EXPERT|Expert):\s*(.+)$/);
 
       if (hostMatch) {
         if (currentSpeaker && currentText) {

@@ -546,7 +546,7 @@ To improve this workflow:
 - [Google Gemini CLI Documentation](https://github.com/google-github-actions/run-gemini-cli)
 - [Claude Code Action](https://github.com/anthropics/claude-code-action)
 - [GitHub Actions Workflow Syntax](https://docs.github.com/en/actions/reference/workflow-syntax-for-github-actions)
-- [RAG Modulo CLAUDE.md](../../CLAUDE.md)
+- [RAG Modulo CLAUDE.md](https://github.com/manavgup/rag_modulo/blob/main/CLAUDE.md)
 
 ---
 

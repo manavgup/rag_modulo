@@ -236,32 +236,37 @@ class TestPodcastServiceCustomization:
             search_service=search_service,
         )
 
-        # Mock search_service.search to return sufficient documents
-        from rag_solution.schemas.pipeline_schema import QueryResult
-        from rag_solution.schemas.search_schema import SearchOutput
-        from vectordbs.data_types import DocumentChunkWithScore, DocumentMetadata
+        from types import SimpleNamespace
 
-        # Create mock search result with enough documents
-        mock_query_results = [
-            QueryResult(
-                chunk=DocumentChunkWithScore(
-                    id=f"doc_{i}",
-                    text=f"Document {i} content",
-                    score=0.9 - (i * 0.1),
-                    metadata={"source": "pdf"},  # Must be one of: website, pdf, word, ppt, other
-                ),
-                collection_name="test_collection",
+        from vectordbs.data_types import DocumentChunk, DocumentChunkMetadata, QueryResult, Source
+
+        pipeline_service = Mock()
+        pipeline_service.db = None
+        pipeline_service.settings = Mock(number_of_results=10)
+        pipeline_service.get_default_pipeline.return_value = SimpleNamespace(id=uuid4())
+        mock_query_results = []
+        for i in range(10):
+            doc_id = str(uuid4())
+            mock_query_results.append(
+                QueryResult(
+                    chunk=DocumentChunk(
+                        chunk_id=f"doc_{i}",
+                        text=f"Document {i} content",
+                        document_id=doc_id,
+                        metadata=DocumentChunkMetadata(source=Source.PDF),
+                    ),
+                    score=0.9 - (i * 0.05),
+                    document_id=doc_id,
+                    chunk_id=f"doc_{i}",
+                )
             )
-            for i in range(10)  # Return 10 documents (> minimum required)
-        ]
-
-        mock_documents = [DocumentMetadata(source="pdf", file_name=f"doc_{i}.pdf") for i in range(10)]
-
-        mock_search_result = SearchOutput(
-            query_results=mock_query_results, answer="Mock answer", documents=mock_documents, execution_time=100.0
-        )
-
-        service.search_service.search = AsyncMock(return_value=mock_search_result)  # type: ignore[method-assign,attr-defined]
+        pipeline_service.retrieve_documents_by_id.return_value = mock_query_results
+        pipeline_service.generate_document_metadata.return_value = []
+        service.search_service.pipeline_service = pipeline_service
+        service.collection_service.user_can_query.return_value = True
+        service.settings.search_model_profile = "local_fixture"
+        service.settings.max_context_length = 4096
+        service.settings.podcast_retrieval_top_k_short = 10
         return service
 
     @pytest.mark.asyncio
@@ -278,10 +283,9 @@ class TestPodcastServiceCustomization:
 
         await mock_service._retrieve_content(podcast_input)
 
-        mock_service.search_service.search.assert_called_once()  # type: ignore[attr-defined]
-        call_args = mock_service.search_service.search.call_args[0]  # type: ignore[attr-defined]
-        search_input = call_args[0]
-        assert description in search_input.question
+        mock_service.search_service.pipeline_service.retrieve_documents_by_id.assert_called_once()  # type: ignore[attr-defined]
+        retrieve_query = mock_service.search_service.pipeline_service.retrieve_documents_by_id.call_args.kwargs["query"]  # type: ignore[attr-defined]
+        assert description in retrieve_query
 
     @pytest.mark.asyncio
     async def test_retrieve_content_uses_generic_query_without_description(self, mock_service: PodcastService) -> None:
@@ -296,10 +300,9 @@ class TestPodcastServiceCustomization:
 
         await mock_service._retrieve_content(podcast_input)
 
-        mock_service.search_service.search.assert_called_once()  # type: ignore[attr-defined]
-        call_args = mock_service.search_service.search.call_args[0]  # type: ignore[attr-defined]
-        search_input = call_args[0]
-        assert "Provide a comprehensive overview" in search_input.question
+        mock_service.search_service.pipeline_service.retrieve_documents_by_id.assert_called_once()  # type: ignore[attr-defined]
+        retrieve_query = mock_service.search_service.pipeline_service.retrieve_documents_by_id.call_args.kwargs["query"]  # type: ignore[attr-defined]
+        assert "Provide a comprehensive overview" in retrieve_query
 
     @pytest.mark.asyncio
     @patch("rag_solution.services.prompt_template_service.PromptTemplateService")

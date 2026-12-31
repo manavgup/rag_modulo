@@ -259,6 +259,14 @@ async def _search_with_capped_context(spec_atomicity_db, answer):
         pipeline._validate_configuration = MagicMock(
             return_value=(SimpleNamespace(), LLMParametersInput(name="spec", user_id=uid), provider)
         )
+
+        def _bind(context):
+            context.pipeline_id = pipeline_id
+            context.llm_parameters = LLMParametersInput(name="spec", user_id=uid)
+            context.llm_provider = provider
+            context.rag_template = template
+
+        pipeline.bind_search_config = _bind
         pipeline.retrieve_documents_by_id = MagicMock(return_value=results)
 
         try:

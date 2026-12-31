@@ -409,7 +409,9 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
 
     def user_can_query(self, user_id: UUID4, collection_id: UUID4) -> bool:
         """Return True when the user may run search/query against the collection."""
-        return any(row.id == collection_id for row in self.get_user_collections(user_id))
+        from rag_solution.repository.user_collection_repository import UserCollectionRepository
+
+        return UserCollectionRepository(self.db).user_has_access(user_id, collection_id)
 
     def create_collection_with_documents(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
@@ -803,12 +805,9 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
                 )
                 file_records.append(file_record)
 
-                # Get file path for processing
-                if file.filename is None:
-                    raise ValueError("File must have a filename")
-
-                file_path = str(self.file_management_service.get_file_path(collection_id, file.filename))
-                file_paths.append(file_path)
+                if file_record.file_path is None:
+                    raise ValueError(f"File {file.filename} has no file path")
+                file_paths.append(file_record.file_path)
 
             # Update collection status to PROCESSING
             self.update_collection_status(collection_id, CollectionStatus.PROCESSING)
@@ -854,10 +853,10 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
             FileOutput object for the uploaded file
         """
         try:
-            # Verify collection exists
-            collection = self.get_collection(collection_id)
+            collection = self.collection_repository.get_by_id_scalar(collection_id)
+            if collection is None:
+                raise NotFoundError(resource_type="Collection", resource_id=str(collection_id))
 
-            # Use shared processing logic
             file_records = self._upload_files_and_trigger_processing(
                 [file],
                 user_id,
@@ -875,7 +874,7 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
     def update_collection_status(self, collection_id: UUID4, status: CollectionStatus) -> None:
         """Update the status of a collection."""
         try:
-            self.collection_repository.update(collection_id, {"status": status})
+            self.collection_repository.update_status(collection_id, status)
             logger.info("Updated collection %s status to %s", str(collection_id), status)
         except (ValueError, KeyError, AttributeError) as e:
             logger.error(
