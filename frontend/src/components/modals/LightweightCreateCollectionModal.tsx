@@ -86,7 +86,13 @@ const LightweightCreateCollectionModal: React.FC<CreateCollectionModalProps> = (
       }
 
       onCollectionCreated(newCollection);
-      addNotification('success', 'Collection Created', `"${formData.name}" has been created successfully${uploadedFiles.length > 0 ? ` with ${uploadedFiles.length} file(s)` : ''}.`);
+      addNotification(
+        'success',
+        'Collection Created',
+        uploadedFiles.length > 0
+          ? `"${formData.name}" has been created and document processing has started.`
+          : `"${formData.name}" has been created successfully.`
+      );
       handleClose();
     } catch (error: any) {
       console.error('Error creating collection:', error);
