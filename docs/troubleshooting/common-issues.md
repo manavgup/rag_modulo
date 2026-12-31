@@ -148,8 +148,8 @@ echo $JWT_SECRET_KEY
 # Run tests in Docker (recommended)
 make test testfile=tests/unit/test_example.py
 
-# Use development environment
-make dev-test
+# Use unit tests
+make test-unit-fast
 
 # Check Python environment
 python --version
@@ -162,7 +162,7 @@ cd backend && poetry check
 **Best Practices:**
 - Use Docker for consistent testing
 - Keep local Python environment clean
-- Run `make dev-test` for isolated testing
+- Run `make test-unit-fast` for isolated testing
 
 ---
 
@@ -388,7 +388,7 @@ sudo kill -9 <PID>
 make info
 
 # Health check
-make dev-validate
+make local-dev-status
 
 # View all logs
 make logs

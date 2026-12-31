@@ -4,8 +4,8 @@ This section contains development-specific documentation for the RAG Modulo back
 
 ## Development Guidelines
 
-- **[Development Prompt](development_prompt.md)** - Comprehensive guidelines for working with the system
-- **[TODO Items](todo.md)** - Development tasks and improvements
+- **[Development Prompt](./strict-typing-guidelines.md)** - Comprehensive guidelines for working with the system
+- **[TODO Items](../index.md)** - Development tasks and improvements
 
 ## Architecture Overview
 

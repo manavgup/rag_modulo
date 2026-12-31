@@ -1,6 +1,6 @@
 ---
 name: Search Pipeline
-description: RAG Modulo search architecture including pipeline resolution, Chain of Thought reasoning, MCP gateway, and agentic search patterns. Trigger when modifying search flow, CoT, or MCP integration.
+description: RAG Modulo search architecture: shared SearchPipeline, conversation REST API, retrieval, rerank, prompt assembly, and inline citations. Trigger when modifying search flow, chat, or MCP integration.
 allowed-tools: Read, Grep, Glob, Write, Edit, Bash
 ---
 
@@ -8,25 +8,23 @@ allowed-tools: Read, Grep, Glob, Write, Edit, Bash
 
 ## Core Flow
 
-1. Request arrives at `router/search_router.py` -> `SearchService.search()`
-2. Pipeline resolved automatically: `_resolve_user_default_pipeline()`
-3. Complex question detection: `_should_use_chain_of_thought()`
-4. If CoT: `ChainOfThoughtService` orchestrates decomposition + synthesis
-5. Vector search via configured provider (Milvus default)
-6. Response assembly with source attribution
+1. Chat: `POST /api/conversations/{id}/messages` -> `require_owned_session` -> `SearchPipeline.run` -> `save_turn`
+2. Search: `POST /api/search` -> collection access check -> `SearchPipeline.run` (no conversation writes)
+3. Stages: `PipelineResolutionStage` -> `FollowUpRewriteStage` -> `RetrievalStage` -> optional `RerankingStage` -> `GenerationStage`
+4. Generation assembles `EVIDENCE` / `QUESTION`, calls the LLM once, then `validate_inline_citations`
 
 ## Key Files
 
-- Entry: `backend/rag_solution/services/search_service.py`
-- CoT: `backend/rag_solution/services/chain_of_thought_service.py`
-- Schema: `backend/rag_solution/schemas/search_schema.py`
+- Pipeline: `backend/rag_solution/search/pipeline.py`
+- Chat router: `backend/rag_solution/router/conversation_router.py`
+- Search router: `backend/rag_solution/router/search_router.py`
+- Prompt: `backend/rag_solution/search/prompt_assembly.py`
+- Citations: `backend/rag_solution/search/inline_citations.py`
 - MCP Gateway: `backend/rag_solution/services/mcp_gateway_client.py`
-- MCP Server: `backend/mcp_server/server.py`
 
-## CoT Hardening
+## Not on the active path
 
-- Structured output: XML `<thinking>` / `<answer>` tags
-- Multi-layer parsing: XML -> JSON -> markers -> regex -> full response
-- Quality scoring: 0.0-1.0 confidence with artifact detection
-- Retry logic: up to 3 attempts, quality threshold 0.6
-- Docs: `docs/features/chain-of-thought-hardening.md`
+- Legacy `/process` routes
+- WebSocket search
+- Multi-call Chain of Thought (`chain_of_thought_service.py` is slated for removal)
+- `MessageProcessingOrchestrator`

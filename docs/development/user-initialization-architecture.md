@@ -382,8 +382,8 @@ if not cache.get(f"user:{user_id}:templates_ok"):
 ## Related Documentation
 
 - [Authentication Bypass Architecture](../features/authentication-bypass.md) - Mock authentication
-- [Service Layer Design](./service-layer.md) - Service architecture patterns
-- [Database Management Scripts](../../scripts/README.md) - Wipe/restore procedures
+- [Service Layer Design](./index.md) - Service architecture patterns
+- [Database Management Scripts](../index.md) - Wipe/restore procedures
 
 ## References
 

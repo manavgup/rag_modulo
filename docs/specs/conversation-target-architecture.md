@@ -1,6 +1,6 @@
 # Conversation architecture (target)
 
-Status: **spec only** ([#930](https://github.com/manavgup/rag_modulo/issues/930) companion to [#906](https://github.com/manavgup/rag_modulo/pull/906)).
+Status: **implemented on current `main`**. Chat is a thin `/api/conversations` endpoint over `SearchPipeline`.
 
 Normative types and stages live in **`docs/specs/search-target-architecture.md`**: `ModelProfile`, `GenerationMode`, `select_qa_pairs_for_history`, `assemble_generation_prompt`, `SearchResponse`, `save_turn`.
 

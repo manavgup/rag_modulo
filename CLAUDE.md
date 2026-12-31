@@ -7,6 +7,9 @@ Comprehensive automated test suite. Poetry at project root.
 
 ## Architecture
 
+- Search: one `SearchPipeline` in `backend/rag_solution/search/pipeline.py`
+- Chat: thin `/api/conversations` endpoint over that pipeline
+- Stateless search: `POST /api/search` (no conversation writes)
 - Services: `backend/rag_solution/services/`
 - Repositories: `backend/rag_solution/repository/`
 - LLM Providers: `backend/rag_solution/generation/providers/`
@@ -14,7 +17,11 @@ Comprehensive automated test suite. Poetry at project root.
 - Models: `backend/rag_solution/models/`
 - Schemas: `backend/rag_solution/schemas/`
 - Frontend: `frontend/` (React 18, Carbon Design System)
-- Infra: PostgreSQL, Milvus, MinIO, MLFlow (Docker Compose)
+- Infra: PostgreSQL, Milvus, object storage, MLflow (Docker Compose)
+
+Search stages: pipeline resolution, follow-up rewrite, retrieval, optional rerank, generation with `EVIDENCE`/`QUESTION` prompt assembly and inline `[S#]` citations.
+
+Do not document WatsonX as a supported default provider. Do not present agentic RAG as planned work. Chain of Thought is off the active search path.
 
 ## Commands
 

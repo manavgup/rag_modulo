@@ -55,7 +55,7 @@ RAG Modulo production deployment includes:
 
 ### External Dependencies
 
-- **IBM WatsonX**: AI/ML services
+- **OpenAI or Anthropic**: answer generation
 - **SSL Certificates**: For HTTPS
 - **DNS**: Domain name resolution
 - **CDN**: For static assets (optional)
@@ -730,7 +730,7 @@ sudo certbot renew --dry-run
 
 ## Next Steps
 
-- [Development Guide](../development/README.md)
-- [Security Guide](../security/README.md)
-- [Monitoring Guide](../monitoring/README.md)
-- [Disaster Recovery Plan](../disaster-recovery/README.md)
+- [Development Guide](../development/index.md)
+- [Security Guide](./security.md)
+- [Monitoring Guide](./monitoring.md)
+- [Disaster Recovery Plan](./backup-disaster-recovery.md)

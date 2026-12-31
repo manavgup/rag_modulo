@@ -3,7 +3,7 @@
 **Date**: November 2025
 **Status**: Implemented
 **Version**: 2.0
-**Parent Design**: [Agent and MCP Support Architecture](./agent-mcp-architecture.md)
+**Parent Design**: [Agent and MCP Support Architecture](./mcp-context-forge-integration.md)
 
 ## Executive Summary
 

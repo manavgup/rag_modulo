@@ -387,7 +387,7 @@ curl http://localhost:8000/api/health
 
 ```python
 httpx.ConnectError: All connection attempts failed
-# When calling WatsonX/OpenAI APIs
+# When calling OpenAI/Anthropic APIs
 ```
 
 **Diagnosis**:

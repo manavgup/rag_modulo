@@ -97,6 +97,6 @@ All ADRs follow this structure:
 
 ## Related Documentation
 
-- [Architecture Overview](../README.md)
-- [System Design](../system-design.md)
-- [Development Guide](../../development/README.md)
+- [Architecture Overview](../index.md)
+- [System Design](../system-architecture.md)
+- [Development Guide](../../development/index.md)

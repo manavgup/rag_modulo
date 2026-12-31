@@ -128,40 +128,37 @@ markdown_extensions:
 # Page tree
 nav:
   - Home: index.md
-  - 🚀 Getting Started:
+  - Getting Started:
     - Quick Start: getting-started.md
     - Installation: installation.md
     - Configuration: configuration.md
     - First Steps: first-steps.md
-  - 🛠️ Development:
-    - Overview: development/index.md
-    - Environment Setup: development/environment-setup.md
-    - Development Workflow: development/workflow.md
-    - GitHub Codespaces: development/codespaces.md
-    - Contributing: development/contributing.md
-    - Code Style: development/code-style.md
-    - Code Quality Standards: development/code-quality-standards.md
-    - Frontend:
-      - Overview: development/frontend/index.md
-      - UI Components: development/frontend/ui-components.md
-    - CI/CD Pipeline:
-      - Security Pipeline: development/ci-cd-security.md
-  - 🧪 Testing:
-    - Overview: testing/index.md
-    - Test Strategy: testing/strategy.md
-    - Running Tests: testing/running.md
-    - Test Categories: testing/categories.md
-    - Comprehensive Testing Guide: testing/COMPREHENSIVE_TESTING_GUIDE.md
-    - Manual Validation Checklist: testing/MANUAL_VALIDATION_CHECKLIST.md
-    - Validate Phase 3 Performance: testing/validate-phase3-performance.md
-  - 🚀 Deployment:
-    - Overview: deployment/index.md
-    - Production: deployment/production.md
-    - Cloud Deployment: deployment/cloud.md
-    - Kubernetes: deployment/kubernetes.md
-    - Monitoring: deployment/monitoring.md
-    - Security: deployment/security.md
-  - 🖥️ CLI:
+  - Search Pipeline: features/search-pipeline.md
+  - Architecture:
+    - Overview: architecture/index.md
+    - Diagrams: architecture/diagrams.md
+    - Components: architecture/components.md
+    - Data Flow: architecture/data-flow.md
+    - Security: architecture/security.md
+    - Scalability: architecture/scalability.md
+    - Performance: architecture/performance.md
+  - Features:
+    - Overview: features/index.md
+    - Search & Retrieval: features/search-retrieval.md
+    - Document Processing: features/document-processing.md
+    - LLM Integration: features/llm-integration.md
+    - Token Tracking: features/token-tracking.md
+    - Podcast Generation: features/podcast-generation.md
+    - Multi-Provider Audio: features/podcast-multi-provider-audio.md
+    - MCP Integration: features/mcp-integration.md
+  - API Reference:
+    - Overview: api/index.md
+    - Authentication: api/authentication.md
+    - Endpoints: api/endpoints.md
+    - Schemas: api/schemas.md
+    - Examples: api/examples.md
+    - Error Handling: api/error-handling.md
+  - CLI:
     - Overview: cli/index.md
     - Installation: cli/installation.md
     - Authentication: cli/authentication.md
@@ -169,40 +166,46 @@ nav:
     - Configuration: cli/configuration.md
     - Examples: cli/examples.md
     - Troubleshooting: cli/troubleshooting.md
-  - 📚 API Reference:
-    - Overview: api/index.md
-    - Authentication: api/authentication.md
-    - Endpoints: api/endpoints.md
-    - Schemas: api/schemas.md
-    - Examples: api/examples.md
-    - Error Handling: api/error-handling.md
-  - 🏗️ Architecture:
-    - Overview: architecture/index.md
-    - Components: architecture/components.md
-    - Data Flow: architecture/data-flow.md
-    - Security: architecture/security.md
-    - Scalability: architecture/scalability.md
-    - Performance: architecture/performance.md
-    - Refactoring:
-      - Phase 3 Service Consolidation: architecture/phase3-conversation-service-consolidation.md
-  - 🧠 Features:
-    - Overview: features/index.md
-    - Chain of Thought: features/chain-of-thought/index.md
-    - Token Tracking: features/token-tracking.md
-    - Search & Retrieval: features/search-retrieval.md
-    - Document Processing: features/document-processing.md
-    - LLM Integration: features/llm-integration.md
-    - Podcast Generation:
-      - Overview: features/podcast-generation.md
-      - Multi-Provider Audio: features/podcast-multi-provider-audio.md
-      - PR #360 Fixes: features/podcast-fixes-pr360.md
-  - 🔧 Troubleshooting:
+  - Development:
+    - Overview: development/index.md
+    - Environment Setup: development/environment-setup.md
+    - Development Workflow: development/workflow.md
+    - GitHub Codespaces: development/codespaces.md
+    - Contributing: development/contributing.md
+    - Code Quality Standards: development/code-quality-standards.md
+    - Secret Management: development/secret-management.md
+    - Frontend:
+      - Overview: development/frontend/index.md
+      - UI Components: development/frontend/ui-components.md
+    - CI/CD Security: development/ci-cd-security.md
+  - Testing:
+    - Overview: testing/index.md
+    - Test Strategy: testing/strategy.md
+    - Running Tests: testing/running.md
+    - Test Categories: testing/categories.md
+    - Comprehensive Testing Guide: testing/COMPREHENSIVE_TESTING_GUIDE.md
+    - Manual Validation Checklist: testing/MANUAL_VALIDATION_CHECKLIST.md
+  - Deployment:
+    - Overview: deployment/index.md
+    - Production: deployment/production.md
+    - Cloud Deployment: deployment/cloud.md
+    - Kubernetes: deployment/kubernetes.md
+    - Monitoring: deployment/monitoring.md
+    - Security: deployment/security.md
+  - Specs:
+    - Search: specs/search-target-architecture.md
+    - Conversation: specs/conversation-target-architecture.md
+    - Thinking / CoT target: specs/chain-of-thought-target-architecture.md
+    - Structured output removal: specs/structured-output-target-architecture.md
+    - Ingestion timing: specs/ingestion-per-stage-timing.md
+    - Podcast: specs/podcast-target-architecture.md
+  - Troubleshooting:
     - Common Issues: troubleshooting/common-issues.md
     - Debugging: troubleshooting/debugging.md
     - Performance: troubleshooting/performance.md
     - Docker Issues: troubleshooting/docker.md
     - Authentication: troubleshooting/authentication.md
-  - 📖 Additional Resources:
+  - Additional Resources:
     - Changelog: changelog.md
     - FAQ: faq.md
     - Glossary: glossary.md

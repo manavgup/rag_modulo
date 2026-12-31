@@ -140,3 +140,6 @@ deployment/helm/*/charts/
 *_HANDOFF.md
 *_IMPLEMENTATION_PLAN.md
 .claude/settings.local.json
+
+# Generated MkDocs output
+site/
