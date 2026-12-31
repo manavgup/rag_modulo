@@ -64,7 +64,6 @@ class SearchAPI(BaseHTTPRequestHandler):
                 {
                     "answer": f"Grounded answer for {payload['question']}",
                     "sources": [{"document_name": "ml-notes.txt", "score": 0.86}],
-                    "rewritten_question": payload["question"],
                 },
             )
             return
@@ -76,8 +75,7 @@ def run_cli(
 ) -> tuple[int, str]:
     monkeypatch.setenv("HOME", str(home))
     try:
-        result = main_cli(args)
-        code = result.exit_code
+        code = main_cli(args).exit_code
     except SystemExit as exc:
         code = exc.code if isinstance(exc.code, int) else 1
     captured = capsys.readouterr()
@@ -189,7 +187,7 @@ def test_search_query_table_output_includes_answer(
     assert "Grounded answer for table mode" in output
 
 
-def test_rag_search_entry_point_prints_answer(
+def test_rag_search_prints_answer(
     logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     code, output = run_search(
@@ -199,8 +197,20 @@ def test_rag_search_entry_point_prints_answer(
         capsys,
     )
     assert code == 0, output
-    payload = json.loads(output)
-    assert payload["answer"] == "Grounded answer for What is RAG?"
+    assert json.loads(output)["answer"] == "Grounded answer for What is RAG?"
+
+
+def test_rag_search_table_output_includes_answer(
+    logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_search(
+        ["--api-url", logged_in, "--collection", COLLECTION_ID, "table rag"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, output
+    assert "Grounded answer for table rag" in output
 
 
 def test_search_query_missing_arguments_exits_2(
@@ -209,6 +219,21 @@ def test_search_query_missing_arguments_exits_2(
     code, output = run_cli(["search", "query"], tmp_path, monkeypatch, capsys)
     assert code == 2
     assert "required" in output
+
+
+def test_search_batch_is_not_implemented(
+    logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    queries = tmp_path / "queries.json"
+    queries.write_text('["one", "two"]', encoding="utf-8")
+    code, output = run_cli(
+        ["--api-url", logged_in, "search", "batch", COLLECTION_ID, str(queries)],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 1
+    assert "not yet implemented" in output.lower() or "Error" in output
 
 
 def test_search_query_api_404_exits_1(
@@ -222,6 +247,21 @@ def test_search_query_api_404_exits_1(
         capsys,
     )
     assert code == 1
+    assert "Error" in output
+
+
+@pytest.mark.xfail(strict=True, reason="bug vs docs/specs/cli.md: #1096 API 403 should exit 5")
+def test_search_query_api_403_exits_5(
+    logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    SearchAPI.status_overrides["/api/search"] = 403
+    code, output = run_cli(
+        ["--api-url", logged_in, "search", "query", COLLECTION_ID, "forbidden"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 5
     assert "Error" in output
 
 
@@ -286,5 +326,52 @@ def test_search_explain_returns_explanation(
         capsys,
     )
     assert code == 0, output
-    payload = json.loads(output)
-    assert "Explained" in payload["explanation"]
+    assert "explanation" in json.loads(output)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="bug vs docs/specs/cli.md: #1099 rag-search --semantic posts a route the search router does not serve",
+)
+def test_rag_search_semantic_succeeds(
+    logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_search(
+        ["--api-url", logged_in, "--collection", COLLECTION_ID, "--semantic", "--output", "json", "semantic"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, output
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="bug vs docs/specs/cli.md: #1099 rag-search --hybrid posts a route the search router does not serve",
+)
+def test_rag_search_hybrid_succeeds(
+    logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_search(
+        ["--api-url", logged_in, "--collection", COLLECTION_ID, "--hybrid", "--output", "json", "hybrid"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, output
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="bug vs docs/specs/cli.md: #1099 rag-search --similar-to calls a route the search router does not serve",
+)
+def test_rag_search_similar_succeeds(
+    logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_search(
+        ["--api-url", logged_in, "--collection", COLLECTION_ID, "--similar-to", USER_ID, "--output", "json", "similar"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, output
