@@ -96,8 +96,7 @@ async def test_list_collections(
         settings = get_settings()
         mock_user_id = ensure_mock_user_exists(db, settings)
 
-        user_collection_service = UserCollectionService(db)
-        collections = user_collection_service.get_user_collections(mock_user_id)
+        collections = CollectionService(db, settings).get_user_collections(mock_user_id)
 
         logger.info(
             "TEST: Retrieved %d collections for mock user %s",
@@ -124,6 +123,7 @@ async def test_list_collections(
 async def list_collections(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> list[CollectionOutput]:
     """List all collections for the authenticated user."""
     try:
@@ -134,8 +134,7 @@ async def list_collections(
         if not user_id:
             raise HTTPException(status_code=401, detail="User not authenticated")
 
-        user_collection_service = UserCollectionService(db)
-        collections = user_collection_service.get_user_collections(user_id)
+        collections = CollectionService(db, settings).get_user_collections(user_id)
 
         logger.info("Retrieved %d collections for user %s", len(collections), user_id)
         return collections
