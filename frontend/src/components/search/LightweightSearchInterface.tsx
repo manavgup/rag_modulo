@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { PaperAirplaneIcon } from '@heroicons/react/24/outline';
@@ -12,74 +12,42 @@ import './SearchInterface.scss';
 
 import apiClient, {
   Collection,
-  ConversationMessage,
-  ConversationSession,
-  CreateConversationInput,
-  SearchResponse,
 } from '../../services/apiClient';
-import { toChatMessage, type ChatSource } from '../../features/search/toChatMessage';
-
-/** REST-only chat message shape (no WebSocket search path). */
-interface ChatMessage {
-  id: string;
-  type: 'user' | 'assistant';
-  content: string;
-  timestamp: Date;
-  metadata?: ConversationMessage['metadata'];
-  sources?: ChatSource[];
-  token_warning?: ConversationMessage['token_warning'];
-}
-
-function mapHistoryMessage(msg: ConversationMessage): ChatMessage {
-  if (msg.role === 'user') {
-    return {
-      id: msg.id,
-      type: 'user',
-      content: msg.content,
-      timestamp: new Date(msg.created_at),
-    };
-  }
-  const mapped = toChatMessage({
-    id: msg.id,
-    content: msg.content,
-    sources: msg.sources,
-    role: msg.role,
-  });
-  return {
-    id: msg.id,
-    type: 'assistant',
-    content: mapped.content,
-    timestamp: new Date(msg.created_at),
-    sources: mapped.sources,
-    metadata: msg.metadata,
-    token_warning: msg.token_warning,
-  };
-}
+import { useConversation } from '../../features/search/useConversation';
 
 const LightweightSearchInterface: React.FC = () => {
   const { addNotification } = useNotification();
   const location = useLocation();
-  const navigate = useNavigate();
-  const [query, setQuery] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
   const [selectedCollection, setSelectedCollection] = useState('all');
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [showSources, setShowSources] = useState<{ [key: string]: boolean }>({});
   const [showTokens, setShowTokens] = useState<{ [key: string]: boolean }>({});
   const [collections, setCollections] = useState<Collection[]>([]);
   const [currentCollectionId, setCurrentCollectionId] = useState<string>('');
   const [currentCollectionName, setCurrentCollectionName] = useState<string>('');
 
-  // Summary state
   const [showSummaryModal, setShowSummaryModal] = useState(false);
   const [conversationSummary, setConversationSummary] = useState<any>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
 
-  // Conversation management state
-  const [currentConversation, setCurrentConversation] = useState<ConversationSession | null>(null);
-
   const [viewerContext, setViewerContext] = useState<{ messageId: string; source: Source } | null>(null);
   const viewerOpen = Boolean(viewerContext);
+
+  const {
+    query,
+    setQuery,
+    isLoading,
+    messages,
+    currentConversation,
+    handleSearch,
+  } = useConversation({
+    currentCollectionId,
+    currentCollectionName,
+    selectedCollection,
+    addNotification,
+    setCurrentCollectionId,
+    setCurrentCollectionName,
+    setSelectedCollection,
+  });
 
   useEffect(() => {
     if (!viewerContext) {
@@ -90,57 +58,6 @@ const LightweightSearchInterface: React.FC = () => {
     }, 50);
     return () => window.clearTimeout(t);
   }, [viewerContext]);
-
-  // Load specific conversation - wrapped in useCallback to fix exhaustive-deps
-  const loadSpecificConversation = useCallback(async (sessionId: string) => {
-    try {
-      const conversation = await apiClient.getConversation(sessionId);
-      setCurrentConversation(conversation);
-      setCurrentCollectionId(conversation.collection_id);
-
-      // Load messages for this conversation
-      const messages = await apiClient.getConversationMessages(sessionId);
-      setMessages(messages.map(mapHistoryMessage));
-
-      // Load collection info
-      try {
-        const collection = await apiClient.getCollection(conversation.collection_id);
-        setCurrentCollectionName(collection.name);
-        setSelectedCollection(conversation.collection_id);
-      } catch (error) {
-        // Collection load failed - non-critical, continue
-      }
-    } catch (error) {
-      addNotification('error', 'Error', 'Failed to load conversation');
-    }
-  }, [addNotification]);
-
-  // Load collection data from location state (passed from collections page)
-  useEffect(() => {
-    if (location.state) {
-      const { collectionId, collectionName, newConversation } = location.state as {
-        collectionId?: string;
-        collectionName?: string;
-        newConversation?: boolean;
-      };
-
-      if (collectionId && collectionName) {
-        setCurrentCollectionId(collectionId);
-        setCurrentCollectionName(collectionName);
-        setSelectedCollection(collectionId);
-
-        // If newConversation flag is set, clear any existing conversation
-        if (newConversation) {
-          setCurrentConversation(null);
-          setMessages([]);
-          localStorage.removeItem(`lastConversation_${collectionId}`);
-          addNotification('info', 'New Conversation', `Starting fresh conversation with ${collectionName}`);
-        } else {
-          addNotification('info', 'Collection Loaded', `Now chatting with ${collectionName}`);
-        }
-      }
-    }
-  }, [location.state, addNotification]);
 
   // SM-07: honor ?collection= when navigating from collection pages / Stage 7 harness.
   useEffect(() => {
@@ -157,92 +74,10 @@ const LightweightSearchInterface: React.FC = () => {
     }
   }, [location.search, collections, currentCollectionId]);
 
-  // Skip URL session reload while a first message is in flight (SM-07).
-  const skipSessionReloadRef = React.useRef(false);
-
-  // Check for session parameter in URL
-  useEffect(() => {
-    const urlParams = new URLSearchParams(location.search);
-    const sessionId = urlParams.get('session');
-
-    if (sessionId) {
-      if (skipSessionReloadRef.current) {
-        skipSessionReloadRef.current = false;
-        return;
-      }
-      loadSpecificConversation(sessionId);
-    }
-  }, [location.search, loadSpecificConversation]);
-
-  // Load conversations for current collection
-  useEffect(() => {
-    const loadConversations = async () => {
-      if (!currentCollectionId || currentCollectionId === 'all') return;
-
-      try {
-        const conversationsData = await apiClient.getConversations(undefined, currentCollectionId);
-
-        // Check if we're in "new conversation" mode from location state
-        const isNewConversationMode = location.state?.newConversation === true;
-
-        // Only auto-load conversation if NOT in new conversation mode
-        if (!isNewConversationMode) {
-          // Try to restore last selected conversation from localStorage
-          const lastConversationId = localStorage.getItem(`lastConversation_${currentCollectionId}`);
-          let conversationToSelect = null;
-
-          if (lastConversationId) {
-            conversationToSelect = conversationsData.find(c => c.id === lastConversationId);
-          }
-
-          // If no stored conversation or it doesn't exist, select the first one
-          if (!conversationToSelect && conversationsData.length > 0) {
-            conversationToSelect = conversationsData[0];
-          }
-
-          // If no current conversation is selected, load the selected conversation
-          if (!currentConversation && conversationToSelect) {
-            setCurrentConversation(conversationToSelect);
-            // Store the selection for persistence
-            localStorage.setItem(`lastConversation_${currentCollectionId}`, conversationToSelect.id);
-
-            // Load messages for this conversation
-            const messages = await apiClient.getConversationMessages(conversationToSelect.id);
-            setMessages(messages.map(mapHistoryMessage));
-          }
-        }
-      } catch (error) {
-        addNotification('error', 'Loading Error', 'Failed to load conversations.');
-      }
-    };
-
-    loadConversations();
-  }, [currentCollectionId, addNotification, currentConversation, location.state?.newConversation]);
-
-  // Update URL when conversation changes (for page refresh persistence)
-  useEffect(() => {
-    if (currentConversation?.id) {
-      const currentParams = new URLSearchParams(location.search);
-      const urlSessionId = currentParams.get('session');
-
-      // Only update if session ID in URL doesn't match current conversation
-      if (urlSessionId !== currentConversation.id) {
-        const newParams = new URLSearchParams(location.search);
-        newParams.set('session', currentConversation.id);
-        navigate({
-          pathname: location.pathname,
-          search: `?${newParams.toString()}`,
-        }, { replace: true }); // Use replace to not add to history
-      }
-    }
-  }, [currentConversation?.id, location.pathname, location.search, navigate]);
-
-  // Load collections (search uses REST API only — slice 3f)
   useEffect(() => {
     const loadCollections = async () => {
       try {
         const collectionsData = await apiClient.getCollections();
-        // Create a proper "All Collections" entry
         const allCollectionsEntry: Collection = {
           id: 'all',
           name: 'All Collections',
@@ -253,11 +88,10 @@ const LightweightSearchInterface: React.FC = () => {
           updatedAt: new Date(),
           documentCount: 0
         };
-        const formattedCollections = [
+        setCollections([
           allCollectionsEntry,
           ...collectionsData
-        ];
-        setCollections(formattedCollections);
+        ]);
       } catch (error) {
         addNotification('error', 'Loading Error', 'Failed to load collections.');
       }
@@ -265,79 +99,6 @@ const LightweightSearchInterface: React.FC = () => {
 
     loadCollections();
   }, [addNotification]);
-
-  const handleRestApiSearch = async (query: string, collectionId: string, conversation?: ConversationSession | null) => {
-    try {
-      // Get user ID from auth endpoint
-      let userId: string;
-
-      try {
-        const currentUser = await apiClient.getCurrentUser();
-        userId = currentUser.id;
-      } catch (authError) {
-        // If auth fails, the search will likely fail too, but let's try anyway
-        // The backend should handle the auth properly
-        throw new Error('Authentication required. Please ensure you are logged in.');
-      }
-
-      const activeConversation = conversation || currentConversation;
-      const requestMetadata = {
-        timestamp: new Date().toISOString(),
-        source: 'rest_api',
-      };
-
-      let assistantId = Date.now().toString();
-      let mappedAssistant: ReturnType<typeof toChatMessage>;
-      let metadata: ConversationMessage['metadata'];
-      let tokenWarning: ConversationMessage['token_warning'];
-
-      if (activeConversation) {
-        const conversationMessage = await apiClient.sendConversationMessage(
-          activeConversation.id,
-          query,
-          requestMetadata,
-        );
-        assistantId = conversationMessage.id;
-        mappedAssistant = toChatMessage({
-          content: conversationMessage.content,
-          sources: conversationMessage.sources,
-          role: 'assistant',
-        });
-        metadata = conversationMessage.metadata;
-        tokenWarning = conversationMessage.token_warning;
-      } else {
-        const searchResponse: SearchResponse = await apiClient.search({
-          question: query,
-          collection_id: collectionId,
-          user_id: userId,
-          config_metadata: requestMetadata,
-        });
-        mappedAssistant = toChatMessage({
-          answer: searchResponse.answer,
-          sources: searchResponse.sources,
-        });
-        metadata = searchResponse.metadata as ConversationMessage['metadata'];
-        tokenWarning = searchResponse.token_warning;
-      }
-
-      const assistantMessage: ChatMessage = {
-        id: assistantId,
-        type: 'assistant',
-        content: mappedAssistant.content,
-        timestamp: new Date(),
-        sources: mappedAssistant.sources,
-        metadata,
-        token_warning: tokenWarning,
-      };
-
-      setMessages(prev => [...prev, assistantMessage]);
-      setIsLoading(false);
-      addNotification('success', 'Search Complete', 'Search completed successfully via REST API.');
-    } catch (error) {
-      setIsLoading(false);
-      throw error;
-    }
-  };
 
   const loadConversationSummary = async (conversationId: string, summaryType: string = 'brief') => {
     setSummaryLoading(true);
@@ -350,73 +111,6 @@ const LightweightSearchInterface: React.FC = () => {
       addNotification('error', 'Summary Error', 'Failed to generate conversation summary.');
     } finally {
       setSummaryLoading(false);
-    }
-  };
-
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!query.trim()) {
-      addNotification('warning', 'Empty Query', 'Please enter a search query.');
-      return;
-    }
-
-    const collectionId = currentCollectionId || selectedCollection;
-    if (!collectionId || collectionId === 'all') {
-      addNotification('warning', 'No Collection Selected', 'Please select a specific collection to chat with.');
-      return;
-    }
-
-    // SM-07: disable submit before createConversation so URL sync cannot wipe optimistic messages.
-    setIsLoading(true);
-
-    // Ensure we have a conversation for this collection
-    let activeConversation = currentConversation;
-    if (!currentConversation) {
-      // Create a new conversation automatically
-      try {
-        const conversationData: CreateConversationInput = {
-          collection_id: collectionId,
-          session_name: `Chat with ${currentCollectionName || 'Collection'} - ${new Date().toLocaleTimeString()}`,
-          context_window_size: 4000,
-          max_messages: 50,
-          is_archived: false,
-          is_pinned: false,
-          metadata: {
-            created_from: 'auto_search',
-            collection_name: currentCollectionName
-          }
-        };
-
-        const newConversation = await apiClient.createConversation(conversationData);
-        activeConversation = newConversation;  // Use local variable
-        skipSessionReloadRef.current = true;
-        setCurrentConversation(newConversation);
-        addNotification('info', 'Conversation Created', `Created new conversation for your chat.`);
-      } catch (error) {
-        addNotification('error', 'Conversation Error', 'Failed to create conversation. Using temporary session.');
-        setIsLoading(false);
-        return;
-      }
-    }
-
-    // Add user message locally
-    const userMessage: ChatMessage = {
-      id: Date.now().toString(),
-      type: 'user',
-      content: query,
-      timestamp: new Date(),
-    };
-
-    setMessages(prev => [...prev, userMessage]);
-
-    setQuery('');
-
-    try {
-      await handleRestApiSearch(query, collectionId, activeConversation);
-    } catch {
-      addNotification('error', 'Search Error', 'Search failed. Please try again.');
-      setIsLoading(false);
     }
   };
 
