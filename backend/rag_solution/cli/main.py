@@ -378,8 +378,8 @@ def _add_config_commands(subparsers: argparse._SubParsersAction) -> None:
 
     # Validate config
     validate_parser = config_subparsers.add_parser("validate", help="Validate configuration")
-    validate_parser.add_argument("--api-url", help="API URL to validate")
-    validate_parser.add_argument("--timeout", type=int, help="Timeout to validate")
+    validate_parser.add_argument("--api-url", default="http://localhost:8000", help="API URL to validate")
+    validate_parser.add_argument("--timeout", type=int, default=30, help="Timeout to validate")
 
     # Reset config
     reset_parser = config_subparsers.add_parser("reset", help="Reset configuration")
