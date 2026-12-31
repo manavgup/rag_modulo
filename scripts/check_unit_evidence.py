@@ -56,6 +56,12 @@ KNOWN_SKIPS = {
     (ARCHITECTURE_FACTORY, "test_llm_provider_factory_constructed_once_at_startup"),
     (ARCHITECTURE_STORE, "test_config_cache_module_removed"),
     (ARCHITECTURE_DEAD, "test_dead_services_deleted"),
+    # CLI contract xfails from docs/specs/cli.md. Owner required strict xfail for known bugs.
+    ("tests.unit.cli.test_cli_auth_commands", "test_auth_set_token_rejected_by_api_exits_2"),
+    ("tests.unit.cli.test_cli_auth_commands", "test_auth_login_local_stores_token"),
+    ("tests.unit.cli.test_cli_auth_commands", "test_auth_status_reports_authenticated_user"),
+    ("tests.unit.cli.test_cli_auth_commands", "test_auth_profiles_list_succeeds"),
+    ("tests.unit.cli.test_cli_auth_commands", "test_auth_set_token_backend_down_exit_3"),
 }
 
 
