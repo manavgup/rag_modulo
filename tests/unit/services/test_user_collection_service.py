@@ -67,8 +67,11 @@ class TestUserCollectionService:
         file_mock.file_size_bytes = 1024
         file_mock.chunk_count = 10  # Add actual int value
         file_mock.document_id = "doc_123"  # Add actual string value
+        file_mock.status = "completed"
+        file_mock.error_message = None
         mock_user_collection.files = [file_mock]
         mock_user_collection.status = CollectionStatus.COMPLETED
+        mock_user_collection.error_message = None
 
         mock_user_collection_repository.get_user_collections.return_value = [mock_user_collection]
 
@@ -203,8 +206,11 @@ class TestUserCollectionService:
             file_mock.file_size_bytes = 1024 * (i + 1)
             file_mock.chunk_count = 10 * (i + 1)  # Add actual int value
             file_mock.document_id = f"doc_{i}"  # Add actual string value
+            file_mock.status = "completed"
+            file_mock.error_message = None
             mock_collection.files = [file_mock]
             mock_collection.status = CollectionStatus.COMPLETED
+            mock_collection.error_message = None
             mock_collections.append(mock_collection)
 
         mock_user_collection_repository.get_user_collections.return_value = mock_collections
@@ -230,6 +236,7 @@ class TestUserCollectionService:
         mock_collection.user_ids = [uuid4()]
         mock_collection.files = []
         mock_collection.status = CollectionStatus.CREATED
+        mock_collection.error_message = None
 
         mock_user_collection_repository.get_user_collections.return_value = [mock_collection]
 
@@ -251,6 +258,7 @@ class TestUserCollectionService:
         mock_collection.user_ids = []
         mock_collection.files = []
         mock_collection.status = CollectionStatus.PROCESSING
+        mock_collection.error_message = None
 
         mock_user_collection_repository.get_user_collections.return_value = [mock_collection]
 
@@ -271,6 +279,7 @@ class TestUserCollectionService:
         mock_collection.user_ids = [uuid4()]
         mock_collection.files = []
         mock_collection.status = CollectionStatus.ERROR
+        mock_collection.error_message = None
 
         mock_user_collection_repository.get_user_collections.return_value = [mock_collection]
 

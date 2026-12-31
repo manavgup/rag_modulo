@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from rag_solution.core.exceptions import AlreadyExistsError, NotFoundError, ValidationError
 from rag_solution.models.file import File
+from rag_solution.schemas.collection_schema import ingestion_error_from_metadata, ingestion_status_from_metadata
 from rag_solution.schemas.file_schema import FileInput, FileMetadata, FileOutput
 
 logger = logging.getLogger(__name__)
@@ -118,6 +119,26 @@ class FileRepository:
             self.db.rollback()
             raise
 
+    def set_ingestion_state(
+        self,
+        collection_id: UUID4,
+        document_ids: list[str],
+        status: str,
+        error_message: str | None = None,
+    ) -> None:
+        files = (
+            self.db.query(File).filter(File.collection_id == collection_id, File.document_id.in_(document_ids)).all()
+        )
+        for file in files:
+            metadata = dict(file.file_metadata) if isinstance(file.file_metadata, dict) else {}
+            metadata["ingestion_status"] = status
+            if error_message:
+                metadata["ingestion_error"] = error_message[:500]
+            elif "ingestion_error" in metadata and status != "error":
+                del metadata["ingestion_error"]
+            file.file_metadata = metadata  # type: ignore[assignment]
+        self.db.commit()
+
     def delete(self, file_id: UUID4) -> None:
         try:
             file = self.db.query(File).filter(File.id == file_id).first()
@@ -206,4 +227,6 @@ class FileRepository:
             metadata=FileMetadata(**file.file_metadata) if file.file_metadata else None,  # type: ignore[arg-type]
             document_id=file.document_id,
             file_size_bytes=FileRepository._get_file_size(file.file_path),
+            status=ingestion_status_from_metadata(file.file_metadata),
+            error_message=ingestion_error_from_metadata(file.file_metadata),
         )

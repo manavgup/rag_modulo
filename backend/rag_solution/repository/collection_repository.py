@@ -13,7 +13,15 @@ from sqlalchemy.orm import Session, joinedload
 from rag_solution.core.exceptions import AlreadyExistsError, NotFoundError, ValidationError
 from rag_solution.models.collection import Collection
 from rag_solution.models.user_collection import UserCollection
-from rag_solution.schemas.collection_schema import CollectionInput, CollectionOutput, CollectionStatus, FileInfo
+from rag_solution.schemas.collection_schema import (
+    CollectionInput,
+    CollectionOutput,
+    CollectionStatus,
+    FileInfo,
+    collection_error_from_files,
+    ingestion_error_from_metadata,
+    ingestion_status_from_metadata,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -329,6 +337,17 @@ class CollectionRepository:
 
     @staticmethod
     def _collection_to_output(collection: Collection) -> CollectionOutput:
+        files = [
+            FileInfo(
+                id=file.id,
+                filename=file.filename,
+                file_size_bytes=CollectionRepository._get_file_size(file.file_path),
+                document_id=file.document_id,  # Include document_id for chunk counting
+                status=ingestion_status_from_metadata(file.file_metadata),
+                error_message=ingestion_error_from_metadata(file.file_metadata),
+            )
+            for file in collection.files or []
+        ]
         return CollectionOutput(
             id=collection.id,
             name=collection.name,
@@ -336,15 +355,8 @@ class CollectionRepository:
             is_private=collection.is_private,
             created_at=collection.created_at,
             updated_at=collection.updated_at,
-            files=[
-                FileInfo(
-                    id=file.id,
-                    filename=file.filename,
-                    file_size_bytes=CollectionRepository._get_file_size(file.file_path),
-                    document_id=file.document_id,  # Include document_id for chunk counting
-                )
-                for file in collection.files or []
-            ],
+            files=files,
             user_ids=[user.user_id for user in collection.users or []],
             status=collection.status,
+            error_message=collection_error_from_files(collection.status, files),
         )
