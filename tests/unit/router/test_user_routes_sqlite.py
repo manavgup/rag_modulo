@@ -81,7 +81,7 @@ def api() -> Iterator[tuple[TestClient, Session, User, User, Collection]]:
     engine.dispose()
 
 
-@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1079")
+@pytest.mark.xfail(strict=True, reason="bug: #1079")
 def test_get_user_returns_owner_profile(api: tuple[TestClient, Session, User, User, Collection]) -> None:
     client, _db, owner, _stranger, _collection = api
     response = client.get(f"/api/users/{owner.id}", headers={"X-Test-User-Id": str(owner.id)})
@@ -96,14 +96,14 @@ def test_get_user_rejects_other_user(api: tuple[TestClient, Session, User, User,
     assert "email" not in response.json()
 
 
-@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1079")
+@pytest.mark.xfail(strict=True, reason="bug: #1079")
 def test_get_user_requires_authentication(api: tuple[TestClient, Session, User, User, Collection]) -> None:
     client, _db, owner, _stranger, _collection = api
     response = client.get(f"/api/users/{owner.id}")
     assert response.status_code == 401
 
 
-@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1079")
+@pytest.mark.xfail(strict=True, reason="bug: #1079")
 def test_update_user_persists_owner_change(api: tuple[TestClient, Session, User, User, Collection]) -> None:
     client, db, owner, stranger, _collection = api
     updated = client.put(
@@ -143,14 +143,14 @@ def test_user_collections_are_self_only(api: tuple[TestClient, Session, User, Us
     assert remaining.json() == []
 
 
-@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1087")
+@pytest.mark.xfail(strict=True, reason="bug: #1087")
 def test_get_missing_user_is_404(api: tuple[TestClient, Session, User, User, Collection]) -> None:
     client, _db, owner, _stranger, _collection = api
     response = client.get(f"/api/users/{uuid4()}", headers={"X-Test-User-Id": str(owner.id)})
     assert response.status_code == 404
 
 
-@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1086")
+@pytest.mark.xfail(strict=True, reason="bug: #1086")
 def test_remove_missing_collection_membership_is_404(api: tuple[TestClient, Session, User, User, Collection]) -> None:
     client, _db, owner, _stranger, collection = api
     response = client.delete(
@@ -163,7 +163,13 @@ def test_remove_missing_collection_membership_is_404(api: tuple[TestClient, Sess
     assert [row["id"] for row in remaining.json()] == [str(collection.id)]
 
 
-@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1083")
+def test_get_user_rejects_invalid_id(api: tuple[TestClient, Session, User, User, Collection]) -> None:
+    client, _db, owner, _stranger, _collection = api
+    response = client.get("/api/users/not-a-uuid", headers={"X-Test-User-Id": str(owner.id)})
+    assert response.status_code == 422
+
+
+@pytest.mark.xfail(strict=True, reason="bug: #1083")
 def test_user_collections_require_authentication(api: tuple[TestClient, Session, User, User, Collection]) -> None:
     client, _db, owner, _stranger, _collection = api
     missing_auth = client.get(f"/api/users/{owner.id}/collections")
