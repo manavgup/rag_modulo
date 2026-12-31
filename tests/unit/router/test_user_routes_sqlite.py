@@ -135,6 +135,23 @@ def test_user_collections_are_self_only(api: tuple[TestClient, Session, User, Us
 
 
 @pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1083")
+@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1087")
+def test_get_missing_user_is_404(api: tuple[TestClient, Session, User, User, Collection]) -> None:
+    client, _db, owner, _stranger, _collection = api
+    response = client.get(f"/api/users/{uuid4()}", headers={"X-Test-User-Id": str(owner.id)})
+    assert response.status_code == 404
+
+
+@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1086")
+def test_remove_missing_collection_membership_is_404(api: tuple[TestClient, Session, User, User, Collection]) -> None:
+    client, _db, owner, _stranger, _collection = api
+    response = client.delete(
+        f"/api/users/{owner.id}/collections/{uuid4()}",
+        headers={"X-Test-User-Id": str(owner.id)},
+    )
+    assert response.status_code == 404
+
+
 def test_user_collections_require_authentication(api: tuple[TestClient, Session, User, User, Collection]) -> None:
     client, _db, owner, _stranger, _collection = api
     missing_auth = client.get(f"/api/users/{owner.id}/collections")
