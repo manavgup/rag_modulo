@@ -72,7 +72,7 @@ def test_user_repository_create_lookup_update_list_delete(db: Session) -> None:
         repo.get_by_id(created.id)
 
 
-@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1081")
+@pytest.mark.xfail(strict=True, reason="bug: #1081")
 def test_duplicate_ibm_id_raises_already_exists(db: Session) -> None:
     repo = UserRepository(db)
     repo.create(_input(email="one@example.com", ibm_id="ibm-dup"))
