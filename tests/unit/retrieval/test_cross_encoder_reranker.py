@@ -708,6 +708,28 @@ class TestCrossEncoderRerankerScoreValidation:
             assert not np.isnan(result.score)
             assert not np.isinf(result.score)
 
+    def test_rerank_does_not_force_lowest_score_to_zero(self, sample_query_results):
+        """Lowest candidate must keep a non-zero confidence (issue 445).
+
+        Min-max normalization maps the lowest logit to 0.0, which the UI shows as 0%.
+        Sigmoid maps every finite logit into (0, 1).
+        """
+        with patch("sentence_transformers.CrossEncoder") as mock_ce:
+            mock_instance = Mock()
+            mock_instance.predict = Mock(return_value=np.array([-4.0, -1.0, 0.0, 1.5, 3.0]))
+            mock_ce.return_value = mock_instance
+
+            reranker = CrossEncoderReranker()
+            reranked_results = reranker.rerank("ibm revenue", sample_query_results)
+
+        scores = [r.score for r in reranked_results]
+        assert scores == sorted(scores, reverse=True)
+        assert all(0.0 < score < 1.0 for score in scores)
+        assert min(scores) > 0.0
+        # Highest logit 3.0 -> sigmoid ~0.953; lowest -4.0 -> ~0.018, not 0.
+        assert scores[0] == pytest.approx(1.0 / (1.0 + np.exp(-3.0)))
+        assert scores[-1] == pytest.approx(1.0 / (1.0 + np.exp(4.0)))
+
     def test_rerank_preserves_embeddings(self, mock_cross_encoder, sample_query_results):
         """
         Test that original embeddings are preserved (not overwritten).
