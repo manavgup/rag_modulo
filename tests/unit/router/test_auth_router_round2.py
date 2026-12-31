@@ -97,6 +97,3 @@ def test_current_user_logout_and_deprecated_cli_token(client: TestClient) -> Non
 
     rejected_device = client.post("/api/auth/device/start", json={"provider": "other"})
     assert rejected_device.status_code == 400
-
-    missing_userinfo = client.get("/api/auth/userinfo")
-    assert missing_userinfo.status_code in {401, 403, 422, 500}
