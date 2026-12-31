@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine
@@ -17,6 +17,11 @@ pytestmark = pytest.mark.unit
 
 def _make_sqlite_session():
     engine = create_engine("sqlite:///:memory:")
+    # SQLAlchemy renders PostgreSQL UUID as the SQLite type name UUID, which
+    # SQLite treats as NUMERIC. UUID hex that looks numeric (all digits, or
+    # scientific notation using 'e') is then stored as INTEGER/REAL and the
+    # UUID loader raises AttributeError. CHAR(32) keeps TEXT affinity.
+    engine.dialect.type_compiler_instance.visit_UUID = lambda _type, **_kw: "CHAR(32)"
     from rag_solution.models.collection import Collection
     from rag_solution.models.llm_model import LLMModel
     from rag_solution.models.llm_provider import LLMProvider
@@ -125,6 +130,51 @@ def test_sm08_random_uuid_ties_preserve_user_before_assistant() -> None:
             failures += 1
         db.close()
     assert failures == 0, f"SM-08 random-UUID tie pairing failed {failures}/200 turns"
+
+
+def test_sm08_numeric_looking_uuid_hex_still_pairs() -> None:
+    """SQLite must keep UUID hex as text even when it looks like a number.
+
+    ``12345678-9012-4345-89e0-000000000000`` stores as hex
+    ``123456789012434589e0000000000000``. On a UUID-declared SQLite column that
+    value is coerced to INTEGER 123456789012434592, and loading the row raises
+    ``AttributeError: 'int' object has no attribute 'replace'``.
+    """
+    db = _make_sqlite_session()
+    user_id, coll_id = uuid4(), uuid4()
+    sess = ConversationSession(
+        user_id=user_id, collection_id=coll_id, session_name="SM-08-numeric-uuid", status="active", is_archived=False
+    )
+    db.add(sess)
+    db.commit()
+    same_ts = datetime(2026, 12, 30, 9, 30, 0, tzinfo=UTC)
+    user_msg_id = UUID("12345678-9012-4345-89e0-000000000000")
+    db.add(
+        ConversationMessage(
+            id=user_msg_id,
+            session_id=sess.id,
+            content="What was IBM 2025 revenue?",
+            role="user",
+            message_type="question",
+            created_at=same_ts,
+        )
+    )
+    db.add(
+        ConversationMessage(
+            id=uuid4(),
+            session_id=sess.id,
+            content="IBM 2025 revenue was $67,535M.",
+            role="assistant",
+            message_type="answer",
+            created_at=same_ts,
+        )
+    )
+    db.commit()
+    pairs = ConversationRepository(db).complete_qa_pairs_newest_first(sess.id)
+    assert len(pairs) == 1
+    assert pairs[0].user == "What was IBM 2025 revenue?"
+    assert pairs[0].assistant == "IBM 2025 revenue was $67,535M."
+    db.close()
 
 
 def test_sm08_save_turn_bumps_assistant_created_at() -> None:
