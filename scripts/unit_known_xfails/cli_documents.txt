@@ -1,0 +1,6 @@
+tests.unit.cli.test_cli_document_commands::test_documents_upload_api_403_exits_5 #1096
+tests.unit.cli.test_cli_document_commands::test_documents_list_prints_collection_files #1072
+tests.unit.cli.test_cli_document_commands::test_documents_show_prints_document #1072
+tests.unit.cli.test_cli_document_commands::test_documents_delete_removes_file #1095
+tests.unit.cli.test_cli_document_commands::test_documents_upload_requires_login_exit_2 #1077
+tests.unit.cli.test_cli_document_commands::test_documents_upload_backend_down_exit_3 #1077

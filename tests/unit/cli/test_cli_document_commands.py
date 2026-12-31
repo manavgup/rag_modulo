@@ -28,6 +28,7 @@ class DocumentAPI(BaseHTTPRequestHandler):
     last_upload_query: ClassVar[str] = ""
     last_upload_body: ClassVar[bytes] = b""
     last_auth: ClassVar[str] = ""
+    last_delete: ClassVar[str] = ""
 
     def log_message(self, format: str, *args: Any) -> None:
         return
@@ -52,9 +53,6 @@ class DocumentAPI(BaseHTTPRequestHandler):
         if parsed.path == f"/api/collections/{COLLECTION_ID}/files":
             self._send(200, [{"id": FILE_ID, "filename": "ml-notes.txt"}])
             return
-        if parsed.path == f"/api/collections/{COLLECTION_ID}/files/{FILE_ID}":
-            self._send(200, {"id": FILE_ID, "filename": "ml-notes.txt", "collection_id": COLLECTION_ID})
-            return
         self._send(404, {"detail": "Not Found", "error": "Not Found"})
 
     def do_POST(self) -> None:
@@ -73,6 +71,7 @@ class DocumentAPI(BaseHTTPRequestHandler):
 
     def do_DELETE(self) -> None:
         parsed = urlparse(self.path)
+        type(self).last_delete = parsed.path
         if parsed.path == f"/api/users/{USER_ID}/files/{FILE_ID}":
             self._send(200, {"deleted": True, "id": FILE_ID})
             return
@@ -84,8 +83,7 @@ def run_cli(
 ) -> tuple[int, str]:
     monkeypatch.setenv("HOME", str(home))
     try:
-        result = main_cli(args)
-        code = result.exit_code
+        code = main_cli(args).exit_code
     except SystemExit as exc:
         code = exc.code if isinstance(exc.code, int) else 1
     captured = capsys.readouterr()
@@ -98,6 +96,7 @@ def api_url() -> Any:
     DocumentAPI.last_upload_query = ""
     DocumentAPI.last_upload_body = b""
     DocumentAPI.last_auth = ""
+    DocumentAPI.last_delete = ""
     server = ThreadingHTTPServer(("127.0.0.1", 0), DocumentAPI)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -171,7 +170,20 @@ def test_documents_upload_api_404_exits_1(
     assert "Error" in output
 
 
-@pytest.mark.xfail(strict=True, reason="bug vs docs/specs/cli.md: API 403 should exit 5")
+def test_documents_batch_upload_is_not_implemented(
+    logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_cli(
+        ["--api-url", logged_in, "documents", "batch-upload", COLLECTION_ID],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 1
+    assert "not yet implemented" in output.lower() or "Error" in output
+
+
+@pytest.mark.xfail(strict=True, reason="bug vs docs/specs/cli.md: #1096 API 403 should exit 5")
 def test_documents_upload_api_403_exits_5(
     logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -224,7 +236,7 @@ def test_documents_show_prints_document(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="bug vs docs/specs/cli.md: documents delete calls DELETE /api/files/{id} instead of the user file route",
+    reason="bug vs docs/specs/cli.md: #1095 documents delete calls DELETE /api/files/{id} instead of the user file route",
 )
 def test_documents_delete_removes_file(
     logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -236,6 +248,7 @@ def test_documents_delete_removes_file(
         capsys,
     )
     assert code == 0, output
+    assert DocumentAPI.last_delete == f"/api/users/{USER_ID}/files/{FILE_ID}"
 
 
 @pytest.mark.xfail(
