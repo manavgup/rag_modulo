@@ -8,9 +8,11 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
+from urllib.parse import parse_qs, urlparse
 
 import pytest
+
 from rag_solution.cli.client import RAGAPIClient
 from rag_solution.cli.config import RAGConfig
 from rag_solution.cli.exceptions import APIError, AuthenticationError, RAGCLIError
@@ -21,30 +23,43 @@ TOKEN = "aaa.bbb.ccc"
 
 
 class ClientAPI(BaseHTTPRequestHandler):
+    last_auth: ClassVar[str] = ""
+    last_query: ClassVar[str] = ""
+    last_method: ClassVar[str] = ""
+
     def log_message(self, format: str, *args: Any) -> None:
         return
 
-    def _send(self, code: int, payload: dict[str, Any] | list[Any]) -> None:
-        body = json.dumps(payload).encode()
+    def _send(self, code: int, payload: dict[str, Any] | list[Any] | None, raw: bytes | None = None) -> None:
+        body = raw if raw is not None else json.dumps(payload).encode()
         self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", "application/json" if raw is None else "text/plain")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        path = self.path.split("?", 1)[0]
-        if path == "/api/health":
+        parsed = urlparse(self.path)
+        type(self).last_auth = self.headers.get("Authorization", "")
+        type(self).last_query = parsed.query
+        type(self).last_method = "GET"
+        if parsed.path == "/api/health":
             self._send(200, {"status": "healthy"})
             return
-        if path == "/api/auth/me":
+        if parsed.path == "/api/auth/me":
             if self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 self._send(401, {"error": "Authentication failed"})
                 return
             self._send(200, {"email": "dev@example.com"})
             return
-        if path == "/api/forbidden":
+        if parsed.path == "/api/forbidden":
             self._send(403, {"error": "forbidden"})
+            return
+        if parsed.path == "/api/empty":
+            self._send(200, None, raw=b"")
+            return
+        if parsed.path == "/api/text":
+            self._send(200, None, raw=b"plain-text")
             return
         self._send(404, {"error": "missing"})
 
@@ -52,6 +67,8 @@ class ClientAPI(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         length = int(self.headers.get("Content-Length", "0"))
         raw = self.rfile.read(length)
+        type(self).last_method = "POST"
+        type(self).last_auth = self.headers.get("Authorization", "")
         if path == "/api/search":
             payload = json.loads(raw or b"{}")
             self._send(200, {"answer": payload["question"]})
@@ -61,9 +78,30 @@ class ClientAPI(BaseHTTPRequestHandler):
             return
         self._send(404, {"error": "missing"})
 
+    def do_PUT(self) -> None:
+        path = self.path.split("?", 1)[0]
+        length = int(self.headers.get("Content-Length", "0"))
+        payload = json.loads(self.rfile.read(length) or b"{}")
+        type(self).last_method = "PUT"
+        if path == "/api/collections/1":
+            self._send(200, {"id": "1", "name": payload["name"]})
+            return
+        self._send(404, {"error": "missing"})
+
+    def do_DELETE(self) -> None:
+        path = self.path.split("?", 1)[0]
+        type(self).last_method = "DELETE"
+        if path == "/api/collections/1":
+            self._send(200, {"deleted": True})
+            return
+        self._send(404, {"error": "missing"})
+
 
 @pytest.fixture
 def api_url() -> Any:
+    ClientAPI.last_auth = ""
+    ClientAPI.last_query = ""
+    ClientAPI.last_method = ""
     server = ThreadingHTTPServer(("127.0.0.1", 0), ClientAPI)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -82,16 +120,36 @@ def client(api_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RAG
 def test_client_get_health(client: RAGAPIClient) -> None:
     assert client.get("/api/health") == {"status": "healthy"}
     assert client.test_connection() is True
+    assert ClientAPI.last_method == "GET"
+
+
+def test_client_get_sends_query_params(client: RAGAPIClient) -> None:
+    client.get("/api/health", params={"limit": "2"})
+    assert parse_qs(ClientAPI.last_query)["limit"] == ["2"]
 
 
 def test_client_post_search(client: RAGAPIClient) -> None:
     assert client.post("/api/search", data={"question": "What is RAG?"}) == {"answer": "What is RAG?"}
 
 
+def test_client_put_and_delete(client: RAGAPIClient) -> None:
+    assert client.put("/api/collections/1", data={"name": "renamed"}) == {"id": "1", "name": "renamed"}
+    assert client.delete("/api/collections/1") == {"deleted": True}
+
+
+def test_client_empty_success_body(client: RAGAPIClient) -> None:
+    assert client.get("/api/empty") == {"success": True}
+
+
+def test_client_non_json_success_body(client: RAGAPIClient) -> None:
+    assert client.get("/api/text") == {"content": "plain-text"}
+
+
 def test_client_auth_header_round_trip(client: RAGAPIClient) -> None:
     client.set_auth_token(TOKEN)
     assert client.is_authenticated() is True
     assert client.get("/api/auth/me") == {"email": "dev@example.com"}
+    assert ClientAPI.last_auth == f"Bearer {TOKEN}"
     client.logout()
     assert client.is_authenticated() is False
     with pytest.raises(AuthenticationError):
