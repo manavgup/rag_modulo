@@ -49,7 +49,7 @@ def create_database_url(settings: Settings | None = None) -> URL:
 # This maintains backward compatibility while enabling dependency injection
 _default_database_url = create_database_url()
 engine = create_engine(_default_database_url, echo=False)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
 
 Base = declarative_base()
 if not os.environ.get("PYTEST_CURRENT_TEST"):
@@ -63,7 +63,7 @@ def create_session_factory(settings: Settings | None = None) -> sessionmaker[Ses
 
     database_url = create_database_url(settings)
     engine = create_engine(database_url, echo=False)
-    return sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    return sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
 
 
 def get_db() -> Generator[Session, None, None]:

@@ -380,7 +380,6 @@ class ConversationRepository:
         )
         self.db.add(message)
         self.db.flush()
-        self.db.refresh(message)
         return message
 
     def save_turn(
