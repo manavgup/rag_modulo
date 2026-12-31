@@ -49,7 +49,7 @@ class LLMParameters(Base):
     )
 
     # 🔗 Relationships
-    user: Mapped[User] = relationship("User", back_populates="llm_parameters", lazy="selectin")
+    user: Mapped[User] = relationship("User", back_populates="llm_parameters", lazy="select")
 
     @field_validator("user_id")
     @classmethod

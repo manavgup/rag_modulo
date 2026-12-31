@@ -17,6 +17,9 @@ SEARCH_SQL_BUDGET = 2
 SEARCH_COLD_SQL_BUDGET = 3
 CHAT_SQL_BUDGET = 4
 DENIED_SQL_BUDGET = 2
+# Epic #1051 item 2: drop LLMParameters.user selectin (-1 search / -1 chat).
+SEARCH_AFTER_SELECTIN_BUDGET = 9
+CHAT_AFTER_SELECTIN_BUDGET = 16
 SPEC = "docs/specs/request-query-target.md"
 
 BUDGET_XFAIL = pytest.mark.xfail(
@@ -78,6 +81,40 @@ def test_settings_update_is_used_on_next_search(budget_app) -> None:
     assert second.status_code == 200, second.text
     joined = "\n".join(str(prompt) for prompt in captured["prompts"])
     assert UPDATED_TEMPLATE_MARK in joined, captured["prompts"]
+
+
+def _users_selects(statements: list[str]) -> list[str]:
+    return [statement for statement in statements if "from users" in statement.lower()]
+
+
+def test_search_warm_skips_llm_parameters_user_selectin(budget_app, query_counter) -> None:
+    client, ids, _db, _captured = budget_app
+    warmup = search(client, ids)
+    assert warmup.status_code == 200, warmup.text
+    start_count(query_counter)
+    response = search(client, ids)
+    statements = stop_count(query_counter)
+    assert response.status_code == 200, response.text
+    assert response.json()["answer"] == ANSWER
+    assert _users_selects(statements) == [], statements
+    assert len(statements) <= SEARCH_AFTER_SELECTIN_BUDGET, f"counted {len(statements)} SQL: {statements}"
+
+
+def test_chat_warm_skips_llm_parameters_user_selectin(budget_app, query_counter) -> None:
+    client, ids, db, _captured = budget_app
+    first = chat(client, ids, "What was Atlas FY2024 net income?")
+    assert first.status_code == 201, first.text
+    warmup = search(client, ids)
+    assert warmup.status_code == 200, warmup.text
+    before = db.query(ConversationMessage).count()
+    start_count(query_counter)
+    response = chat(client, ids, "And the year before?")
+    statements = stop_count(query_counter)
+    assert response.status_code == 201, response.text
+    assert response.json()["content"] == ANSWER
+    assert db.query(ConversationMessage).count() == before + 2
+    assert _users_selects(statements) == [], statements
+    assert len(statements) <= CHAT_AFTER_SELECTIN_BUDGET, f"counted {len(statements)} SQL: {statements}"
 
 
 @BUDGET_XFAIL
