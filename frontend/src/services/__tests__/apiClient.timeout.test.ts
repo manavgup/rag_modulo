@@ -46,32 +46,30 @@ describe('ApiClient Timeout Configuration', () => {
   });
 
   describe('Default timeout configuration', () => {
-    it('should have timeout set to 120 seconds (120000ms) for long-running queries', () => {
+    it('should have timeout set to 300 seconds (300000ms) for long-running queries', () => {
       // Assert - Check captured configuration
       expect(capturedConfig).toBeDefined();
-      expect(capturedConfig.timeout).toBe(120000); // 120 seconds = 2 minutes
+      expect(capturedConfig.timeout).toBe(300000); // 5 minutes — matches nginx /api proxy
     });
 
-    it('should not have the old 30-second timeout', () => {
-      expect(capturedConfig.timeout).not.toBe(30000); // Old timeout
+    it('should not have the old 30-second or 120-second timeouts', () => {
+      expect(capturedConfig.timeout).not.toBe(30000);
+      expect(capturedConfig.timeout).not.toBe(120000);
     });
 
-    it('should allow for 20-result queries that take up to 60 seconds with buffer', () => {
-      // 120s timeout provides 2x buffer for 60s queries
-      expect(capturedConfig.timeout).toBeGreaterThanOrEqual(60000);
-      expect(capturedConfig.timeout).toBe(120000);
+    it('should allow queries that take well over 2 minutes (observed 78s–147s cuts)', () => {
+      expect(capturedConfig.timeout).toBeGreaterThanOrEqual(300000);
+      expect(capturedConfig.timeout).toBe(300000);
     });
   });
 
   describe('Configuration rationale', () => {
-    it('should support queries taking longer than the old 30-second timeout', () => {
-      // Old timeout was 30 seconds, new should be significantly higher
-      expect(capturedConfig.timeout).toBeGreaterThan(30000);
+    it('should support queries taking longer than the old 120-second timeout', () => {
+      expect(capturedConfig.timeout).toBeGreaterThan(120000);
     });
 
-    it('should provide reasonable upper bound (not infinite)', () => {
-      // Should timeout eventually (not infinite)
-      expect(capturedConfig.timeout).toBeLessThan(300000); // Less than 5 minutes
+    it('should provide a ~5 minute upper bound matching nginx /api', () => {
+      expect(capturedConfig.timeout).toBe(300000);
     });
   });
 });
