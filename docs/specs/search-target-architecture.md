@@ -309,6 +309,7 @@ def validate_inline_citations(
 - **Any later turn:** one **model** rewrite call (dedicated small prompt). No `looks_like_follow_up`, no `ConversationContextService` regex/pronoun rules.
 - **Rewrite prompt history:** prior **user** turns only (entities / years). Do **not** paste assistant answers into the rewrite prompt — quoted table lines and figures (e.g. `Total revenue, 2025 = $ 67,535`) leak into small-model retrieval queries and produce answer-like rewrites such as `Total revenue, 2024 = $ 67,535`.
 - **Rewrite output:** one standalone search **question** (no preamble, no answer text, no dollar amounts copied from history). Assistant answers still flow to **generation** via `select_qa_pairs_for_history`.
+- **INV-18d (no echo):** the rewritten question must not be a copy of the Follow-up. Small models (e.g. Qwen3-1.7B) sometimes emit the Follow-up unchanged in ~6 tokens; the prompt includes a worked user-turn example, and if the cleaned model output still equals the Follow-up the stage makes **one** stricter retry. Log the raw rewrite prompt and raw model output at INFO for cloud diagnosis.
 - **Retrieve** with `ctx.retrieval_question` (rewritten).
 - **Generate** with **original** `request.question` + `select_qa_pairs_for_history` + chunks.
 - Clarification is normal answer text from the model; no `needs_clarification` status field.
