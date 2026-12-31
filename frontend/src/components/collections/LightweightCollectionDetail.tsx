@@ -45,6 +45,7 @@ const LightweightCollectionDetail: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [filesToUpload, setFilesToUpload] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [isPodcastModalOpen, setIsPodcastModalOpen] = useState(false);
   const [isReindexing, setIsReindexing] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -275,6 +276,7 @@ const LightweightCollectionDetail: React.FC = () => {
     }
 
     setIsUploading(true);
+    setUploadError(null);
     try {
       // REAL API CALL FOR FILE UPLOAD
       await apiClient.uploadDocuments(collection.id, filesToUpload);
@@ -287,6 +289,7 @@ const LightweightCollectionDetail: React.FC = () => {
     } catch (error: any) {
       console.error('Error uploading files:', error);
       const detail = error?.response?.data?.detail || error?.message || 'Failed to upload files.';
+      setUploadError(detail);
       addNotification('error', 'Upload Error', detail);
     } finally {
       setIsUploading(false);
@@ -296,6 +299,7 @@ const LightweightCollectionDetail: React.FC = () => {
   const closeUploadModal = () => {
     setIsUploadModalOpen(false);
     setFilesToUpload([]);
+    setUploadError(null);
   };
 
   const handleSuggestedQuestionClick = (question: string) => {
@@ -925,6 +929,10 @@ const LightweightCollectionDetail: React.FC = () => {
                     ))}
                   </div>
                 </div>
+              )}
+
+              {uploadError && (
+                <p className="text-sm text-red-50 mt-4" data-testid="upload-error-message">{uploadError}</p>
               )}
 
               <div className="flex justify-end space-x-3 mt-6">
