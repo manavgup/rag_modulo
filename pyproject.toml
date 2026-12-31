@@ -111,7 +111,7 @@ optional = true
 
 [tool.poetry.group.dev.dependencies]
 deptry = "^0.25.1"
-ruff = "^0.14.6"
+ruff = "^0.17.8"
 black = "*"
 mypy = "^1.15.0"
 pydocstyle = "^6.3.0"
@@ -265,6 +265,7 @@ ignore = [
     "UP037",  # Remove quotes from type annotation (conflicts with forward refs)
     "F821",   # Undefined name (conflicts with forward refs)
     "B008",   # Do not perform function call in argument defaults (FastAPI Depends pattern)
+    "UP042",  # Keep (str, Enum): StrEnum changes str(member) from Class.NAME to the value
     "ARG001", # Unused function argument (common in FastAPI/pytest)
     "TCH001", # Move third-party import into type-checking block (breaks SQLAlchemy)
     "TCH002", # Move standard library import into type-checking block (breaks SQLAlchemy)
