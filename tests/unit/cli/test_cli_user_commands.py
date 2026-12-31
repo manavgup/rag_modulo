@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+
 from rag_solution.cli.admin_cli import main_admin_cli
 from rag_solution.cli.main import main_cli
 
