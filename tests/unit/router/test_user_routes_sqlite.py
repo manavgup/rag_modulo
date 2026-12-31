@@ -152,7 +152,7 @@ def test_get_missing_user_is_404(api: tuple[TestClient, Session, User, User, Col
 
 @pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1086")
 def test_remove_missing_collection_membership_is_404(api: tuple[TestClient, Session, User, User, Collection]) -> None:
-    client, _db, owner, _stranger, _collection = api
+    client, _db, owner, _stranger, collection = api
     response = client.delete(
         f"/api/users/{owner.id}/collections/{uuid4()}",
         headers={"X-Test-User-Id": str(owner.id)},
@@ -160,7 +160,7 @@ def test_remove_missing_collection_membership_is_404(api: tuple[TestClient, Sess
     assert response.status_code == 404
     remaining = client.get(f"/api/users/{owner.id}/collections", headers={"X-Test-User-Id": str(owner.id)})
     assert remaining.status_code == 200
-    assert [row["id"] for row in remaining.json()] == [str(_collection.id)]
+    assert [row["id"] for row in remaining.json()] == [str(collection.id)]
 
 
 @pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1083")
