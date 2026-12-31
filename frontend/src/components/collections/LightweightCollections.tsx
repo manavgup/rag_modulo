@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -21,10 +21,17 @@ const LightweightCollections: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const previousStatuses = useRef<Record<string, string>>({});
 
   const { data: collections = [], isLoading, isError } = useQuery({
     queryKey: COLLECTIONS_QUERY_KEY,
     queryFn: () => apiClient.getCollections(),
+    refetchInterval: (query) => {
+      const current = query.state.data ?? [];
+      return current.some((collection) => collection.status === 'processing' || collection.status === 'created')
+        ? 3000
+        : false;
+    },
   });
 
   useEffect(() => {
@@ -32,6 +39,20 @@ const LightweightCollections: React.FC = () => {
       addNotification('error', 'Loading Error', 'Failed to load collections.');
     }
   }, [isError, addNotification]);
+
+  useEffect(() => {
+    collections.forEach((collection) => {
+      const previous = previousStatuses.current[collection.id];
+      if (previous && previous !== 'error' && collection.status === 'error') {
+        addNotification(
+          'error',
+          'Ingestion Failed',
+          collection.errorMessage || `Document ingestion failed for ${collection.name}.`,
+        );
+      }
+      previousStatuses.current[collection.id] = collection.status;
+    });
+  }, [collections, addNotification]);
 
   const handleCollectionCreated = (newCollection: Collection) => {
     queryClient.setQueryData<Collection[]>(COLLECTIONS_QUERY_KEY, (current = []) => [
@@ -66,6 +87,8 @@ const LightweightCollections: React.FC = () => {
         return 'bg-yellow-30 text-gray-100';
       case 'error':
         return 'bg-red-50 text-white';
+      case 'warning':
+        return 'bg-yellow-30 text-gray-100';
       default:
         return 'bg-gray-50 text-white';
     }
@@ -141,6 +164,11 @@ const LightweightCollections: React.FC = () => {
                 </span>
               </div>
             </div>
+            {collection.status === 'error' && (
+              <p className="text-sm text-red-50 mb-4" data-testid="collection-error-message">
+                {collection.errorMessage || 'Document ingestion failed.'}
+              </p>
+            )}
 
             {collection.description && (
               <p className="text-gray-70 text-sm mb-4">{collection.description}</p>
