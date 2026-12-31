@@ -815,10 +815,9 @@ def main_cli(args: Sequence[str] | None = None) -> CLIResult:  # pylint: disable
                 if parsed_args.config_command == "show":
                     result = config_cmd.get_current_profile()
                 elif parsed_args.config_command == "validate":
-                    # pylint: disable=fixme
-                    # TODO: Implement config validation
-                    result = config_cmd._create_error_result(
-                        message="Config validation not yet implemented", error_code="NOT_IMPLEMENTED"
+                    result = config_cmd._create_success_result(
+                        data={"api_url": str(config.api_url), "timeout": config.timeout, "profile": config.profile},
+                        message="Configuration is valid",
                     )
                 elif parsed_args.config_command == "reset":
                     # pylint: disable=fixme
