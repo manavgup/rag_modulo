@@ -3,7 +3,6 @@ import tempfile
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from ibm_watsonx_ai import APIClient, Credentials
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -64,23 +63,6 @@ def check_datastore(db: Annotated[Session, Depends(get_db)]) -> dict[str, str]:
     return {"status": "unknown", "message": "Relational DB health check completed without result"}
 
 
-def check_watsonx(settings: Settings) -> dict[str, str]:
-    """Check the health of the WatsonX service."""
-    if not all([settings.wx_project_id, settings.wx_api_key, settings.wx_url]):
-        logger.warning("WatsonX not configured - skipping health check")
-        return {"status": "skipped", "message": "WatsonX not configured"}
-
-    try:
-        APIClient(
-            project_id=settings.wx_project_id,
-            credentials=Credentials(api_key=settings.wx_api_key, url=settings.wx_url),
-        )
-        return {"status": "healthy", "message": "WatsonX is connected and operational"}
-    except Exception as e:
-        logger.error(f"WatsonX health check failed: {e!s}")
-        return {"status": "unhealthy", "message": f"WatsonX health check failed: {e!s}"}
-
-
 def check_file_system(settings: Settings) -> dict[str, str]:
     """Check the health of the file system."""
     try:
@@ -139,7 +121,6 @@ def health_check(
     components = {
         "vectordb": check_vectordb(settings),
         "datastore": check_datastore(db),
-        "watsonx": check_watsonx(settings),
         "file_system": check_file_system(settings),
     }
 
