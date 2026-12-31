@@ -162,9 +162,6 @@ services:
 
       # API keys (use test values or from environment)
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-e2e-test-secret-key}
-      WATSONX_APIKEY: ${WATSONX_APIKEY:-}
-      WATSONX_URL: ${WATSONX_URL:-}
-      WATSONX_PROJECT_ID: ${WATSONX_PROJECT_ID:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     depends_on:

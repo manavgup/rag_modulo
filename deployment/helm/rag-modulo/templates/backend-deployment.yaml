@@ -47,16 +47,6 @@ spec:
             secretKeyRef:
               name: {{ .Values.backend.secrets.jwtSecretKey.name }}
               key: {{ .Values.backend.secrets.jwtSecretKey.key }}
-        - name: WATSONX_APIKEY
-          valueFrom:
-            secretKeyRef:
-              name: {{ .Values.backend.secrets.watsonxApiKey.name }}
-              key: {{ .Values.backend.secrets.watsonxApiKey.key }}
-        - name: WATSONX_INSTANCE_ID
-          valueFrom:
-            secretKeyRef:
-              name: {{ .Values.backend.secrets.watsonxInstanceId.name }}
-              key: {{ .Values.backend.secrets.watsonxInstanceId.key }}
         - name: COLLECTIONDB_PASS
           valueFrom:
             secretKeyRef:
