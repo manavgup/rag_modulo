@@ -49,14 +49,11 @@ class AuthAPI(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         length = int(self.headers.get("Content-Length", "0"))
         self.rfile.read(length)
-        if path in self.status_overrides:
-            self._send(self.status_overrides[path], {"detail": "forced", "error": "forced"})
-            return
         if path == "/api/auth/cli/start":
             self._send(200, {"auth_url": "http://127.0.0.1/login", "session_id": "cli-session"})
             return
         if path == "/api/auth/cli/token":
-            self._send(200, {"access_token": TOKEN, "token": TOKEN})
+            self._send(200, {"access_token": TOKEN})
             return
         self._send(404, {"detail": "Not Found", "error": "Not Found"})
 
@@ -66,8 +63,7 @@ def run_cli(
 ) -> tuple[int, str]:
     monkeypatch.setenv("HOME", str(home))
     try:
-        result = main_cli(args)
-        code = result.exit_code
+        code = main_cli(args).exit_code
     except SystemExit as exc:
         code = exc.code if isinstance(exc.code, int) else 1
     captured = capsys.readouterr()
@@ -102,10 +98,7 @@ def test_auth_set_token_json_includes_username(
     api_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     code, output = run_cli(
-        ["--api-url", api_url, "--output", "json", "auth", "set-token", TOKEN],
-        tmp_path,
-        monkeypatch,
-        capsys,
+        ["--api-url", api_url, "--output", "json", "auth", "set-token", TOKEN], tmp_path, monkeypatch, capsys
     )
     assert code == 0, output
     payload = json.loads(output)
@@ -134,7 +127,20 @@ def test_auth_set_token_missing_argument_exits_2(
     assert "required" in output
 
 
-@pytest.mark.xfail(strict=True, reason="bug vs docs/specs/cli.md: rejected token should exit 2")
+def test_auth_login_missing_username_fails(
+    api_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_cli(
+        ["--api-url", api_url, "auth", "login", "--password", "unused", "--no-interactive"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code != 0
+    assert "Username" in output or "Error" in output
+
+
+@pytest.mark.xfail(strict=True, reason="bug vs docs/specs/cli.md: #1077 rejected token should exit 2")
 def test_auth_set_token_rejected_by_api_exits_2(
     api_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
