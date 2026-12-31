@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from rag_solution.core.exceptions import NotFoundError
+from rag_solution.core.exceptions import AlreadyExistsError, NotFoundError
 from rag_solution.models.collection import Collection
 from rag_solution.models.file import File
 from rag_solution.models.llm_model import LLMModel
@@ -88,6 +88,15 @@ def test_missing_membership_raises_not_found(db: Session) -> None:
     repo = UserCollectionRepository(db)
     with pytest.raises(NotFoundError):
         repo.get_user_collection(owner.id, collection.id)
+
+
+@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1085")
+def test_duplicate_membership_raises_already_exists(db: Session) -> None:
+    owner, _stranger, collection = _seed(db)
+    repo = UserCollectionRepository(db)
+    assert repo.add_user_to_collection(owner.id, collection.id) is True
+    with pytest.raises(AlreadyExistsError):
+        repo.add_user_to_collection(owner.id, collection.id)
 
 
 def test_membership_missing_user_or_collection_raises(db: Session) -> None:
