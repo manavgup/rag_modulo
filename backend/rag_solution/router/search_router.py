@@ -1,30 +1,32 @@
 """Search router for RAG Modulo API.
 
-This module provides FastAPI router endpoints for search operations,
-including RAG (Retrieval-Augmented Generation) queries that combine
-document retrieval with LLM-based answer generation.
+Thin HTTP layer: auth in dependencies, then SearchPipeline.run.
 """
 
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
 
+from core.custom_exceptions import ValidationError
 from rag_solution.core.dependencies import (
     AuthenticatedUser,
-    get_search_service,
+    get_search_pipeline,
     require_authenticated_user,
     require_collection_access_for_search,
 )
-from rag_solution.schemas.search_schema import SearchInput, SearchOutput
-from rag_solution.services.search_service import SearchService
+from rag_solution.file_management.database import get_db
+from rag_solution.schemas.search_schema import SearchInput
+from rag_solution.search.pipeline import SearchPipeline, build_pipeline_request_from_search_input
+from rag_solution.search.response_schema import SearchResponse
 
 router = APIRouter(prefix="/api/search", tags=["search"])
 
 
 @router.post(
     "",
-    response_model=SearchOutput,
+    response_model=SearchResponse,
     summary="Question LLM in a scope of documents added to selected collection",
     description="Submit question to LLM providing a collection of documents as a context",
     responses={
@@ -32,6 +34,7 @@ router = APIRouter(prefix="/api/search", tags=["search"])
         400: {"description": "Invalid input data"},
         401: {"description": "Unauthorized"},
         404: {"description": "Collection not found"},
+        422: {"description": "Deep generation not supported"},
         500: {"description": "Internal server error"},
     },
 )
@@ -39,32 +42,22 @@ async def search(
     search_input: SearchInput,
     user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
     collection_id: Annotated[UUID, Depends(require_collection_access_for_search)],
-    search_service: Annotated[SearchService, Depends(get_search_service)],
-) -> SearchOutput:
-    """
-    Process a search query through the RAG pipeline.
-
-    SECURITY: Requires authentication. User ID is extracted from JWT token.
-
-    Args:
-        search_input (SearchInput): Input data containing question and collection ID
-        current_user (dict): Authenticated user from JWT token
-        search_service (SearchService): The search service instance from dependency injection
-
-    Returns:
-        SearchOutput: Contains the generated answer, source documents, and evaluation info
-
-    Raises:
-        HTTPException: With appropriate status code and error detail
-    """
+    pipeline: Annotated[SearchPipeline, Depends(get_search_pipeline)],
+    db: Annotated[Session, Depends(get_db)],
+) -> SearchResponse:
+    """Process a search query through the shared SearchPipeline. Never writes conversation rows."""
     try:
         search_input.user_id = user.user_id
         search_input.collection_id = collection_id
+        # End any read transaction opened by auth/collection deps before retrieval/LLM.
+        db.rollback()
 
-        result: SearchOutput = await search_service.search(search_input)
-        return result
+        request, cfg = build_pipeline_request_from_search_input(search_input, pipeline.settings)
+        return await pipeline.run(request, cfg)
     except HTTPException as he:
         raise he
+    except ValidationError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve)) from ve
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve)) from ve
     except Exception as e:
