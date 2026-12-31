@@ -13,6 +13,10 @@ from xml.etree import ElementTree
 MINIMUM_PASSES = 2346
 DEPRECATION = "tests.unit.services.test_conversation_service_deprecation"
 PERFORMANCE = "tests.unit.services.test_conversation_service_performance"
+ARCHITECTURE_COMPOSITION = "tests.unit.architecture.test_service_composition"
+ARCHITECTURE_FACTORY = "tests.unit.architecture.test_provider_factory"
+ARCHITECTURE_STORE = "tests.unit.architecture.test_config_store"
+ARCHITECTURE_DEAD = "tests.unit.architecture.test_dead_services"
 # Spec acceptance xfails (docs/specs/search-target-architecture.md, PR #906).
 # Existing skips only. Their exact reasons are recorded in the JUnit artifact
 # and the -rs log. New skips require investigation, not automatic acceptance.
@@ -48,6 +52,10 @@ KNOWN_SKIPS = {
             "test_cached_entities_performance_improvement",
         )
     ),
+    (ARCHITECTURE_COMPOSITION, "test_services_do_not_construct_services"),
+    (ARCHITECTURE_FACTORY, "test_llm_provider_factory_constructed_once_at_startup"),
+    (ARCHITECTURE_STORE, "test_config_cache_module_removed"),
+    (ARCHITECTURE_DEAD, "test_dead_services_deleted"),
 }
 
 

@@ -2,7 +2,7 @@
 
 Epic: [#1051](https://github.com/manavgup/rag_modulo/issues/1051).  
 Status: **spec only**. Do not implement in this PR.  
-Acceptance: `tests/integration/spec/test_request_query_target.py`.
+Acceptance: `tests/integration/spec/test_request_query_target.py`, `tests/unit/architecture/`, `tests/integration/spec/test_request_query_architecture.py`.
 
 Goal: a warm **search** uses **at most 2** Postgres statements; a warm **chat turn** uses **at most 4**. Auth is production JWT (`SKIP_AUTH=false`). JWT decode does **0** SQL.
 
@@ -261,6 +261,89 @@ Invalidate on these endpoints:
 
 ---
 
+## Service architecture
+
+Verified against constructors on this branch. Counts **10 / 17** are JWT search/chat after #1018. Current `main` JWT is **16 / 33**.
+
+### BEFORE — corrections
+
+The draft diagram was wrong in these places:
+
+1. The search router does **not** call `SearchService` directly. `get_search_pipeline` builds `SearchService`, then `SearchPipeline`. The auth gate builds `CollectionService` in `core/dependencies.py`.
+2. `CollectionService` also builds `FileManagementService`, `UserProviderService`, and `LLMModelService`.
+3. `PipelineService` also builds `FileManagementService`.
+4. `SearchService` also builds `ChainOfThoughtService`, `TokenTrackingService`, and `UserService`. Fast search may skip CoT.
+5. `SearchService` can build a new `LLMProviderFactory` on the CoT path (`search_service.py:179`), not only `QuestionService` and `PipelineService`.
+6. `LLMProviderFactory(` also appears in podcast, entity extraction, summarization, embeddings, `doc_utils`, and `main.py`.
+
+```mermaid
+flowchart TB
+  R["search_router"] --> GATE["require_collection_access_for_search"]
+  GATE --> CDEP["CollectionService from dependencies"]
+  R --> PIPE["get_search_pipeline"]
+  PIPE --> S["SearchService"]
+  S --> C1["CollectionService"]
+  S --> P["PipelineService"]
+  S --> F1["FileManagementService"]
+  S --> LP1["LLMProviderService"]
+  S --> COT["ChainOfThoughtService"]
+  S --> TT["TokenTrackingService"]
+  S --> US["UserService"]
+  C1 --> UC["UserCollectionService"]
+  C1 --> F2["FileManagementService"]
+  C1 --> UP["UserProviderService"]
+  C1 --> PT1["PromptTemplateService"]
+  C1 --> LPa["LLMParametersService"]
+  C1 --> Q["QuestionService"]
+  C1 --> LM1["LLMModelService"]
+  P --> C2["CollectionService again"]
+  P --> LPb["LLMParametersService again"]
+  P --> PT2["PromptTemplateService again"]
+  P --> LP2["LLMProviderService again"]
+  P --> F3["FileManagementService again"]
+  Q --> FX1["new LLMProviderFactory"]
+  P --> FX2["new LLMProviderFactory"]
+  S --> FX3["new LLMProviderFactory on CoT path"]
+  CDEP --> DB[("Postgres")]
+  C1 --> DB
+  C2 --> DB
+  P --> DB
+  F1 --> DB
+  LP1 --> DB
+  LP2 --> DB
+  LPa --> DB
+  LPb --> DB
+  PT1 --> DB
+  PT2 --> DB
+  UC --> DB
+```
+
+JWT search after #1018: **10** SQL. Chat: **17**.
+
+### AFTER
+
+```mermaid
+flowchart TB
+  subgraph PROC["Built once at startup"]
+    CS["UserSearchConfigStore"]
+    FX["LLMProviderFactory one"]
+  end
+  subgraph REQ["Per request in core/dependencies.py"]
+    AUTH["JWT decode 0 SQL"] --> GATE["1 SQL collection plus membership"]
+    GATE --> CTX["RequestContext"]
+    CS -->|"warm 0 SQL"| CTX
+  end
+  CTX --> SP["SearchPipeline.run"]
+  SP --> RET["Retrieve Milvus 0 SQL"]
+  SP --> GEN["Generate"]
+  FX --> GEN
+  SP --> SAVE["Chat only 1 multi-row INSERT"]
+  W["Settings write"] -->|"Postgres NOTIFY"| CS
+  W --> FX
+```
+
+`core/dependencies.py` is the only composition root. No allowlist. The AST rule covers every `backend/rag_solution/services/` module, including ones outside the four parent PRs (`QuestionService`, `UserService`, `ChainOfThoughtService`, and the rest). Those constructors must also stop, or the composition test stays red.
+
 ## Before vs after
 
 ```mermaid
@@ -330,7 +413,17 @@ PR 1 is still worth doing: SKIP_AUTH and mock-user paths call `get_or_create_use
 
 PRs 6a–6d change wiring only. Query count stays 4 / 8. They still come before request context: a nested `CollectionService()` or `PipelineService()` would ignore the injected store and context, and keep doing its own lookups.
 
-Do not combine these PRs. Each one removes the matching xfail or lowers the counted budget in `test_request_query_target.py`. Wiring and dead-code PRs keep the same counted budget.
+Do not combine these PRs. Each one removes the matching xfail or lowers the counted budget.
+
+Architecture tests:
+
+- `tests/unit/architecture/test_service_composition.py` — item 6
+- `tests/unit/architecture/test_provider_factory.py` — item 5
+- `tests/unit/architecture/test_config_store.py` — item 4 (`ConfigCache` gone)
+- `tests/unit/architecture/test_dead_services.py` — item 8
+- `tests/integration/spec/test_request_query_architecture.py` — items 4, 5, 7 runtime checks on Postgres
+
+Wiring and dead-code PRs keep the same counted SQL budget.
 
 ---
 
