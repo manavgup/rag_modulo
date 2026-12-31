@@ -31,4 +31,4 @@ The backend reads `.env` from the repository root. Start from `.env.example`.
 | `ENABLE_RERANKING` | Optional rerank |
 | `RERANKER_TOP_K` | Chunks kept after rerank |
 
-WatsonX variables may still exist while retirement is in progress. They are not the supported default.
+Supported provider variables are `LLM_PROVIDER`, `OPENAI_API_KEY`, and `ANTHROPIC_API_KEY`.
