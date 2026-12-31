@@ -97,6 +97,8 @@ def test_duplicate_membership_raises_already_exists(db: Session) -> None:
     assert repo.add_user_to_collection(owner.id, collection.id) is True
     with pytest.raises(AlreadyExistsError):
         repo.add_user_to_collection(owner.id, collection.id)
+    rows = db.query(UserCollection).filter(UserCollection.user_id == owner.id).all()
+    assert len(rows) == 1
 
 
 def test_membership_missing_user_or_collection_raises(db: Session) -> None:
