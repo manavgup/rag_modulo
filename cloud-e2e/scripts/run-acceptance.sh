@@ -394,10 +394,17 @@ if [ "${STAGE7}" = 1 ]; then
         and ([.collections[].files[]] | length) == 3
         and all(.collections[].files[]; .chunk_count > 0)
         and (.searches | length) >= 4
-        and all(.searches[]; .passed and (.citations | length) > 0)
+        and all(.searches[] | select(.gated != false); .passed and (.citations | length) > 0)
         and (.checks | length) >= 4
         and all(.checks[]; .passed)
-        and any(.searches[]; .id == "ibm-2024-followup" and (.rewritten_question | type == "string") and (.rewritten_question | length) > 0)
+        and any(.searches[];
+            .id == "ibm-2024-followup"
+            and (.rewritten_question | type == "string")
+            and (.rewritten_question | test("2024"; "i"))
+            and (.rewritten_question | test("ibm|revenue"; "i"))
+            and ((.rewritten_question | test("67,?535")) | not)
+            and ((.rewritten_question | test("=\\s*\\$?\\s*[0-9,]")) | not)
+            and .supporting_citation.filename == "ibm-2024-full.pdf")
         and .storage_verification.status == "PASSED"
         and (.storage_verification.collections | length) == 1
         and ([.storage_verification.collections[].files[]] | length) == 3
