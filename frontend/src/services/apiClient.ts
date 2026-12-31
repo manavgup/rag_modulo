@@ -46,7 +46,7 @@ interface SearchResponse {
   token_warning?: TokenWarning;
 }
 
-export interface Collection {
+interface Collection {
   id: string;
   name: string;
   description?: string;
@@ -58,7 +58,7 @@ export interface Collection {
   errorMessage?: string;
 }
 
-export interface CollectionDocument {
+interface CollectionDocument {
   id: string;
   name: string;
   type: string;
