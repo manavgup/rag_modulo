@@ -23,7 +23,6 @@ from rag_solution.data_ingestion.hierarchical_chunking import (
 # Import shared embedding utility for modern factory-based pattern
 from vectordbs.utils.embeddings import get_embeddings_for_vector_store
 
-
 if TYPE_CHECKING:
     from sklearn.metrics.pairwise import cosine_similarity
 else:
