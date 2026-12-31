@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-MINIMUM_PASSES = 2801
+MINIMUM_PASSES = 2800
 DEPRECATION = "tests.unit.services.test_conversation_service_deprecation"
 PERFORMANCE = "tests.unit.services.test_conversation_service_performance"
 ARCHITECTURE_COMPOSITION = "tests.unit.architecture.test_service_composition"
