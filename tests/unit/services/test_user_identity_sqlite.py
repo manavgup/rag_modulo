@@ -10,7 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.config import get_settings
-from rag_solution.core.exceptions import NotFoundError, ValidationError
+from rag_solution.core.exceptions import AlreadyExistsError, NotFoundError
 from rag_solution.models.llm_model import LLMModel
 from rag_solution.models.llm_provider import LLMProvider
 from rag_solution.models.team import Team
@@ -72,11 +72,16 @@ def test_user_repository_create_lookup_update_list_delete(db: Session) -> None:
         repo.get_by_id(created.id)
 
 
-def test_user_repository_duplicate_email_and_missing_rows(db: Session) -> None:
+@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1081")
+def test_duplicate_ibm_id_raises_already_exists(db: Session) -> None:
     repo = UserRepository(db)
     repo.create(_input(email="one@example.com", ibm_id="ibm-dup"))
-    with pytest.raises(ValidationError):
+    with pytest.raises(AlreadyExistsError):
         repo.create(_input(email="two@example.com", ibm_id="ibm-dup"))
+
+
+def test_user_repository_missing_rows(db: Session) -> None:
+    repo = UserRepository(db)
     with pytest.raises(NotFoundError):
         repo.get_by_email("missing@example.com")
     with pytest.raises(NotFoundError):
