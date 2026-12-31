@@ -51,6 +51,7 @@ const LightweightCollectionDetail: React.FC = () => {
   const [conversations, setConversations] = useState<any[]>([]);
   const [selectedConversation, setSelectedConversation] = useState<string | null>(null);
   const [isConversationsOpen, setIsConversationsOpen] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   useEffect(() => {
     const loadCollection = async () => {
@@ -196,21 +197,25 @@ const LightweightCollectionDetail: React.FC = () => {
 
   const handleDownloadDocument = async (file: CollectionFile) => {
     if (!collection) return;
+    setDownloadError(null);
     try {
-      const downloadUrl = `${process.env.REACT_APP_API_URL || ''}/api/collections/${collection.id}/files/${file.name}/download`;
-
+      const blob = await apiClient.downloadCollectionFile(collection.id, file.name);
+      const blobUrl = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = downloadUrl;
+      link.href = blobUrl;
       link.download = file.name;
       link.style.display = 'none';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      window.URL.revokeObjectURL(blobUrl);
 
       addNotification('success', 'Download Started', `Downloading ${file.name}...`);
     } catch (error) {
       console.error('Error downloading document:', error);
-      addNotification('error', 'Download Error', `Failed to download ${file.name}.`);
+      const message = `Failed to download ${file.name}.`;
+      setDownloadError(message);
+      addNotification('error', 'Download Error', message);
     }
   };
 
@@ -713,6 +718,12 @@ const LightweightCollectionDetail: React.FC = () => {
                 <span>Add Documents</span>
               </button>
             </div>
+
+            {downloadError && (
+              <p className="mt-4 text-sm text-red-50" role="alert">
+                {downloadError}
+              </p>
+            )}
 
             {/* Search and Batch Actions */}
             <div className="flex items-center justify-between mt-4">
