@@ -1,0 +1,7 @@
+# Strict expected failures for the user routes coverage PR.
+tests.unit.router.test_user_routes_sqlite::test_get_user_returns_owner_profile #1079
+tests.unit.router.test_user_routes_sqlite::test_get_user_requires_authentication #1079
+tests.unit.router.test_user_routes_sqlite::test_update_user_persists_owner_change #1079
+tests.unit.router.test_user_routes_sqlite::test_get_missing_user_is_404 #1087
+tests.unit.router.test_user_routes_sqlite::test_remove_missing_collection_membership_is_404 #1086
+tests.unit.router.test_user_routes_sqlite::test_user_collections_require_authentication #1083
