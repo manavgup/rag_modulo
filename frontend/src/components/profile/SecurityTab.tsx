@@ -32,9 +32,11 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
             </div>
             <button
               onClick={onChangePassword}
-              className="btn-secondary"
+              disabled
+              title="Password changes are not persisted"
+              className="btn-secondary disabled:opacity-50"
             >
-              Change Password
+              Change Password (not saved)
             </button>
           </div>
         </div>
@@ -51,7 +53,9 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
           </div>
           <button
             onClick={onToggleTwoFactor}
-            className={`btn-secondary ${
+            disabled
+            title="Two-factor authentication is not persisted"
+            className={`btn-secondary disabled:opacity-50 ${
               profile.security.twoFactorEnabled
                 ? 'text-red-50 hover:bg-red-50 hover:text-white'
                 : 'text-green-50 hover:bg-green-50 hover:text-white'
@@ -72,6 +76,8 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
           <select
             value={profile.security.sessionTimeout}
             onChange={(e) => onSessionTimeoutChange(parseInt(e.target.value))}
+            disabled
+            title="Session timeout is not persisted"
             className="input-field w-24"
           >
             <option value={1}>1h</option>

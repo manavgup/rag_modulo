@@ -28,10 +28,12 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
         {!isEditing ? (
           <button
             onClick={() => setIsEditing(true)}
-            className="btn-secondary flex items-center space-x-2"
+            disabled
+            title="Profile edits are not persisted"
+            className="btn-secondary flex items-center space-x-2 disabled:opacity-50"
           >
             <PencilIcon className="w-4 h-4" />
-            <span>Edit</span>
+            <span>Edit (not saved)</span>
           </button>
         ) : (
           <div className="flex space-x-2">

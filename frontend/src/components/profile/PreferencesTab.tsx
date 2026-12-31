@@ -10,6 +10,9 @@ interface PreferencesTabProps {
 const PreferencesTab: React.FC<PreferencesTabProps> = ({ profile, onPreferenceChange }) => {
   return (
     <div className="space-y-6">
+      <p className="text-sm text-yellow-30" data-testid="preferences-not-persisted">
+        Preference controls are disabled because these settings are not persisted.
+      </p>
       <div className="card p-6">
         <h3 className="text-lg font-semibold text-gray-100 mb-4 flex items-center space-x-2">
           <BellIcon className="w-5 h-5" />
@@ -25,6 +28,8 @@ const PreferencesTab: React.FC<PreferencesTabProps> = ({ profile, onPreferenceCh
                 type="checkbox"
                 checked={value}
                 onChange={(e) => onPreferenceChange('notifications', key, e.target.checked)}
+                disabled
+                title="Preference changes are not persisted"
                 className="rounded border-gray-40"
               />
             </div>
@@ -40,6 +45,8 @@ const PreferencesTab: React.FC<PreferencesTabProps> = ({ profile, onPreferenceCh
             <select
               value={profile.preferences.theme}
               onChange={(e) => onPreferenceChange('theme', '', e.target.value)}
+              disabled
+              title="Preference changes are not persisted"
               className="input-field w-32"
             >
               <option value="light">Light</option>
@@ -53,6 +60,8 @@ const PreferencesTab: React.FC<PreferencesTabProps> = ({ profile, onPreferenceCh
             <select
               value={profile.preferences.language}
               onChange={(e) => onPreferenceChange('language', '', e.target.value)}
+              disabled
+              title="Preference changes are not persisted"
               className="input-field w-32"
             >
               <option value="en">English</option>
@@ -66,6 +75,8 @@ const PreferencesTab: React.FC<PreferencesTabProps> = ({ profile, onPreferenceCh
             <select
               value={profile.preferences.timezone}
               onChange={(e) => onPreferenceChange('timezone', '', e.target.value)}
+              disabled
+              title="Preference changes are not persisted"
               className="input-field w-32"
             >
               <option value="UTC-8">UTC-8</option>
