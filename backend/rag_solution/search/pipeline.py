@@ -23,6 +23,7 @@ from rag_solution.services.pipeline.stages import (
     RerankingStage,
     RetrievalStage,
 )
+from vectordbs.data_types import QueryResult
 
 if TYPE_CHECKING:
     from core.config import Settings
@@ -63,9 +64,34 @@ class SearchPipeline:
             if question_exceeds_profile_context(cfg.profile, tokenizer, request.question, request.generation_mode):
                 raise ValidationError("Question exceeds model context window")
 
+        started = time.perf_counter()
+        result_context, executor = await self._execute(request, cfg, generate=True)
+        output = self.search_service.build_output_from_context(result_context, executor)
+        elapsed = time.perf_counter() - started
+        return SearchResponse(
+            answer=output.answer,
+            sources=output.sources or [],
+            chunk_provenance=output.chunk_provenance or [],
+            rewritten_question=result_context.rewritten_query,
+            generation_mode=request.generation_mode,
+            execution_time=elapsed,
+        )
+
+    async def retrieve(self, request: PipelineRequest, cfg: RagPipelineConfig) -> list[QueryResult]:
+        """Resolve, rewrite, and retrieve collection chunks. Does not generate an answer."""
+        result_context, _executor = await self._execute(request, cfg, generate=False)
+        return list(result_context.query_results or [])
+
+    async def _execute(
+        self, request: PipelineRequest, cfg: RagPipelineConfig, generate: bool
+    ) -> tuple[SearchContext, PipelineExecutor]:
         metadata = dict(request.config_metadata or {})
         metadata.setdefault("cot_enabled", False)
         metadata["generation_mode"] = request.generation_mode.value
+        if not generate:
+            metadata.setdefault("top_k", cfg.retrieve.top_k)
+        if not (cfg.rerank and cfg.rerank.enabled):
+            metadata["disable_rerank"] = True
         if request.history_pairs:
             metadata["history_pairs"] = [pair.model_dump() for pair in request.history_pairs]
         search_input = SearchInput(
@@ -76,7 +102,6 @@ class SearchPipeline:
             generation_mode=request.generation_mode,
         )
 
-        started = time.perf_counter()
         context = SearchContext(
             search_input=search_input,
             user_id=request.user_id,
@@ -91,7 +116,8 @@ class SearchPipeline:
         ]
         if cfg.rerank and cfg.rerank.enabled:
             stages.append(RerankingStage(self.pipeline_service))
-        stages.append(GenerationStage(self.pipeline_service))
+        if generate:
+            stages.append(GenerationStage(self.pipeline_service))
 
         from rag_solution.generation.providers.factory import LLMProviderFactory
         from vectordbs.utils.embeddings import bind_request_embeddings, reset_request_embeddings
@@ -107,17 +133,7 @@ class SearchPipeline:
         finally:
             reset_request_embeddings(tokens)
         _raise_on_pipeline_failure(result_context)
-
-        output = self.search_service.build_output_from_context(result_context, executor)
-        elapsed = time.perf_counter() - started
-        return SearchResponse(
-            answer=output.answer,
-            sources=output.sources or [],
-            chunk_provenance=output.chunk_provenance or [],
-            rewritten_question=result_context.rewritten_query,
-            generation_mode=request.generation_mode,
-            execution_time=elapsed,
-        )
+        return result_context, executor
 
 
 def build_pipeline_request_from_search_input(

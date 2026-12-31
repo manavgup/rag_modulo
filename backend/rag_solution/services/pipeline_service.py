@@ -2,7 +2,6 @@
 
 import os
 import re
-import time
 import uuid
 from datetime import datetime
 from typing import Any
@@ -11,11 +10,9 @@ from pydantic import UUID4
 from sqlalchemy.orm import Session
 
 from core.config import Settings
-from core.custom_exceptions import LLMProviderError
 from core.logging_utils import get_logger
 from rag_solution.core.exceptions import ConfigurationError, NotFoundError, ValidationError
 from rag_solution.data_ingestion.ingestion import DocumentStore
-from rag_solution.evaluation.evaluator import RAGEvaluator
 from rag_solution.generation.providers.base import LLMBase
 from rag_solution.generation.providers.factory import LLMProviderFactory
 from rag_solution.query_rewriting.query_rewriter import QueryRewriter
@@ -33,7 +30,6 @@ from rag_solution.schemas.pipeline_schema import (
     RetrieverType,
 )
 from rag_solution.schemas.prompt_template_schema import PromptTemplateOutput, PromptTemplateType
-from rag_solution.schemas.search_schema import SearchInput
 from rag_solution.services.collection_service import CollectionService
 from rag_solution.services.file_management_service import FileManagementService
 from rag_solution.services.llm_parameters_service import LLMParametersService
@@ -85,8 +81,6 @@ class PipelineService:
         # Use factory with proper dependency injection
         factory = VectorStoreFactory(self.settings)
         self.vector_store = factory.get_datastore(self.settings.vector_db)
-        # Lazy initialize evaluator to avoid WatsonX client initialization at import time
-        self._evaluator: RAGEvaluator | None = None
 
         # Lazy initialized components
         self._document_store: DocumentStore | None = None
@@ -134,13 +128,6 @@ class PipelineService:
         if self._collection_service is None:
             self._collection_service = CollectionService(self.db, self.settings)
         return self._collection_service
-
-    @property
-    def evaluator(self) -> RAGEvaluator:
-        """Get or create RAG evaluator instance."""
-        if self._evaluator is None:
-            self._evaluator = RAGEvaluator()
-        return self._evaluator
 
     @property
     def document_store(self) -> DocumentStore:
@@ -576,16 +563,6 @@ class PipelineService:
         clean_query = re.sub(r"[\(\)]", "", clean_query)
         return clean_query.strip()
 
-    def _format_context(self, template_id: UUID4, query_results: list[QueryResult]) -> str:
-        """Format retrieved contexts using template's context strategy."""
-        try:
-            # Filter out None chunks and extract text
-            texts: list[str] = [result.chunk.text for result in query_results if result.chunk and result.chunk.text]
-            return self.prompt_template_service.apply_context_strategy(template_id, texts)
-        except Exception as e:  # pylint: disable=broad-exception-caught
-            logger.error("Error formatting context: %s", e)
-            return "\n\n".join(texts)
-
     def _validate_configuration(
         self, pipeline_id: UUID4, user_id: UUID4
     ) -> tuple[PipelineConfigOutput, LLMParametersInput, LLMBase]:
@@ -826,204 +803,6 @@ class PipelineService:
         except Exception as e:  # pylint: disable=broad-exception-caught
             logger.error("Error retrieving documents: %s", e)
             raise ConfigurationError("document_retrieval", f"Failed to retrieve documents: {e!s}") from e
-
-    # pylint: disable=too-many-arguments,too-many-positional-arguments
-    # Justification: All parameters are required for LLM answer generation
-    def _generate_answer(
-        self,
-        user_id: UUID4,
-        query: str,
-        context: str,
-        provider: LLMBase,
-        llm_params: LLMParametersInput,
-        template: PromptTemplateOutput,
-    ) -> str:
-        """
-        Generate answer using the LLM.
-
-        Args:
-            user_id: User's UUID
-            query: The query text
-            context: The context text
-            provider: The LLM provider
-            llm_params: LLM parameters
-            template: The prompt template
-
-        Returns:
-            Generated answer text
-
-        Raises:
-            LLMProviderError: If generation fails
-        """
-        try:
-            override = getattr(self.settings, "rag_prompt_template", None)
-            if isinstance(override, str) and override.strip():
-                answer = provider.generate_text(
-                    user_id=user_id,
-                    prompt=override.format(context=context, question=query),
-                    model_parameters=llm_params,
-                )
-                return answer[0] if isinstance(answer, list) else str(answer)
-
-            # Let provider handle prompt formatting and generation
-            answer = provider.generate_text(
-                user_id=user_id,
-                prompt=query,
-                model_parameters=llm_params,
-                template=template,
-                variables={"context": context, "question": query},
-            )
-            return answer[0] if isinstance(answer, list) else str(answer)
-
-        except LLMProviderError:
-            raise
-        except Exception as e:  # pylint: disable=broad-exception-caught
-            logger.error("Error in generation: %s", e)
-            raise LLMProviderError(
-                provider=provider._provider_name,  # pylint: disable=protected-access
-                error_type="generation_failed",
-                message=f"LLM provider error: {e!s}",
-            ) from e
-
-    async def _evaluate_response(
-        self, query: str, answer: str, context: str, template: PromptTemplateOutput
-    ) -> dict[str, Any] | None:
-        """
-        Evaluate generated response if enabled.
-
-        Args:
-            query: The original query
-            answer: The generated answer
-            context: The context used
-            template: The evaluation template
-
-        Returns:
-            Optional evaluation results
-        """
-        try:
-            self.prompt_template_service.format_prompt(
-                template.id, {"context": context, "question": query, "answer": answer}
-            )
-            return await self.evaluator.evaluate(context=context, answer=answer, question_text=query)
-        except Exception as e:  # pylint: disable=broad-exception-caught
-            logger.error("Evaluation failed: %s", e)
-            return {"error": str(e)}
-
-    # pylint: disable=too-many-branches,too-many-locals,too-many-statements
-    # Justification: Pipeline execution orchestrates multiple steps with complex error handling
-    async def execute_pipeline(
-        self, search_input: SearchInput, collection_name: str, pipeline_id: UUID4
-    ) -> PipelineResult:
-        """
-        Execute the RAG pipeline.
-
-        Args:
-            search_input: Search parameters and query.
-            collection_name: Name of the collection to search.
-            pipeline_id: ID of the pipeline configuration to use.
-
-        Returns:
-            PipelineResult containing generated answer and metadata.
-
-        Raises:
-            Domain exceptions (NotFoundError, ValidationError, ConfigurationError, LLMProviderError)
-            for different error types.
-        """
-        start_time = time.time()
-        logger.info("Starting RAG pipeline execution")
-
-        try:
-            # Validate input query
-            if not search_input.question or not search_input.question.strip():
-                raise ValidationError("Query cannot be empty")
-
-            # Validate pipeline configuration
-            _, llm_parameters_input, provider = self._validate_configuration(  # pylint: disable=unused-variable
-                pipeline_id, search_input.user_id
-            )
-
-            # Get required templates
-            rag_template, eval_template = self._get_templates(search_input.user_id)
-
-            # Process query and retrieve documents
-            clean_query = self._prepare_query(search_input.question)
-            rewritten_query = self.query_rewriter.rewrite(clean_query)
-
-            # DEBUG: Log query transformation
-            logger.info("=" * 80)
-            logger.info("Original query: %s", search_input.question)
-            logger.info("Clean query: %s", clean_query)
-            logger.info("Rewritten query: %s", rewritten_query)
-            logger.info("Collection: %s", collection_name)
-
-            # Extract top_k from config_metadata (defaults to settings value if not provided)
-            top_k = self.settings.number_of_results
-            if search_input.config_metadata and "top_k" in search_input.config_metadata:
-                top_k = search_input.config_metadata["top_k"]
-                logger.info("Using top_k=%d from config_metadata", top_k)
-
-            query_results = self._retrieve_documents(rewritten_query, collection_name, top_k)
-
-            # DEBUG: Log retrieval results
-            if query_results:
-                for i, result in enumerate(query_results[:5], 1):
-                    logger.info(
-                        "  Result %d: Score=%.4f, Text=%s...",
-                        i,
-                        result.score,
-                        result.chunk.text[:100] if result.chunk and result.chunk.text else "N/A",
-                    )
-            logger.info("=" * 80)
-
-            # Apply reranking BEFORE context formatting and LLM generation (P0-2 fix)
-            # Uses async concurrent batch processing for 50% performance improvement (P0-3)
-            if query_results:
-                query_results = await self._apply_reranking(clean_query, query_results, search_input.user_id)
-                logger.info("Reranking applied, proceeding with %d results", len(query_results))
-
-            # Generate answer and evaluate response
-            if not query_results:
-                generated_answer = "I apologize, but I couldn't find any relevant documents."
-                evaluation_result: dict[str, Any] | None = {"error": "No documents found"}
-            else:
-                context_text = self._format_context(rag_template.id, query_results)
-                generated_answer = self._generate_answer(
-                    search_input.user_id, clean_query, context_text, provider, llm_parameters_input, rag_template
-                )
-                evaluation_result = (
-                    await self._evaluate_response(clean_query, generated_answer, context_text, eval_template)
-                    if self.settings.runtime_eval and eval_template
-                    else None
-                )
-
-            # Prepare and return the result
-            execution_time = time.time() - start_time
-            logger.info("Pipeline executed in %.2f seconds", execution_time)
-
-            return PipelineResult(
-                success=True,
-                error=None,
-                rewritten_query=rewritten_query,
-                query_results=query_results,
-                generated_answer=generated_answer,
-                evaluation=evaluation_result,
-            )
-
-        except ValidationError as e:
-            logger.error("Validation error: %s", e)
-            raise
-        except NotFoundError as e:
-            logger.error("Resource not found: %s", e)
-            raise
-        except ConfigurationError as e:
-            logger.error("Configuration error: %s", e)
-            raise Exception(str(e)) from e  # pylint: disable=broad-exception-raised
-        except LLMProviderError as e:
-            logger.error("LLM provider error: %s", e)
-            raise Exception(str(e)) from e  # pylint: disable=broad-exception-raised
-        except Exception as e:  # pylint: disable=broad-exception-caught
-            logger.error("Unexpected error: %s", e)
-            raise Exception(f"Pipeline execution failed: {e!s}") from e  # pylint: disable=broad-exception-raised
 
     def generate_document_metadata(
         self, query_results: list[QueryResult], collection_id: UUID4
