@@ -43,6 +43,22 @@ async def test_process_missing_pdf_raises_document_processing_error(tmp_path: Pa
             pass
 
 
+def test_page_with_image_extracts_image_chunk(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "image.pdf"
+    document = pymupdf.open()
+    page = document.new_page()
+    page.insert_text((72, 72), "Caption under the figure.")
+    pixmap = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 8, 8), 0)
+    pixmap.set_rect(pixmap.irect, (255, 0, 0))
+    page.insert_image(pymupdf.Rect(72, 120, 120, 168), pixmap=pixmap)
+    document.save(pdf_path)
+    document.close()
+    processor = PdfProcessor()
+    chunks = processor.process_page(0, str(pdf_path), str(tmp_path / "images"), "doc-image")
+    assert chunks
+    assert any("Caption under the figure." in chunk.text for chunk in chunks)
+
+
 def test_blank_page_produces_no_chunks(tmp_path: Path) -> None:
     pdf_path = tmp_path / "blank.pdf"
     document = pymupdf.open()
