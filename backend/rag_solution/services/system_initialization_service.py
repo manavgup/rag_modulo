@@ -65,7 +65,7 @@ class SystemInitializationService:
                     "base_url": self.settings.wx_url or "https://us-south.ml.cloud.ibm.com",
                     "api_key": SecretStr(self.settings.wx_api_key),
                     "project_id": self.settings.wx_project_id,
-                    "is_default": True,
+                    "is_default": False,
                 }
             )
             logger.info("Added WatsonX configuration")
@@ -77,7 +77,7 @@ class SystemInitializationService:
                     "name": "openai",
                     "base_url": local_base_url,
                     "api_key": SecretStr(self.settings.openai_api_key or "local-generation"),
-                    "is_default": "watsonx" not in configs,
+                    "is_default": True,
                 }
             )
             logger.info("Added self-hosted OpenAI-compatible configuration")
@@ -87,6 +87,7 @@ class SystemInitializationService:
                     "name": "openai",
                     "base_url": "https://api.openai.com",
                     "api_key": SecretStr(self.settings.openai_api_key),
+                    "is_default": True,
                 }
             )
             logger.info("Added OpenAI configuration")

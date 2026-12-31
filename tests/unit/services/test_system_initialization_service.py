@@ -84,13 +84,13 @@ class TestSystemInitializationServiceUnit:
         assert watsonx_config.name == "watsonx"
         assert watsonx_config.base_url == "https://test-wx.com"
         assert watsonx_config.project_id == "test-project-id"
-        assert watsonx_config.is_default is True
+        assert watsonx_config.is_default is False
 
         # Check OpenAI config
         openai_config = result["openai"]
         assert openai_config.name == "openai"
         assert openai_config.base_url == "https://api.openai.com"
-        assert openai_config.is_default is False
+        assert openai_config.is_default is True
 
         # Check Anthropic config
         anthropic_config = result["anthropic"]
