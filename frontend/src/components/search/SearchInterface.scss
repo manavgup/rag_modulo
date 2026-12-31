@@ -453,6 +453,22 @@
   border-top: 1px solid #e0e0e0; // Carbon gray-20
 }
 
+.source-card-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.metadata-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.25rem;
+  background: #e0e0e0;
+  color: #161616;
+  font-size: 0.75rem;
+}
+
 .source-card-action {
   display: flex;
   align-items: center;

@@ -42,30 +42,21 @@ import type {
   PipelineConfig as APIPipelineConfig
 } from '../../api/userSettings';
 
-interface LLMProvider {
-  id: string;
-  name: string;
-  type: 'watsonx' | 'openai' | 'anthropic';
-  description: string;
-  isActive: boolean;
-}
+import type {
+  DisplayLLMParameters,
+  DisplayPromptTemplate,
+  DisplayTemplateType,
+  LLMProvider,
+  PromptTemplate,
+  UserProfile,
+} from './profileTypes';
+import ProfileTab from './ProfileTab';
+import PreferencesTab from './PreferencesTab';
+import AIPreferencesTab from './AIPreferencesTab';
+import SecurityTab from './SecurityTab';
 
-// Template type mapping - converts backend enum to display-friendly format
-type DisplayTemplateType =
-  | 'rag_query'
-  | 'question_generation'
-  | 'podcast_generation'
-  | 'reranking'
-  | 'cot_reasoning'
-  | 'custom';
-
-/**
- * Safely converts backend template_type enum to display format
- * @param backendType - The template type from backend (e.g., 'RAG_QUERY')
- * @returns Display-friendly lowercase format (e.g., 'rag_query')
- */
-function mapTemplateType(backendType: APIPromptTemplate['template_type']): DisplayTemplateType {
-  const mapping: Record<APIPromptTemplate['template_type'], DisplayTemplateType> = {
+function mapTemplateType(backendType: PromptTemplate['template_type']): DisplayTemplateType {
+  const mapping: Record<PromptTemplate['template_type'], DisplayTemplateType> = {
     'RAG_QUERY': 'rag_query',
     'QUESTION_GENERATION': 'question_generation',
     'PODCAST_GENERATION': 'podcast_generation',
@@ -73,17 +64,11 @@ function mapTemplateType(backendType: APIPromptTemplate['template_type']): Displ
     'COT_REASONING': 'cot_reasoning',
     'CUSTOM': 'custom',
   };
-
-  return mapping[backendType] || 'custom'; // Fallback to 'custom' for unknown types
+  return mapping[backendType] || 'custom';
 }
 
-/**
- * Converts display template type back to backend format
- * @param displayType - The display type (e.g., 'rag_query')
- * @returns Backend format (e.g., 'RAG_QUERY')
- */
-function unmapTemplateType(displayType: DisplayTemplateType): APIPromptTemplate['template_type'] {
-  const reverseMapping: Record<DisplayTemplateType, APIPromptTemplate['template_type']> = {
+function unmapTemplateType(displayType: DisplayTemplateType): PromptTemplate['template_type'] {
+  const reverseMapping: Record<DisplayTemplateType, PromptTemplate['template_type']> = {
     'rag_query': 'RAG_QUERY',
     'question_generation': 'QUESTION_GENERATION',
     'podcast_generation': 'PODCAST_GENERATION',
@@ -91,74 +76,7 @@ function unmapTemplateType(displayType: DisplayTemplateType): APIPromptTemplate[
     'cot_reasoning': 'COT_REASONING',
     'custom': 'CUSTOM',
   };
-
-  return reverseMapping[displayType] || 'CUSTOM'; // Fallback to 'CUSTOM' for unknown types
-}
-
-// Component-specific display types (transformed from API types)
-interface DisplayPromptTemplate {
-  id: string;
-  name: string;
-  type: DisplayTemplateType;
-  systemPrompt: string;
-  templateFormat: string;
-  isDefault: boolean;
-}
-
-// Local types for component usage (aliased from API types)
-type PromptTemplate = APIPromptTemplate;
-
-// Display types for UserProfile mock data (uses camelCase for UI)
-interface DisplayLLMParameters {
-  temperature: number;
-  maxTokens: number;
-  topP: number;
-  topK: number;
-  repetitionPenalty: number;
-  stopSequences: string[];
-}
-
-interface DisplayPipelineConfig {
-  id: string;
-  name: string;
-  provider: string;
-  model: string;
-  embeddingModel: string;
-  retrievalLimit: number;
-  isDefault: boolean;
-}
-
-interface UserProfile {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  department?: string;
-  joined: Date;
-  lastLogin: Date;
-  avatar?: string;
-  preferences: {
-    notifications: {
-      email: boolean;
-      browser: boolean;
-      mobile: boolean;
-    };
-    theme: 'light' | 'dark' | 'system';
-    language: string;
-    timezone: string;
-  };
-  security: {
-    twoFactorEnabled: boolean;
-    lastPasswordChange: Date;
-    sessionTimeout: number;
-  };
-  aiPreferences: {
-    currentProvider: LLMProvider;
-    availableProviders: LLMProvider[];
-    llmParameters: DisplayLLMParameters;
-    promptTemplates: DisplayPromptTemplate[];
-    pipelineConfig: DisplayPipelineConfig;
-  };
+  return reverseMapping[displayType] || 'CUSTOM';
 }
 
 const LightweightUserProfile: React.FC = () => {
@@ -575,367 +493,50 @@ const LightweightUserProfile: React.FC = () => {
 
         {/* Tab Content */}
         {activeTab === 'profile' && (
-          <div className="card p-6">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-lg font-semibold text-gray-100">Profile Information</h2>
-              {!isEditing ? (
-                <button
-                  onClick={() => setIsEditing(true)}
-                  className="btn-secondary flex items-center space-x-2"
-                >
-                  <PencilIcon className="w-4 h-4" />
-                  <span>Edit</span>
-                </button>
-              ) : (
-                <div className="flex space-x-2">
-                  <button
-                    onClick={handleSaveProfile}
-                    className="btn-primary flex items-center space-x-2"
-                  >
-                    <CheckIcon className="w-4 h-4" />
-                    <span>Save</span>
-                  </button>
-                  <button
-                    onClick={handleCancelEdit}
-                    className="btn-secondary flex items-center space-x-2"
-                  >
-                    <XMarkIcon className="w-4 h-4" />
-                    <span>Cancel</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <label className="block text-sm font-medium text-gray-100 mb-2">Full Name</label>
-                {isEditing ? (
-                  <input
-                    type="text"
-                    value={editForm.name}
-                    onChange={(e) => setEditForm(prev => ({ ...prev, name: e.target.value }))}
-                    className="input-field w-full"
-                  />
-                ) : (
-                  <p className="text-gray-70 p-3 bg-gray-10 rounded-md">{profile.name}</p>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-100 mb-2">Email</label>
-                <p className="text-gray-70 p-3 bg-gray-10 rounded-md">{profile.email}</p>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-100 mb-2">Role</label>
-                <p className="text-gray-70 p-3 bg-gray-10 rounded-md">{profile.role}</p>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-100 mb-2">Department</label>
-                {isEditing ? (
-                  <input
-                    type="text"
-                    value={editForm.department}
-                    onChange={(e) => setEditForm(prev => ({ ...prev, department: e.target.value }))}
-                    className="input-field w-full"
-                  />
-                ) : (
-                  <p className="text-gray-70 p-3 bg-gray-10 rounded-md">{profile.department}</p>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-100 mb-2">Last Login</label>
-                <p className="text-gray-70 p-3 bg-gray-10 rounded-md">{profile.lastLogin.toLocaleString()}</p>
-              </div>
-            </div>
-          </div>
+          <ProfileTab
+            profile={profile}
+            isEditing={isEditing}
+            editForm={editForm}
+            setIsEditing={setIsEditing}
+            setEditForm={setEditForm}
+            onSave={handleSaveProfile}
+            onCancel={handleCancelEdit}
+          />
         )}
 
         {activeTab === 'preferences' && (
-          <div className="space-y-6">
-            {/* Notifications */}
-            <div className="card p-6">
-              <h3 className="text-lg font-semibold text-gray-100 mb-4 flex items-center space-x-2">
-                <BellIcon className="w-5 h-5" />
-                <span>Notifications</span>
-              </h3>
-              <div className="space-y-4">
-                {Object.entries(profile.preferences.notifications).map(([key, value]) => (
-                  <div key={key} className="flex items-center justify-between">
-                    <label className="text-sm font-medium text-gray-100 capitalize">
-                      {key} Notifications
-                    </label>
-                    <input
-                      type="checkbox"
-                      checked={value}
-                      onChange={(e) => handlePreferenceChange('notifications', key, e.target.checked)}
-                      className="rounded border-gray-40"
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Display Settings */}
-            <div className="card p-6">
-              <h3 className="text-lg font-semibold text-gray-100 mb-4">Display Settings</h3>
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium text-gray-100">Theme</label>
-                  <select
-                    value={profile.preferences.theme}
-                    onChange={(e) => handlePreferenceChange('theme', '', e.target.value)}
-                    className="input-field w-32"
-                  >
-                    <option value="light">Light</option>
-                    <option value="dark">Dark</option>
-                    <option value="system">System</option>
-                  </select>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium text-gray-100">Language</label>
-                  <select
-                    value={profile.preferences.language}
-                    onChange={(e) => handlePreferenceChange('language', '', e.target.value)}
-                    className="input-field w-32"
-                  >
-                    <option value="en">English</option>
-                    <option value="es">Español</option>
-                    <option value="fr">Français</option>
-                  </select>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium text-gray-100">Timezone</label>
-                  <select
-                    value={profile.preferences.timezone}
-                    onChange={(e) => handlePreferenceChange('timezone', '', e.target.value)}
-                    className="input-field w-32"
-                  >
-                    <option value="UTC-8">UTC-8</option>
-                    <option value="UTC-5">UTC-5</option>
-                    <option value="UTC+0">UTC+0</option>
-                    <option value="UTC+1">UTC+1</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          </div>
+          <PreferencesTab
+            profile={profile}
+            onPreferenceChange={handlePreferenceChange}
+          />
         )}
 
         {activeTab === 'ai' && (
-          <div className="space-y-6">
-            {/* LLM Provider */}
-            <div className="card p-6">
-              <h3 className="text-lg font-semibold text-gray-100 mb-4 flex items-center space-x-2">
-                <CpuChipIcon className="w-5 h-5" />
-                <span>LLM Provider</span>
-              </h3>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-gray-100">{profile.aiPreferences.currentProvider.name}</p>
-                  <p className="text-xs text-gray-60">{profile.aiPreferences.currentProvider.description}</p>
-                </div>
-                <button
-                  onClick={() => setShowProviderModal(true)}
-                  className="btn-secondary"
-                >
-                  Configure Provider
-                </button>
-              </div>
-            </div>
-
-            {/* LLM Parameters */}
-            <div className="card p-6">
-              <h3 className="text-lg font-semibold text-gray-100 mb-4 flex items-center space-x-2">
-                <AdjustmentsHorizontalIcon className="w-5 h-5" />
-                <span>LLM Parameters</span>
-              </h3>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-4">
-                <div>
-                  <p className="text-sm text-gray-70">Temperature</p>
-                  <p className="font-medium text-gray-100">{profile.aiPreferences.llmParameters.temperature}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-70">Max Tokens</p>
-                  <p className="font-medium text-gray-100">{profile.aiPreferences.llmParameters.maxTokens}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-70">Top P</p>
-                  <p className="font-medium text-gray-100">{profile.aiPreferences.llmParameters.topP}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowParametersModal(true)}
-                className="btn-secondary"
-              >
-                Adjust Parameters
-              </button>
-            </div>
-
-            {/* Prompt Templates */}
-            <div className="card p-6">
-              <h3 className="text-lg font-semibold text-gray-100 mb-4 flex items-center space-x-2">
-                <DocumentTextIcon className="w-5 h-5" />
-                <span>Prompt Templates</span>
-              </h3>
-              <div className="space-y-3 mb-4">
-                {templatesLoading ? (
-                  <div className="space-y-2">
-                    <Skeleton variant="rounded" height="h-16" />
-                    <Skeleton variant="rounded" height="h-16" />
-                    <Skeleton variant="rounded" height="h-16" width="3/4" />
-                  </div>
-                ) : templatesError ? (
-                  <div className="p-4 bg-red-10 border border-red-20 rounded-lg flex items-start space-x-2">
-                    <ExclamationCircleIcon className="w-5 h-5 text-red-50 flex-shrink-0 mt-0.5" />
-                    <div className="flex-1">
-                      <p className="text-sm font-medium text-red-50 mb-1">Failed to load templates</p>
-                      <p className="text-xs text-red-60">{templatesError.message}</p>
-                    </div>
-                  </div>
-                ) : allTemplates.length === 0 ? (
-                  <div className="p-4 bg-gray-10 rounded-lg text-center">
-                    <p className="text-sm text-gray-60">No templates found</p>
-                  </div>
-                ) : (
-                  allTemplates.map((template) => (
-                    <div key={template.id} className="flex items-center justify-between p-3 bg-gray-10 rounded-md">
-                      <div>
-                        <p className="text-sm font-medium text-gray-100">{template.name}</p>
-                        <p className="text-xs text-gray-60 capitalize">{template.type.replace('_', ' ')}</p>
-                      </div>
-                      {template.isDefault && (
-                        <span className="text-xs bg-blue-60 text-white px-2 py-1 rounded">Default</span>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-              <button
-                onClick={() => {
-                  setShowTemplatesModal(true);
-                  // Templates auto-load via React Query
-                }}
-                className="btn-secondary"
-              >
-                Manage Templates
-              </button>
-            </div>
-
-            {/* Pipeline Configuration */}
-            <div className="card p-6">
-              <h3 className="text-lg font-semibold text-gray-100 mb-4 flex items-center space-x-2">
-                <ShareIcon className="w-5 h-5" />
-                <span>Pipeline Configuration</span>
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                <div>
-                  <p className="text-sm text-gray-70">Pipeline Name</p>
-                  <p className="font-medium text-gray-100">{profile.aiPreferences.pipelineConfig.name}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-70">Model</p>
-                  <p className="font-medium text-gray-100">{profile.aiPreferences.pipelineConfig.model}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-70">Embedding Model</p>
-                  <p className="font-medium text-gray-100">{profile.aiPreferences.pipelineConfig.embeddingModel}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-70">Retrieval Limit</p>
-                  <p className="font-medium text-gray-100">{profile.aiPreferences.pipelineConfig.retrievalLimit}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowPipelineModal(true)}
-                className="btn-secondary"
-              >
-                Configure Pipeline
-              </button>
-            </div>
-          </div>
+          <AIPreferencesTab
+            profile={profile}
+            templatesLoading={templatesLoading}
+            templatesError={templatesError}
+            allTemplates={allTemplates}
+            onConfigureProvider={() => setShowProviderModal(true)}
+            onAdjustParameters={() => setShowParametersModal(true)}
+            onManageTemplates={() => setShowTemplatesModal(true)}
+            onConfigurePipeline={() => setShowPipelineModal(true)}
+          />
         )}
 
         {activeTab === 'security' && (
-          <div className="space-y-6">
-            {/* Password */}
-            <div className="card p-6">
-              <h3 className="text-lg font-semibold text-gray-100 mb-4 flex items-center space-x-2">
-                <KeyIcon className="w-5 h-5" />
-                <span>Password</span>
-              </h3>
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-gray-100">Password</p>
-                    <p className="text-xs text-gray-60">
-                      Last changed: {profile.security.lastPasswordChange.toLocaleDateString()}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setShowPasswordModal(true)}
-                    className="btn-secondary"
-                  >
-                    Change Password
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Two-Factor Authentication */}
-            <div className="card p-6">
-              <h3 className="text-lg font-semibold text-gray-100 mb-4">Two-Factor Authentication</h3>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-gray-100">Status</p>
-                  <p className="text-xs text-gray-60">
-                    {profile.security.twoFactorEnabled ? 'Enabled' : 'Disabled'}
-                  </p>
-                </div>
-                <button
-                  onClick={toggleTwoFactor}
-                  className={`btn-secondary ${
-                    profile.security.twoFactorEnabled
-                      ? 'text-red-50 hover:bg-red-50 hover:text-white'
-                      : 'text-green-50 hover:bg-green-50 hover:text-white'
-                  }`}
-                >
-                  {profile.security.twoFactorEnabled ? 'Disable' : 'Enable'}
-                </button>
-              </div>
-            </div>
-
-            {/* Session Settings */}
-            <div className="card p-6">
-              <h3 className="text-lg font-semibold text-gray-100 mb-4">Session Settings</h3>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-gray-100">Session Timeout</p>
-                  <p className="text-xs text-gray-60">{profile.security.sessionTimeout} hours</p>
-                </div>
-                <select
-                  value={profile.security.sessionTimeout}
-                  onChange={(e) => {
-                    setProfile(prev => prev ? {
-                      ...prev,
-                      security: { ...prev.security, sessionTimeout: parseInt(e.target.value) },
-                    } : null);
-                    addNotification('success', 'Settings Updated', 'Session timeout has been updated.');
-                  }}
-                  className="input-field w-24"
-                >
-                  <option value={1}>1h</option>
-                  <option value={4}>4h</option>
-                  <option value={8}>8h</option>
-                  <option value={24}>24h</option>
-                </select>
-              </div>
-            </div>
-          </div>
+          <SecurityTab
+            profile={profile}
+            onChangePassword={() => setShowPasswordModal(true)}
+            onToggleTwoFactor={toggleTwoFactor}
+            onSessionTimeoutChange={(hours) => {
+              setProfile(prev => prev ? {
+                ...prev,
+                security: { ...prev.security, sessionTimeout: hours },
+              } : null);
+              addNotification('success', 'Settings Updated', 'Session timeout has been updated.');
+            }}
+          />
         )}
 
         {/* Password Change Modal */}

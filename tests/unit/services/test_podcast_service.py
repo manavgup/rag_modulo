@@ -179,19 +179,41 @@ def mock_collection_service():
     collection.name = "Test Collection"
     collection.files = [Mock(), Mock(), Mock()]  # 3 files
     service.get_collection = Mock(return_value=collection)
+    service.user_can_query = Mock(return_value=True)
     return service
 
 
 @pytest.fixture
 def mock_search_service():
-    """Mock search service"""
+    """Search service whose pipeline_service feeds real SearchPipeline.retrieve."""
+    from types import SimpleNamespace
+
+    from vectordbs.data_types import DocumentChunk, DocumentChunkMetadata, QueryResult, Source
+
     service = Mock()
-    # Create 20 documents to satisfy all duration thresholds (EXTENDED needs 15 minimum)
-    query_results = [Mock(chunk=Mock(text=f"Document {i} content " * 100)) for i in range(1, 21)]
-    service.search = AsyncMock(return_value=Mock(
-        query_results=query_results,
-        metadata={"strategies_used": ["vector_search"]}
-    ))
+    pipeline_service = Mock()
+    pipeline_service.db = None
+    pipeline_service.settings = Mock(number_of_results=10)
+    pipeline_service.get_default_pipeline.return_value = SimpleNamespace(id=uuid4())
+    query_results = []
+    for i in range(1, 21):
+        doc_id = str(uuid4())
+        query_results.append(
+            QueryResult(
+                chunk=DocumentChunk(
+                    chunk_id=f"chunk-{i}",
+                    text=f"Document {i} content " * 100,
+                    document_id=doc_id,
+                    metadata=DocumentChunkMetadata(source=Source.PDF),
+                ),
+                score=0.9,
+                document_id=doc_id,
+                chunk_id=f"chunk-{i}",
+            )
+        )
+    pipeline_service.retrieve_documents_by_id.return_value = query_results
+    pipeline_service.generate_document_metadata.return_value = []
+    service.pipeline_service = pipeline_service
     return service
 
 
@@ -209,6 +231,8 @@ def mock_settings():
     settings.podcast_retrieval_top_k_medium = 20
     settings.podcast_retrieval_top_k_long = 30
     settings.podcast_retrieval_top_k_extended = 50
+    settings.search_model_profile = "local_fixture"
+    settings.max_context_length = 4096
     # Add LLM parameter values required by LLMParametersInput
     settings.temperature = 0.7  # float
     settings.top_k = 10  # int
@@ -410,7 +434,7 @@ class TestContentRetrievalUnit:
 
         assert isinstance(result, str)
         assert len(result) > 0
-        assert mock_search_service.search.called
+        assert mock_search_service.pipeline_service.retrieve_documents_by_id.called
 
     @pytest.mark.asyncio
     async def test_retrieve_content_with_description(self, service, valid_podcast_input, mock_search_service):
@@ -419,7 +443,8 @@ class TestContentRetrievalUnit:
 
         await service._retrieve_content(valid_podcast_input)
 
-        assert "Machine learning basics" in mock_search_service.search.call_args[0][0].question
+        retrieve_query = mock_search_service.pipeline_service.retrieve_documents_by_id.call_args.kwargs["query"]
+        assert "Machine learning basics" in retrieve_query
 
     @pytest.mark.asyncio
     async def test_retrieve_content_without_description(self, service, valid_podcast_input, mock_search_service):
@@ -428,15 +453,13 @@ class TestContentRetrievalUnit:
 
         await service._retrieve_content(valid_podcast_input)
 
-        assert "comprehensive overview" in mock_search_service.search.call_args[0][0].question.lower()
+        retrieve_query = mock_search_service.pipeline_service.retrieve_documents_by_id.call_args.kwargs["query"]
+        assert "comprehensive overview" in retrieve_query.lower()
 
     @pytest.mark.asyncio
     async def test_retrieve_content_insufficient_results(self, service, valid_podcast_input, mock_search_service):
         """Test content retrieval fails with insufficient results"""
-        mock_search_service.search.return_value = Mock(
-            query_results=[],  # No results
-            metadata={}
-        )
+        mock_search_service.pipeline_service.retrieve_documents_by_id.return_value = []
 
         with pytest.raises(ValidationError) as exc_info:
             await service._retrieve_content(valid_podcast_input)
@@ -463,8 +486,8 @@ class TestContentRetrievalUnit:
 
             await service._retrieve_content(podcast_input)
 
-            call_args = service.search_service.search.call_args
-            assert call_args[0][0].config_metadata["top_k"] == expected_top_k
+            call_args = service.search_service.pipeline_service.retrieve_documents_by_id.call_args
+            assert call_args.kwargs["top_k"] == expected_top_k
 
 
 # ============================================================================
@@ -1160,11 +1183,25 @@ class TestEdgeCasesUnit:
     async def test_very_long_document_processing(self, service, valid_podcast_input, mock_search_service):
         """Test processing very long documents (100+ pages)"""
         # Simulate 100+ page documents
-        long_results = [Mock(chunk=Mock(text="x" * 5000)) for _ in range(100)]
-        mock_search_service.search.return_value = Mock(
-            query_results=long_results,
-            metadata={}
-        )
+        from vectordbs.data_types import DocumentChunk, DocumentChunkMetadata, QueryResult, Source
+
+        long_results = []
+        for i in range(100):
+            doc_id = str(uuid4())
+            long_results.append(
+                QueryResult(
+                    chunk=DocumentChunk(
+                        chunk_id=f"long-{i}",
+                        text="x" * 5000,
+                        document_id=doc_id,
+                        metadata=DocumentChunkMetadata(source=Source.PDF),
+                    ),
+                    score=0.9,
+                    document_id=doc_id,
+                    chunk_id=f"long-{i}",
+                )
+            )
+        mock_search_service.pipeline_service.retrieve_documents_by_id.return_value = long_results
 
         result = await service._retrieve_content(valid_podcast_input)
 
@@ -1173,10 +1210,7 @@ class TestEdgeCasesUnit:
     @pytest.mark.asyncio
     async def test_empty_document_handling(self, service, valid_podcast_input, mock_search_service):
         """Test handling of empty documents"""
-        mock_search_service.search.return_value = Mock(
-            query_results=[Mock(chunk=Mock(text=""))],
-            metadata={}
-        )
+        mock_search_service.pipeline_service.retrieve_documents_by_id.return_value = []
 
         with pytest.raises(ValidationError) as exc_info:
             await service._retrieve_content(valid_podcast_input)

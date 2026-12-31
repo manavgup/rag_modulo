@@ -718,5 +718,5 @@ poetry run mypy backend/vectordbs/data_types.py
 
 - [API Documentation](index.md)
 - [Search API](search_api.md)
-- [Vector Database Guide](../guides/vector_databases.md)
+- [Vector Database Guide](../features/search-retrieval.md)
 - [Testing Guide](../testing/index.md)

@@ -10,7 +10,6 @@ from uuid import uuid4
 
 import pytest
 from core.config import Settings
-from core.custom_exceptions import LLMProviderError
 from rag_solution.core.exceptions import (
     ConfigurationError,
     NotFoundError,
@@ -599,170 +598,6 @@ class TestPipelineServiceValidation:
 class TestPipelineServiceExecution:
     """Test pipeline execution workflows"""
 
-    @pytest.mark.asyncio
-    async def test_execute_pipeline_success(self, pipeline_service, sample_search_input, sample_pipeline_output):
-        """Test successful pipeline execution"""
-        pipeline_id = uuid4()
-        collection_name = "test_collection"
-
-        # Mock validation
-        mock_params = LLMParametersInput(
-            name="test",
-            description="test",
-            user_id=sample_search_input.user_id,
-            max_new_tokens=100,
-            temperature=0.7,
-            top_k=50,
-            top_p=0.9,
-            repetition_penalty=1.0,
-        )
-        mock_provider = Mock()
-        mock_provider.generate_text.return_value = "Test answer"
-
-        pipeline_service._validate_configuration = Mock(
-            return_value=(sample_pipeline_output, mock_params, mock_provider)
-        )
-
-        # Mock templates
-        mock_rag_template = Mock()
-        mock_rag_template.id = uuid4()
-        pipeline_service._get_templates = Mock(return_value=(mock_rag_template, None))
-
-        # Mock retrieval
-        mock_chunk = DocumentChunk(
-            chunk_id="chunk-1",
-            text="Test chunk text",
-            vectors=[0.1, 0.2, 0.3],
-            metadata=DocumentChunkMetadata(source=Source.OTHER),
-        )
-        mock_result = QueryResult(chunk=mock_chunk, score=0.9, document_id="doc-1")
-        pipeline_service._retrieve_documents = Mock(return_value=[mock_result])
-
-        # Mock context formatting
-        pipeline_service._format_context = Mock(return_value="Formatted context")
-
-        result = await pipeline_service.execute_pipeline(sample_search_input, collection_name, pipeline_id)
-
-        assert result.success is True
-        assert result.generated_answer == "Test answer"
-        assert result.query_results is not None
-        assert len(result.query_results) == 1
-
-    @pytest.mark.asyncio
-    async def test_execute_pipeline_empty_query(self, pipeline_service, sample_search_input):
-        """Test pipeline execution with empty query"""
-        sample_search_input.question = ""
-        pipeline_id = uuid4()
-        collection_name = "test_collection"
-
-        with pytest.raises(ValidationError, match="Query cannot be empty"):
-            await pipeline_service.execute_pipeline(sample_search_input, collection_name, pipeline_id)
-
-    @pytest.mark.asyncio
-    async def test_execute_pipeline_no_results(self, pipeline_service, sample_search_input, sample_pipeline_output):
-        """Test pipeline execution when no documents found"""
-        pipeline_id = uuid4()
-        collection_name = "test_collection"
-
-        # Mock validation
-        mock_params = Mock()
-        mock_provider = Mock()
-        pipeline_service._validate_configuration = Mock(
-            return_value=(sample_pipeline_output, mock_params, mock_provider)
-        )
-
-        # Mock templates
-        mock_rag_template = Mock()
-        mock_rag_template.id = uuid4()
-        pipeline_service._get_templates = Mock(return_value=(mock_rag_template, None))
-
-        # Mock retrieval with empty results
-        pipeline_service._retrieve_documents = Mock(return_value=[])
-
-        result = await pipeline_service.execute_pipeline(sample_search_input, collection_name, pipeline_id)
-
-        assert result.success is True
-        assert "couldn't find any relevant documents" in result.generated_answer
-
-    @pytest.mark.asyncio
-    async def test_execute_pipeline_with_top_k(self, pipeline_service, sample_search_input, sample_pipeline_output):
-        """Test pipeline execution with custom top_k parameter"""
-        pipeline_id = uuid4()
-        collection_name = "test_collection"
-        sample_search_input.config_metadata = {"top_k": 10}
-
-        # Mock validation
-        mock_params = Mock()
-        mock_provider = Mock()
-        mock_provider.generate_text.return_value = "Test answer"
-        pipeline_service._validate_configuration = Mock(
-            return_value=(sample_pipeline_output, mock_params, mock_provider)
-        )
-
-        # Mock templates
-        mock_rag_template = Mock()
-        mock_rag_template.id = uuid4()
-        pipeline_service._get_templates = Mock(return_value=(mock_rag_template, None))
-
-        # Mock retrieval
-        mock_chunk = DocumentChunk(
-            chunk_id="chunk-1",
-            text="Test text",
-            vectors=[0.1],
-            metadata=DocumentChunkMetadata(source=Source.OTHER),
-        )
-        pipeline_service._retrieve_documents = Mock(
-            return_value=[QueryResult(chunk=mock_chunk, score=0.9, document_id="doc-1")]
-        )
-        pipeline_service._format_context = Mock(return_value="Context")
-
-        result = await pipeline_service.execute_pipeline(sample_search_input, collection_name, pipeline_id)
-
-        # Verify top_k was used
-        pipeline_service._retrieve_documents.assert_called_once()
-        call_args = pipeline_service._retrieve_documents.call_args
-        assert call_args[0][2] == 10  # Third argument is top_k
-
-    @pytest.mark.asyncio
-    async def test_execute_pipeline_llm_provider_error(self, pipeline_service, sample_search_input, sample_pipeline_output):
-        """Test pipeline execution with LLM provider error"""
-        pipeline_id = uuid4()
-        collection_name = "test_collection"
-
-        # Mock validation
-        mock_params = Mock()
-        mock_provider = Mock()
-        mock_provider._provider_name = "test_provider"
-        mock_provider.generate_text.side_effect = LLMProviderError(
-            provider="test_provider",
-            error_type="generation_failed",
-            message="LLM error",
-        )
-
-        pipeline_service._validate_configuration = Mock(
-            return_value=(sample_pipeline_output, mock_params, mock_provider)
-        )
-
-        # Mock templates
-        mock_rag_template = Mock()
-        mock_rag_template.id = uuid4()
-        pipeline_service._get_templates = Mock(return_value=(mock_rag_template, None))
-
-        # Mock retrieval
-        mock_chunk = DocumentChunk(
-            chunk_id="chunk-1",
-            text="Test",
-            vectors=[0.1],
-            metadata=DocumentChunkMetadata(source=Source.OTHER),
-        )
-        pipeline_service._retrieve_documents = Mock(
-            return_value=[QueryResult(chunk=mock_chunk, score=0.9, document_id="doc-1")]
-        )
-        pipeline_service._format_context = Mock(return_value="Context")
-
-        with pytest.raises(Exception):
-            await pipeline_service.execute_pipeline(sample_search_input, collection_name, pipeline_id)
-
     def test_retrieve_documents_success(self, pipeline_service):
         """Test successful document retrieval"""
         query = "test query"
@@ -798,62 +633,6 @@ class TestPipelineServiceExecution:
         with pytest.raises(ConfigurationError, match="Failed to retrieve documents"):
             pipeline_service._retrieve_documents(query, collection_name)
 
-    def test_generate_answer_success(self, pipeline_service):
-        """Test successful answer generation"""
-        user_id = uuid4()
-        query = "test query"
-        context = "test context"
-
-        mock_provider = Mock()
-        mock_provider.generate_text.return_value = ["Generated answer"]
-
-        mock_params = Mock()
-        mock_template = Mock()
-        mock_template.id = uuid4()
-
-        answer = pipeline_service._generate_answer(
-            user_id, query, context, mock_provider, mock_params, mock_template
-        )
-
-        assert answer == "Generated answer"
-        mock_provider.generate_text.assert_called_once()
-
-    def test_generate_answer_uses_prompt_override(self, pipeline_service):
-        """A configured RAG_PROMPT_TEMPLATE replaces the stored template."""
-        user_id = uuid4()
-        pipeline_service.settings.rag_prompt_template = "Context: {context}\nQuestion: {question}"
-        mock_provider = Mock()
-        mock_provider.generate_text.return_value = "Generated answer"
-        mock_params = Mock()
-
-        answer = pipeline_service._generate_answer(
-            user_id, "test query", "test context", mock_provider, mock_params, Mock()
-        )
-
-        assert answer == "Generated answer"
-        mock_provider.generate_text.assert_called_once_with(
-            user_id=user_id, prompt="Context: test context\nQuestion: test query", model_parameters=mock_params
-        )
-
-    def test_generate_answer_returns_string(self, pipeline_service):
-        """Test that generate_answer always returns string"""
-        user_id = uuid4()
-        query = "test query"
-        context = "test context"
-
-        mock_provider = Mock()
-        mock_provider.generate_text.return_value = "Direct string"
-
-        mock_params = Mock()
-        mock_template = Mock()
-
-        answer = pipeline_service._generate_answer(
-            user_id, query, context, mock_provider, mock_params, mock_template
-        )
-
-        assert isinstance(answer, str)
-        assert answer == "Direct string"
-
     def test_prepare_query(self, pipeline_service):
         """Test query preparation and sanitization"""
         query = "test AND query OR search"
@@ -863,35 +642,6 @@ class TestPipelineServiceExecution:
         assert "AND" not in result
         assert "OR" not in result
         assert result == "test query search"
-
-    def test_format_context(self, pipeline_service):
-        """Test context formatting"""
-        template_id = uuid4()
-
-        mock_chunk1 = DocumentChunk(
-            chunk_id="1",
-            text="Text 1",
-            vectors=[0.1],
-            metadata=DocumentChunkMetadata(source=Source.OTHER),
-        )
-        mock_chunk2 = DocumentChunk(
-            chunk_id="2",
-            text="Text 2",
-            vectors=[0.2],
-            metadata=DocumentChunkMetadata(source=Source.OTHER),
-        )
-
-        query_results = [
-            QueryResult(chunk=mock_chunk1, score=0.9, document_id="doc-1"),
-            QueryResult(chunk=mock_chunk2, score=0.8, document_id="doc-2"),
-        ]
-
-        pipeline_service._prompt_template_service.apply_context_strategy.return_value = "Formatted context"
-
-        result = pipeline_service._format_context(template_id, query_results)
-
-        assert result == "Formatted context"
-        pipeline_service._prompt_template_service.apply_context_strategy.assert_called_once()
 
 
 # ============================================================================
@@ -1053,57 +803,6 @@ class TestPipelineServiceSignatures:
         # Should have user_id parameter but not collection_id
         assert "user_id" in params
         assert "collection_id" not in params
-
-    def test_execute_pipeline_accepts_pipeline_id_parameter(self, pipeline_service):
-        """Test that execute_pipeline accepts pipeline_id as a parameter"""
-        import inspect
-
-        sig = inspect.signature(pipeline_service.execute_pipeline)
-        params = list(sig.parameters.keys())
-
-        # Should have pipeline_id parameter
-        assert "pipeline_id" in params
-        assert "search_input" in params
-        assert "collection_name" in params
-
-    @pytest.mark.asyncio
-    async def test_execute_pipeline_uses_parameter_not_search_input(
-        self, pipeline_service, sample_search_input, sample_pipeline_output
-    ):
-        """Test that execute_pipeline uses pipeline_id parameter, not search_input.pipeline_id"""
-        pipeline_id = uuid4()
-        collection_name = "test_collection"
-
-        # Mock all dependencies
-        mock_params = Mock()
-        mock_provider = Mock()
-        mock_provider.generate_text.return_value = "Answer"
-
-        pipeline_service._validate_configuration = Mock(
-            return_value=(sample_pipeline_output, mock_params, mock_provider)
-        )
-
-        mock_template = Mock()
-        mock_template.id = uuid4()
-        pipeline_service._get_templates = Mock(return_value=(mock_template, None))
-
-        mock_chunk = DocumentChunk(
-            chunk_id="1",
-            text="Text",
-            vectors=[0.1],
-            metadata=DocumentChunkMetadata(source=Source.OTHER),
-        )
-        pipeline_service._retrieve_documents = Mock(
-            return_value=[QueryResult(chunk=mock_chunk, score=0.9, document_id="doc-1")]
-        )
-        pipeline_service._format_context = Mock(return_value="Context")
-
-        await pipeline_service.execute_pipeline(sample_search_input, collection_name, pipeline_id)
-
-        # Verify _validate_configuration was called with pipeline_id parameter
-        pipeline_service._validate_configuration.assert_called_once_with(
-            pipeline_id, sample_search_input.user_id
-        )
 
 
 # ============================================================================

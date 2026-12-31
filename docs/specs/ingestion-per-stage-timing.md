@@ -1,5 +1,7 @@
 # Per-stage ingestion timing (#928)
 
+Status: **implemented**. Documents can store `ingestion_timing` after ingest.
+
 ## Goal
 
 Record wall-clock timing per ingested file for each pipeline stage so cloud E2E and operators can see where time is spent (Docling vs embedding vs Milvus) without changing ingestion outputs.

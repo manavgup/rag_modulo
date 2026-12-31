@@ -685,5 +685,5 @@ logger.info(
 ## Related Documents
 
 - [MCP Integration Architecture](./mcp-integration-architecture.md)
-- [SearchService Agent Hooks Architecture](./search-agent-hooks-architecture.md)
+- [SearchService Agent Hooks Architecture](./mcp-integration-architecture.md)
 - [SPIRE Integration Architecture](./spire-integration-architecture.md)

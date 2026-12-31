@@ -48,6 +48,7 @@ class PipelineConfigRepository:
         try:
             pipeline = (
                 self.db.query(PipelineConfig)
+                .options(joinedload(PipelineConfig.provider))
                 .filter(
                     PipelineConfig.user_id == user_id,
                     PipelineConfig.collection_id.is_(None),
@@ -116,7 +117,12 @@ class PipelineConfigRepository:
             NotFoundError: If pipeline not found
         """
         try:
-            pipeline = self.db.query(PipelineConfig).filter(PipelineConfig.id == pipeline_id).first()
+            pipeline = (
+                self.db.query(PipelineConfig)
+                .options(joinedload(PipelineConfig.provider))
+                .filter(PipelineConfig.id == pipeline_id)
+                .first()
+            )
             if not pipeline:
                 raise NotFoundError(resource_type="PipelineConfig", resource_id=str(pipeline_id))
             return PipelineConfigOutput.from_db_model(pipeline)

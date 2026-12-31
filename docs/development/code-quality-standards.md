@@ -326,9 +326,9 @@ known-first-party = ["rag_solution", "core", "auth", "vectordbs"]
 ## 📚 Related Documentation
 
 - [CI/CD Security](./ci-cd-security.md)
-- [Development Workflow](./development-workflow.md)
-- [Testing Standards](../testing/testing-standards.md)
-- [Contributing Guidelines](../../CONTRIBUTING.md)
+- [Development Workflow](./workflow.md)
+- [Testing Standards](../testing/index.md)
+- [Contributing Guidelines](./contributing.md)
 
 ## 🔄 Version History
 

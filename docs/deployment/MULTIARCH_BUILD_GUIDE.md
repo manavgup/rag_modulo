@@ -207,8 +207,8 @@ AMD64 cloud VMs and Kubernetes workers use x86_64 processors:
 
 ## Related Documentation
 
-- [Kubernetes Deployment Guide](./KUBERNETES_DEPLOYMENT_GUIDE.md)
-- [Makefile Integration](./MAKEFILE_INTEGRATION_SUMMARY.md)
+- [Kubernetes Deployment Guide](./kubernetes.md)
+- [Makefile Integration](./index.md)
 - [CI/CD Workflows](../../.github/workflows/)
 
 ## See Also

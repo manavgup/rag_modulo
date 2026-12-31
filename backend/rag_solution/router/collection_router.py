@@ -14,6 +14,7 @@ from core.logging_utils import get_logger
 from core.mock_auth import ensure_mock_user_exists
 from rag_solution.core.exceptions import AlreadyExistsError
 from rag_solution.core.exceptions import NotFoundError as ServiceNotFoundError
+from rag_solution.core.exceptions import ValidationError as ServiceValidationError
 from rag_solution.file_management.database import get_db
 from rag_solution.schemas.collection_schema import CollectionInput, CollectionOutput
 from rag_solution.schemas.file_schema import DocumentDelete, FileMetadata, FileOutput
@@ -266,7 +267,7 @@ async def create_collection_with_documents(  # pylint: disable=too-many-argument
         )
         logger.info("Collection created successfully: %s", str(collection.id))
         return collection
-    except ValidationError as e:
+    except (ValidationError, ServiceValidationError) as e:
         logger.error("Validation error creating collection with documents: %s", str(e))
         raise HTTPException(status_code=400, detail=str(e)) from e
     except NotFoundError as e:
@@ -498,9 +499,11 @@ def download_file(
         if not user_id:
             raise HTTPException(status_code=401, detail="User not authenticated")
 
+        user_uuid = user_id if isinstance(user_id, UUID) else UUID(str(user_id))
+
         # Verify user has access to the collection
         user_collection_service = UserCollectionService(db)
-        user_collection_service.verify_user_access(user_id, collection_id)
+        user_collection_service.verify_user_access(user_uuid, collection_id)
 
         service = FileManagementService(db, settings)
         file_path = service.get_file_path(collection_id, filename)
@@ -514,9 +517,14 @@ def download_file(
             filename=filename,
             media_type="application/octet-stream",
         )
-    except NotFoundError as e:
+    except (NotFoundError, ServiceNotFoundError) as e:
         logger.error("Not found error downloading file: %s", str(e))
         raise HTTPException(status_code=404, detail=str(e)) from e
+    except (ValidationError, ServiceValidationError) as e:
+        logger.error("Validation error downloading file: %s", str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Error downloading file: %s", str(e))
         raise HTTPException(status_code=500, detail=str(e)) from e
@@ -784,7 +792,7 @@ async def upload_documents_to_collection(
         )
         return file_records
 
-    except ValidationError as e:
+    except (ValidationError, ServiceValidationError) as e:
         logger.error("Validation error uploading documents: %s", str(e))
         raise HTTPException(status_code=400, detail=str(e)) from e
     except NotFoundError as e:
