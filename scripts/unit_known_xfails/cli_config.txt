@@ -1,0 +1,2 @@
+tests.unit.cli.test_cli_config_commands::test_config_validate_accepts_valid_settings #1076
+tests.unit.cli.test_cli_config_commands::test_config_reset_restores_defaults #1082

@@ -56,10 +56,24 @@ KNOWN_SKIPS = {
     (ARCHITECTURE_FACTORY, "test_llm_provider_factory_constructed_once_at_startup"),
     (ARCHITECTURE_STORE, "test_config_cache_module_removed"),
     (ARCHITECTURE_DEAD, "test_dead_services_deleted"),
-    # CLI contract xfails from docs/specs/cli.md. Owner required strict xfail for known bugs.
-    ("tests.unit.cli.test_cli_config_commands", "test_config_validate_accepts_valid_settings"),
-    ("tests.unit.cli.test_cli_config_commands", "test_config_reset_restores_defaults"),
 }
+XFAIL_DIR = Path(__file__).resolve().parent / "unit_known_xfails"
+
+
+def load_known_xfails() -> dict[tuple[str, str], str]:
+    """Load strict expected failures keyed by test id and linked bug issue."""
+    known: dict[tuple[str, str], str] = {}
+    if not XFAIL_DIR.is_dir():
+        return known
+    for path in sorted(XFAIL_DIR.glob("*.txt")):
+        for raw in path.read_text().splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            test_id, issue = line.split()
+            classname, name = test_id.split("::", 1)
+            known[(classname, name)] = issue
+    return known
 
 
 def verify_unit_evidence(path: Path) -> None:
@@ -67,6 +81,7 @@ def verify_unit_evidence(path: Path) -> None:
     cases = list(ElementTree.parse(path).getroot().iter("testcase"))
     if any(case.find("failure") is not None or case.find("error") is not None for case in cases):
         raise ValueError("JUnit contains failed tests or errors")
+    known_xfails = load_known_xfails()
     passed = 0
     unexpected = []
     for case in cases:
@@ -75,8 +90,11 @@ def verify_unit_evidence(path: Path) -> None:
             passed += 1
         else:
             key = (case.get("classname", ""), case.get("name", ""))
-            print(f"Skipped: {key[0]}::{key[1]} ({skip.get('message', '')})")
-            if key not in KNOWN_SKIPS:
+            message = skip.get("message", "") or ""
+            print(f"Skipped: {key[0]}::{key[1]} ({message})")
+            issue = known_xfails.get(key)
+            allowed_xfail = issue is not None and skip.get("type") == "pytest.xfail" and issue in message
+            if key not in KNOWN_SKIPS and not allowed_xfail:
                 unexpected.append(f"{key[0]}::{key[1]}")
     if unexpected:
         raise ValueError(

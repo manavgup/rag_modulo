@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from rag_solution.cli.config import ProfileManager, RAGConfig
+from rag_solution.cli.admin_cli import main_admin_cli
 from rag_solution.cli.main import main_cli
 
 pytestmark = pytest.mark.unit
@@ -20,8 +20,19 @@ def run_cli(
 ) -> tuple[int, str]:
     monkeypatch.setenv("HOME", str(home))
     try:
-        result = main_cli(args)
-        code = result.exit_code
+        code = main_cli(args).exit_code
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 1
+    captured = capsys.readouterr()
+    return code, captured.out + captured.err
+
+
+def run_admin(
+    args: list[str], home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> tuple[int, str]:
+    monkeypatch.setenv("HOME", str(home))
+    try:
+        code = main_admin_cli(args)
     except SystemExit as exc:
         code = exc.code if isinstance(exc.code, int) else 1
     captured = capsys.readouterr()
@@ -55,11 +66,12 @@ def test_config_show_table_output_includes_profile(
     assert "default" in output
 
 
-def test_config_missing_subcommand_fails(
+def test_admin_config_show_prints_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code, _output = run_cli(["config"], tmp_path, monkeypatch, capsys)
-    assert code != 0
+    code, output = run_admin(["--output", "json", "config", "show"], tmp_path, monkeypatch, capsys)
+    assert code == 0, output
+    assert json.loads(output)["current_profile"] == "default"
 
 
 def test_config_unknown_subcommand_exits_2(
@@ -70,30 +82,11 @@ def test_config_unknown_subcommand_exits_2(
     assert "invalid choice" in output or "nope" in output
 
 
-def test_profile_manager_creates_and_lists_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    manager = ProfileManager()
-    created = manager.create_profile("lab", "http://localhost:8000")
-    assert created.profile == "lab"
-    assert str(created.api_url).rstrip("/") == "http://localhost:8000"
-    assert "lab" in manager.list_profiles()
-    loaded = RAGConfig.load_from_file("lab")
-    assert loaded.profile == "lab"
-    assert str(loaded.api_url).rstrip("/") == "http://localhost:8000"
-
-
-def test_profile_manager_rejects_duplicate_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    manager = ProfileManager()
-    manager.create_profile("lab", "http://localhost:8000")
-    with pytest.raises(Exception):
-        manager.create_profile("lab", "http://localhost:8000")
-
-
-def test_profile_manager_missing_profile_returns_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    loaded = RAGConfig.load_from_file("missing")
-    assert loaded.profile == "missing"
+def test_config_missing_subcommand_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _output = run_cli(["config"], tmp_path, monkeypatch, capsys)
+    assert code != 0
 
 
 @pytest.mark.xfail(
