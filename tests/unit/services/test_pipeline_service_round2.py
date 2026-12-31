@@ -12,7 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from core.config import get_settings
-from rag_solution.core.exceptions import NotFoundError, ValidationError
+from rag_solution.core.exceptions import NotFoundError
 from rag_solution.models.collection import Collection
 from rag_solution.models.llm_model import LLMModel
 from rag_solution.models.llm_provider import LLMProvider
