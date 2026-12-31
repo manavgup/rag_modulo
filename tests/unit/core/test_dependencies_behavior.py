@@ -18,11 +18,11 @@ from rag_solution.core.dependencies import (
     AuthenticatedUser,
     get_collection_service,
     get_current_user,
-    verify_collection_access,
     require_authenticated_user,
     require_collection_access_for_search,
     require_collection_ready,
     require_owned_session,
+    verify_collection_access,
     verify_user_access,
 )
 from rag_solution.file_management.database import get_db
