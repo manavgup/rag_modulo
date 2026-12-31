@@ -14,6 +14,7 @@ from core.logging_utils import get_logger
 from core.mock_auth import ensure_mock_user_exists
 from rag_solution.core.exceptions import AlreadyExistsError
 from rag_solution.core.exceptions import NotFoundError as ServiceNotFoundError
+from rag_solution.core.exceptions import ValidationError as ServiceValidationError
 from rag_solution.file_management.database import get_db
 from rag_solution.schemas.collection_schema import CollectionInput, CollectionOutput
 from rag_solution.schemas.file_schema import DocumentDelete, FileMetadata, FileOutput
@@ -266,7 +267,7 @@ async def create_collection_with_documents(  # pylint: disable=too-many-argument
         )
         logger.info("Collection created successfully: %s", str(collection.id))
         return collection
-    except ValidationError as e:
+    except (ValidationError, ServiceValidationError) as e:
         logger.error("Validation error creating collection with documents: %s", str(e))
         raise HTTPException(status_code=400, detail=str(e)) from e
     except NotFoundError as e:
@@ -784,7 +785,7 @@ async def upload_documents_to_collection(
         )
         return file_records
 
-    except ValidationError as e:
+    except (ValidationError, ServiceValidationError) as e:
         logger.error("Validation error uploading documents: %s", str(e))
         raise HTTPException(status_code=400, detail=str(e)) from e
     except NotFoundError as e:
