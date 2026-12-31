@@ -84,6 +84,8 @@ def test_session_and_message_round_trip(db: Session) -> None:
     owned = repo.get_session_for_user(created.id, user.id)
     assert owned is not None
     assert repo.get_session_for_user(created.id, uuid4()) is None
+    stranger_id = uuid4()
+    assert repo.get_session_for_user(created.id, stranger_id) is None
 
     listed = repo.get_sessions_by_user(user.id)
     assert [row.id for row in listed] == [created.id]
