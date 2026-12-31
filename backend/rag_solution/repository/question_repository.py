@@ -74,12 +74,14 @@ class QuestionRepository:
                 question.collection_id = collection_id
 
             self.session.add_all(questions)
+            self.session.flush()
+            stored = list(questions)
+            for question in stored:
+                self.session.expunge(question)
             self.session.commit()
-            for question in questions:
-                self.session.refresh(question)
 
-            logger.info(f"Created {len(questions)} questions for collection {collection_id}")
-            return questions
+            logger.info(f"Created {len(stored)} questions for collection {collection_id}")
+            return stored
         except SQLAlchemyError as e:
             logger.error(f"Error creating suggested questions: {e}", exc_info=True)
             self.session.rollback()

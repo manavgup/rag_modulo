@@ -10,6 +10,7 @@ import logging
 import math
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from threading import get_ident
 from urllib.parse import urlsplit
@@ -18,11 +19,31 @@ import httpx
 from openai import OpenAI, OpenAIError
 from openai.types import CreateEmbeddingResponse
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from core.config import Settings
 from core.custom_exceptions import LLMProviderError
-from rag_solution.file_management.database import create_session_factory
+from rag_solution.file_management.database import SessionLocal
 from rag_solution.generation.providers.factory import LLMProviderFactory
+
+_request_db: ContextVar[Session | None] = ContextVar("request_db", default=None)
+_request_factory: ContextVar[LLMProviderFactory | None] = ContextVar("request_factory", default=None)
+
+
+def bind_request_embeddings(
+    db: Session, factory: LLMProviderFactory
+) -> tuple[Token[Session | None], Token[LLMProviderFactory | None]]:
+    """Bind the request session and provider factory for embedding lookups."""
+    return _request_db.set(db), _request_factory.set(factory)
+
+
+def reset_request_embeddings(
+    tokens: tuple[Token[Session | None], Token[LLMProviderFactory | None]],
+) -> None:
+    db_token, factory_token = tokens
+    _request_db.reset(db_token)
+    _request_factory.reset(factory_token)
+
 
 logger = logging.getLogger(__name__)
 
@@ -253,17 +274,16 @@ def get_embeddings_for_vector_store(
 
     # Existing database-backed providers are unchanged unless explicitly selected.
     # llm_provider_name is retained as the historical helper fallback.
-    # Create session and get embeddings in one clean flow
-    session_factory = create_session_factory()
-    db = None  # Initialize to None to prevent NameError in finally block
+    request_db = _request_db.get()
+    owns_session = request_db is None
+    db = SessionLocal() if owns_session else request_db
 
     try:
-        db = session_factory()
-        factory = LLMProviderFactory(db, settings)
+        factory = _request_factory.get() or LLMProviderFactory(db, settings)
         # Use provided provider name, fall back to settings, default to watsonx
-        provider = factory.get_provider(
-            provider_name or configured or getattr(settings, "llm_provider_name", "watsonx")
-        )
+        provider = factory.get_provider(provider_name or configured or settings.llm_provider)
+        if not owns_session and db.in_transaction():
+            db.rollback()
         return provider.get_embeddings(text)
     except LLMProviderError as e:
         logger.error("LLM provider error during embedding generation: %s", e)
@@ -275,5 +295,5 @@ def get_embeddings_for_vector_store(
         logger.error("Unexpected error during embedding generation: %s", e)
         raise
     finally:
-        if db is not None:
+        if owns_session and db is not None:
             db.close()

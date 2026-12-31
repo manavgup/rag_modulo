@@ -2,10 +2,10 @@
 
 ## Stack
 
-- React 18 with Carbon Design System (IBM)
-- Vite for dev server (HMR), npm for package management
+- React 18 with Carbon Design System
+- Create React App / `react-scripts` (dev server on port 3000)
 - axios for API calls (`src/services/apiClient.ts`)
-- WebSocket client: `src/services/websocketClient.ts`
+- Search UI is REST-only: `sendConversationMessage` and `search`
 
 ## Patterns
 
@@ -16,7 +16,9 @@
 
 ## Commands
 
-- Dev server: `npm run dev` (port 3000, Vite HMR)
+- Dev server: `npm run dev` or `make local-dev-frontend` (port 3000)
 - Install: `npm install`
 - Lint: ESLint (`07-frontend-lint.yml` in CI)
 - Backend URL: `REACT_APP_API_URL` environment variable
+
+WebSocket support exists but is disabled unless `REACT_APP_WEBSOCKET_ENABLED=true`. Search does not use a WebSocket fallback.

@@ -68,13 +68,6 @@ class PipelineConfigBase(BaseModel):
         use_enum_values=True,
     )
 
-    @model_validator(mode="after")
-    def validate_hybrid_retriever_config(self) -> "PipelineConfigBase":
-        """Validate hybrid retriever configuration."""
-        if self.retriever == RetrieverType.HYBRID and not self.config_metadata:
-            raise ValueError("Hybrid retriever requires configuration in metadata")
-        return self
-
 
 class PipelineConfigInput(PipelineConfigBase):
     """Input schema for pipeline configuration."""
@@ -93,6 +86,13 @@ class PipelineConfigInput(PipelineConfigBase):
                     with suppress(ValueError, AttributeError):
                         data[field] = UUID4(data[field])
         return data
+
+    @model_validator(mode="after")
+    def validate_hybrid_retriever_config(self) -> "PipelineConfigInput":
+        """Validate hybrid retriever configuration on writes only."""
+        if self.retriever == RetrieverType.HYBRID and not self.config_metadata:
+            raise ValueError("Hybrid retriever requires configuration in metadata")
+        return self
 
 
 class LLMProviderInfo(BaseModel):

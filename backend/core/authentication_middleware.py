@@ -19,8 +19,6 @@ from typing import Any
 import jwt
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from auth.oidc import verify_jwt_token
@@ -103,17 +101,9 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
         """
         try:
             current_settings = get_settings()
-            # Construct database URL from individual components
-            db_url = (
-                f"postgresql://{current_settings.collectiondb_user}:"
-                f"{current_settings.collectiondb_pass}@"
-                f"{current_settings.collectiondb_host}:"
-                f"{current_settings.collectiondb_port}/"
-                f"{current_settings.collectiondb_name}"
-            )
-            engine = create_engine(db_url)
-            session_factory = sessionmaker(bind=engine)
-            session = session_factory()
+            from rag_solution.file_management.database import SessionLocal
+
+            session = SessionLocal()
 
             # Ensure mock user exists with full initialization
             actual_user_id = ensure_mock_user_exists(session, current_settings)

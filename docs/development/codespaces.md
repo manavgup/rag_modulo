@@ -27,8 +27,8 @@ The Codespace will:
 
 ```bash
 # In Codespace terminal
-root ➜ /workspace $ make dev-up
-root ➜ /workspace $ make dev-validate
+root ➜ /workspace $ make local-dev-all
+root ➜ /workspace $ make local-dev-status
 ```
 
 ## Codespaces Benefits
@@ -62,7 +62,7 @@ root ➜ /workspace $ make dev-validate
 ```bash
 # 1. Create Codespace (once)
 # 2. Start development environment
-root ➜ /workspace $ make dev-up
+root ➜ /workspace $ make local-dev-all
 
 # 3. Edit code in VS Code (browser)
 # 4. Test changes immediately
@@ -139,19 +139,19 @@ All Docker commands work in Codespaces:
 
 ```bash
 # Build development images
-root ➜ /workspace $ make dev-build
+root ➜ /workspace $ make local-dev-infra
 
 # Start services
-root ➜ /workspace $ make dev-up
+root ➜ /workspace $ make local-dev-all
 
 # Check status
-root ➜ /workspace $ make dev-status
+root ➜ /workspace $ make local-dev-status
 
 # View logs
-root ➜ /workspace $ make dev-logs
+root ➜ /workspace $ make logs
 
 # Validate environment
-root ➜ /workspace $ make dev-validate
+root ➜ /workspace $ make local-dev-status
 ```
 
 ## Troubleshooting
@@ -169,7 +169,7 @@ root ➜ /workspace $ make dev-validate
 root ➜ /workspace $ docker ps
 
 # Restart development environment
-root ➜ /workspace $ make dev-down && make dev-up
+root ➜ /workspace $ make local-dev-stop && make local-dev-all
 ```
 
 #### 3. Port Forwarding Issues

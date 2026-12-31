@@ -172,6 +172,7 @@ class FileManagementService:
             )
             if file.filename is None:
                 raise ValidationError("File name cannot be empty", field="filename")
+            self._validate_supported_filename(file.filename)
 
             file_content = file.file.read()
             file_path = self.upload_file(user_id, collection_id, file_content, file.filename)
@@ -206,6 +207,17 @@ class FileManagementService:
         except Exception as e:
             logger.error(f"Unexpected error uploading file: {e!s}")
             raise
+
+    def _validate_supported_filename(self, filename: str) -> None:
+        extension = Path(filename).suffix.lower()
+        supported = [".pdf", ".docx", ".txt", ".md", ".xlsx"]
+        if self.settings.enable_docling:
+            supported.extend([".pptx", ".html", ".htm", ".png", ".jpg", ".jpeg", ".tiff"])
+        if extension not in supported:
+            raise ValidationError(
+                f"Unsupported file type: {extension or filename}. Supported types: {', '.join(supported)}",
+                field="filename",
+            )
 
     def update_file_metadata(self, collection_id: UUID4, file_id: UUID4, metadata: FileMetadata) -> FileOutput:
         logger.info(f"Updating metadata for file {file_id}")

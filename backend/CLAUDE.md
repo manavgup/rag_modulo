@@ -9,10 +9,14 @@
 
 ## Search Pipeline
 
-- Automatic pipeline resolution: `SearchService._resolve_user_default_pipeline()`
-- Chain of Thought: `ChainOfThoughtService` with structured XML output, quality scoring, retry logic
-- CoT auto-detection: `SearchService._should_use_chain_of_thought()`
-- See `docs/features/chain-of-thought-hardening.md` for full CoT documentation
+- Shared pipeline: `backend/rag_solution/search/pipeline.py` (`SearchPipeline`)
+- Stages: resolution → follow-up rewrite → retrieval → optional rerank → generation
+- Chat: `POST /api/conversations/{id}/messages` then `save_turn`
+- Search: `POST /api/search` (no conversation writes)
+- Prompt assembly keeps `EVIDENCE` and `QUESTION` separate
+- Inline `[S#]` citations are validated into `SourceItem.cited`
+- Chain of Thought is off the active path. `chain_of_thought_service.py` may still exist and is slated for removal
+- See `docs/features/search-pipeline.md`
 
 ## Docker
 

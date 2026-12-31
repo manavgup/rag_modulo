@@ -40,7 +40,9 @@ from rag_solution.schemas.podcast_schema import (
     PodcastScriptOutput,
     PodcastStatus,
 )
-from rag_solution.schemas.search_schema import SearchInput
+from rag_solution.search.model_profile import profile_for_runtime
+from rag_solution.search.pipeline import PipelineRequest, SearchPipeline
+from rag_solution.search.pipeline_config import RagPipelineConfig, RetrieveConfig
 from rag_solution.services.collection_service import CollectionService
 from rag_solution.services.search_service import SearchService
 from rag_solution.services.storage.audio_storage import AudioStorageBase, LocalFileStorage
@@ -227,6 +229,14 @@ CRITICAL INSTRUCTION:
 
         logger.info("PodcastService initialized")
 
+    def _require_collection_query_access(self, user_id: UUID4, collection_id: UUID4) -> None:
+        if not self.collection_service.user_can_query(user_id, collection_id):
+            raise NotFoundError(
+                resource_type="Collection",
+                resource_id=str(collection_id),
+                message=f"Collection {collection_id} not found",
+            )
+
     def _create_audio_storage(self) -> AudioStorageBase:
         """Create audio storage backend based on configuration."""
         storage_backend = self.settings.podcast_storage_backend
@@ -326,6 +336,8 @@ CRITICAL INSTRUCTION:
                 resource_id=str(podcast_input.collection_id),
                 message=f"Collection {podcast_input.collection_id} not found",
             ) from e
+
+        self._require_collection_query_access(podcast_input.user_id, podcast_input.collection_id)
 
         # Check collection has sufficient documents
         doc_count = len(collection.files) if collection.files else 0
@@ -529,23 +541,26 @@ CRITICAL INSTRUCTION:
 
         logger.info("Using optimized podcast search query: '%s'", podcast_query[:100] + "...")
 
-        # Execute search with podcast-optimized parameters
-        search_input = SearchInput(
-            user_id=podcast_input.user_id,
-            collection_id=podcast_input.collection_id,
-            question=podcast_query,
-            config_metadata={
-                "top_k": top_k,
-                "enable_reranking": False,  # Disable reranking for comprehensive content
-                "enable_hierarchical": True,  # Enable hierarchical retrieval for better coverage
-                "cot_enabled": False,  # Skip chain-of-thought for document retrieval
-            },
+        if not podcast_input.user_id:
+            raise ValidationError("user_id is required for podcast generation", field="user_id")
+        self._require_collection_query_access(podcast_input.user_id, podcast_input.collection_id)
+
+        profile = profile_for_runtime(self.settings)
+        cfg = RagPipelineConfig.from_profile(profile)
+        cfg = cfg.model_copy(update={"retrieve": RetrieveConfig(top_k=top_k), "rerank": None})
+        pipeline = SearchPipeline(self.settings, self.search_service.pipeline_service, self.search_service)
+        query_results = await pipeline.retrieve(
+            PipelineRequest(
+                question=podcast_query,
+                collection_id=podcast_input.collection_id,
+                user_id=podcast_input.user_id,
+                config_metadata={"top_k": top_k},
+            ),
+            cfg,
         )
 
-        search_result = await self.search_service.search(search_input)
-
         # Validate sufficient content retrieved
-        num_retrieved = len(search_result.query_results) if search_result.query_results else 0
+        num_retrieved = len(query_results)
 
         # Require at least 20% of requested documents for SHORT, 30% for others
         min_threshold_pct = 0.2 if podcast_input.duration == PodcastDuration.SHORT else 0.3
@@ -563,7 +578,7 @@ CRITICAL INSTRUCTION:
         formatted_results = "\n\n".join(
             [
                 f"[Document {i + 1}]: {result.chunk.text if result.chunk else ''}"
-                for i, result in enumerate(search_result.query_results)
+                for i, result in enumerate(query_results)
                 if result.chunk
             ]
         )
@@ -578,11 +593,6 @@ CRITICAL INSTRUCTION:
         # Debug: Log sample of RAG content being passed to LLM
         logger.info("Podcast RAG content sample (first 500 chars): %s", formatted_results[:500])
         logger.info("Podcast RAG content total length: %d characters", len(formatted_results))
-        logger.info(
-            "Podcast search strategies used: %s",
-            search_result.metadata.get("strategies_used", ["unknown"]) if search_result.metadata else ["unknown"],
-        )
-
         return formatted_results
 
     async def _generate_script(self, podcast_input: PodcastGenerationInput, rag_results: str) -> str:
@@ -1353,10 +1363,14 @@ CRITICAL INSTRUCTION:
             script_input.collection_id,
         )
 
+        if not script_input.user_id:
+            raise ValidationError("user_id is required for podcast generation", field="user_id")
+
         # Validate collection exists
         collection = self.collection_service.get_collection(script_input.collection_id)
         if not collection:
             raise NotFoundError(f"Collection {script_input.collection_id} not found")
+        self._require_collection_query_access(script_input.user_id, script_input.collection_id)
 
         # Convert to full podcast input for internal processing
         podcast_input = PodcastGenerationInput(
@@ -1468,6 +1482,7 @@ CRITICAL INSTRUCTION:
         collection = self.collection_service.get_collection(audio_input.collection_id)
         if not collection:
             raise NotFoundError(f"Collection {audio_input.collection_id} not found")
+        self._require_collection_query_access(user_id, audio_input.collection_id)
 
         logger.info(
             "Starting audio generation from script for collection %s (user %s)",

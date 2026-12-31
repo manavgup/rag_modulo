@@ -33,6 +33,7 @@ class TestFileManagementService:
         """Mock settings with file storage path."""
         settings = Mock(spec=Settings)
         settings.file_storage_path = "/tmp/test_storage"
+        settings.enable_docling = True
         return settings
 
     @pytest.fixture
@@ -627,6 +628,17 @@ class TestFileManagementService:
         with pytest.raises(ValidationError, match="File name cannot be empty"):
             file_management_service.upload_and_create_file_record(
                 mock_file, user_id, collection_id, document_id
+            )
+
+    @pytest.mark.unit
+    def test_upload_and_create_file_record_rejects_unsupported_type(self, file_management_service):
+        """Unsupported extensions fail before a file record is created."""
+        mock_file = Mock(spec=UploadFile)
+        mock_file.filename = "malware.exe"
+        mock_file.file = BytesIO(b"MZ")
+        with pytest.raises(ValidationError, match="Unsupported file type"):
+            file_management_service.upload_and_create_file_record(
+                mock_file, uuid4(), uuid4(), "doc_exe"
             )
 
     @pytest.mark.unit
