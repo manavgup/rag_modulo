@@ -233,7 +233,9 @@ async function jsonOf(pending, label) {
   const res = await pending;
   const body = await res.text();
   assert.ok(res.ok(), `${label} returned HTTP ${res.status()}: ${body.slice(0, 500)}`);
-  return JSON.parse(body);
+  const sqlHeader = res.headers()['x-sql-count'];
+  const sql_count = sqlHeader === undefined || sqlHeader === '' ? null : Number(sqlHeader);
+  return { data: JSON.parse(body), sql_count };
 }
 
 async function assertViewerOpen(expectedDoc, expectedSource = null, _allowedPages = null) {
@@ -348,7 +350,7 @@ async function createCollection() {
   await page.getByPlaceholder('Enter collection name').fill(name);
   const created = waitForApi('POST', '/api/collections');
   await page.getByRole('button', { name: 'Create Collection', exact: true }).click();
-  const collection = await jsonOf(created, 'Create collection');
+  const { data: collection } = await jsonOf(created, 'Create collection');
   assert.equal(collection.name, name);
   assert.ok(collection.id && collection.vector_db_name, 'Collection response is missing identifiers');
 
@@ -378,7 +380,7 @@ async function uploadReports(record, docs) {
   await screenshot('stage7-reports-selected', 'IBM 2024, IBM 2025, and RBC 2025 selected for upload');
   const uploaded = waitForApi('POST', `/api/collections/${record.id}/documents`, 180000);
   await page.getByRole('button', { name: 'Upload', exact: true }).click();
-  const rows = await jsonOf(uploaded, 'Upload documents');
+  const { data: rows } = await jsonOf(uploaded, 'Upload documents');
   assert.deepEqual(rows.map((r) => r.filename).sort(), docs.map((d) => d.filename).sort(), 'Uploaded files do not match');
   record.files = docs.map((doc) => {
     const row = rows.find((r) => r.filename === doc.filename);
@@ -467,7 +469,7 @@ async function askInUi(query, { searchId = null, recordMeta = null, gated = true
   const answered = waitForApi('POST', /^\/api\/(search|conversations\/[0-9a-f-]{36}\/messages)$/i, 300000);
   const started = Date.now();
   await input.press('Enter');
-  const data = await jsonOf(answered, 'Search');
+  const { data, sql_count } = await jsonOf(answered, 'Search');
   const seconds = Math.round((Date.now() - started) / 100) / 10;
   // Record every search response as soon as it arrives — even if a later assertion fails.
   if (searchId) {
@@ -480,6 +482,7 @@ async function askInUi(query, { searchId = null, recordMeta = null, gated = true
       citations: citationsFrom(data, files),
       rewritten_question: rewrittenFrom(data),
       seconds,
+      sql_count,
       recorded_at: new Date().toISOString(),
       passed: false,
       gated,
