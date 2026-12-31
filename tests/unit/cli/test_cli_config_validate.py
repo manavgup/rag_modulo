@@ -18,4 +18,5 @@ def test_config_validate_accepts_valid_settings(
     result = main_cli(["--api-url", "http://localhost:8000", "config", "validate"])
     output = capsys.readouterr()
     assert result.exit_code == 0, output.out + output.err
-    assert "Configuration is valid" in output.out
+    assert "http://localhost:8000" in output.out
+    assert "default" in output.out
