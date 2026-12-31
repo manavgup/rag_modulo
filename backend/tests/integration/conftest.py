@@ -17,7 +17,7 @@ sys.path.append(str(Path(__file__).parent.parent / "atomic"))
 @pytest.fixture(scope="session")
 def test_database_url():
     """Provide test database URL for integration tests."""
-    return "postgresql://test:test@localhost:5432/test_db"
+    return "postgresql+psycopg2://test:test@localhost:5432/test_db"
 
 
 @pytest.fixture(scope="session")
@@ -44,7 +44,7 @@ def integration_settings():
     settings.vector_db = "milvus"
     settings.milvus_host = "localhost"
     settings.milvus_port = 19530
-    settings.postgres_url = "postgresql://test:test@localhost:5432/test_db"
+    settings.postgres_url = "postgresql+psycopg2://test:test@localhost:5432/test_db"
     settings.minio_endpoint = "localhost:9000"
     settings.minio_access_key = "test"
     settings.minio_secret_key = "test123"
@@ -72,7 +72,7 @@ def db_session():
     # Use test database from environment or docker-compose.test.yml settings
     database_url = os.getenv(
         "DATABASE_URL",
-        f"postgresql://{os.getenv('COLLECTIONDB_USER', 'test_user')}:"
+        f"postgresql+psycopg2://{os.getenv('COLLECTIONDB_USER', 'test_user')}:"
         f"{os.getenv('COLLECTIONDB_PASSWORD', 'test_pass')}@"
         f"{os.getenv('COLLECTIONDB_HOST', 'localhost')}:"
         f"{os.getenv('COLLECTIONDB_PORT', '5432')}/"

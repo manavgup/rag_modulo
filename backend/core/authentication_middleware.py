@@ -105,7 +105,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
             current_settings = get_settings()
             # Construct database URL from individual components
             db_url = (
-                f"postgresql://{current_settings.collectiondb_user}:"
+                f"postgresql+psycopg2://{current_settings.collectiondb_user}:"
                 f"{current_settings.collectiondb_pass}@"
                 f"{current_settings.collectiondb_host}:"
                 f"{current_settings.collectiondb_port}/"

@@ -22,7 +22,7 @@ class TestPipelineServiceReal:
         """Create a real PipelineService with real database connection."""
         # Use real database connection for E2E tests
         engine = create_engine(
-            f"postgresql://{e2e_settings.collectiondb_user}:{e2e_settings.collectiondb_pass}@"
+            f"postgresql+psycopg2://{e2e_settings.collectiondb_user}:{e2e_settings.collectiondb_pass}@"
             f"{e2e_settings.collectiondb_host}:{e2e_settings.collectiondb_port}/{e2e_settings.collectiondb_name}"
         )
         session = Session(engine)

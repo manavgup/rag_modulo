@@ -18,7 +18,7 @@ def mock_env_vars() -> dict[str, str]:
         "VECTOR_DB": "milvus",
         "MILVUS_HOST": "localhost",
         "MILVUS_PORT": "19530",
-        "POSTGRES_URL": "postgresql://test:test@localhost:5432/test",
+        "POSTGRES_URL": "postgresql+psycopg2://test:test@localhost:5432/test",
         "MINIO_ENDPOINT": "localhost:9000",
         "MINIO_ACCESS_KEY": "test",
         "MINIO_SECRET_KEY": "test123",
@@ -65,7 +65,7 @@ def mock_settings():
     settings.vector_db = "milvus"
     settings.milvus_host = "localhost"
     settings.milvus_port = 19530
-    settings.postgres_url = "postgresql://test:test@localhost:5432/test"
+    settings.postgres_url = "postgresql+psycopg2://test:test@localhost:5432/test"
     settings.minio_endpoint = "localhost:9000"
     settings.minio_access_key = "test"
     settings.minio_secret_key = "test123"

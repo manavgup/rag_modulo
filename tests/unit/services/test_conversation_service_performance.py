@@ -108,7 +108,7 @@ def _can_connect_to_database() -> bool:
     try:
         settings = get_settings()
         database_url = (
-            f"postgresql://{settings.collectiondb_user}:{settings.collectiondb_pass}"
+            f"postgresql+psycopg2://{settings.collectiondb_user}:{settings.collectiondb_pass}"
             f"@{settings.collectiondb_host}:{settings.collectiondb_port}/{settings.collectiondb_name}"
         )
         engine = create_engine(database_url, echo=False, pool_pre_ping=True, connect_args={"connect_timeout": 2})
@@ -132,7 +132,7 @@ def test_db_engine():
         settings = get_settings()
         # Construct database URL from settings fields
         database_url = (
-            f"postgresql://{settings.collectiondb_user}:{settings.collectiondb_pass}"
+            f"postgresql+psycopg2://{settings.collectiondb_user}:{settings.collectiondb_pass}"
             f"@{settings.collectiondb_host}:{settings.collectiondb_port}/{settings.collectiondb_name}"
         )
         engine = create_engine(database_url, echo=False, pool_pre_ping=True)

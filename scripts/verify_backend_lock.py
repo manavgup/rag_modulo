@@ -69,7 +69,7 @@ def verify_imports(lock: dict[str, Any], installed: dict[str, str]) -> None:
     from sqlalchemy import create_engine
     from transformers import AutoModelForImageTextToText
 
-    engine = create_engine("postgresql://test:test@localhost:5432/test")
+    engine = create_engine("postgresql+psycopg2://test:test@localhost:5432/test")
     try:
         if engine.dialect.driver != "psycopg2":
             raise ValueError(f"Unexpected PostgreSQL driver: {engine.dialect.driver}")

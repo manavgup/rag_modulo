@@ -79,7 +79,7 @@ def db_session(e2e_settings: Settings) -> Generator[Session, None, None]:
     # When running locally, PostgreSQL might be accessible via localhost
     db_host = e2e_settings.collectiondb_host
 
-    database_url = f"postgresql://{e2e_settings.collectiondb_user}:{e2e_settings.collectiondb_pass}@{db_host}:{e2e_settings.collectiondb_port}/{e2e_settings.collectiondb_name}"
+    database_url = f"postgresql+psycopg2://{e2e_settings.collectiondb_user}:{e2e_settings.collectiondb_pass}@{db_host}:{e2e_settings.collectiondb_port}/{e2e_settings.collectiondb_name}"
     engine = create_engine(database_url)
     testing_session_local = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

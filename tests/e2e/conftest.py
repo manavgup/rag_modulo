@@ -46,7 +46,7 @@ def e2e_database_url():
     db_port = os.getenv("COLLECTIONDB_PORT", "5432")
     db_name = os.getenv("COLLECTIONDB_NAME", "rag_modulo")
 
-    return f"postgresql://{db_user}:{db_pass}@{db_host}:{db_port}/{db_name}"
+    return f"postgresql+psycopg2://{db_user}:{db_pass}@{db_host}:{db_port}/{db_name}"
 
 
 @pytest.fixture(scope="session")

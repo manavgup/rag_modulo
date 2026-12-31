@@ -162,7 +162,7 @@ def mock_settings():
     settings.jwt_secret_key = "test-secret-key"
     settings.rag_llm = "watsonx"
     settings.vector_db = "milvus"
-    settings.postgres_url = "postgresql://test:test@localhost:5432/test_db"
+    settings.postgres_url = "postgresql+psycopg2://test:test@localhost:5432/test_db"
     settings.wx_api_key = "test-api-key"
     settings.wx_project_id = "test-project-id"
     settings.wx_url = "https://test.watsonx.ai"
@@ -179,5 +179,5 @@ def integration_settings():
     settings.jwt_secret_key = "test-secret-key"
     settings.rag_llm = "watsonx"
     settings.vector_db = "milvus"
-    settings.postgres_url = "postgresql://test:test@localhost:5432/test_db"
+    settings.postgres_url = "postgresql+psycopg2://test:test@localhost:5432/test_db"
     return settings
