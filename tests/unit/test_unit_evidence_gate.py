@@ -98,6 +98,72 @@ def test_failed_or_malformed_report_rejected(tmp_path: Path, kind: str) -> None:
         assert "JUnit contains failed tests or errors" in result.stderr
 
 
+def _write_suite(path: Path, passes: int, classname: str, name: str, message: str, skip_type: str | None) -> None:
+    suite = ElementTree.Element("testsuite")
+    for i in range(passes):
+        ElementTree.SubElement(suite, "testcase", name=f"test_{i}")
+    case = ElementTree.SubElement(suite, "testcase", classname=classname, name=name)
+    skipped = ElementTree.SubElement(case, "skipped", message=message)
+    if skip_type:
+        skipped.set("type", skip_type)
+    ElementTree.ElementTree(suite).write(path)
+
+
+def _run_gate(path: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, str(CHECKER), str(path)], capture_output=True, text=True, check=False)
+
+
+def _allowlisted_xfail() -> tuple[str, str, str]:
+    folder = ROOT / "scripts" / "unit_known_xfails"
+    for path in sorted(folder.glob("*.txt")):
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            test_id, issue = line.split()
+            classname, name = test_id.split("::")
+            return classname, name, issue
+    raise AssertionError("no allowlisted strict xfail")
+
+
+def test_allowlisted_strict_xfail_passes(tmp_path: Path) -> None:
+    classname, name, issue = _allowlisted_xfail()
+    path = tmp_path / "unit-junit.xml"
+    _write_suite(path, FLOOR, classname, name, f"bug: {issue}", "pytest.xfail")
+    result = _run_gate(path)
+    assert result.returncode == 0, result.stderr
+
+
+def test_unlisted_xfail_with_bug_reason_fails(tmp_path: Path) -> None:
+    path = tmp_path / "unit-junit.xml"
+    _write_suite(path, FLOOR, "tests.unit.other", "test_unlisted_bug", "bug: #9999", "pytest.xfail")
+    result = _run_gate(path)
+    assert result.returncode != 0
+    assert "Unexpected skipped tests" in result.stderr
+
+
+def test_plain_skip_fails(tmp_path: Path) -> None:
+    path = tmp_path / "unit-junit.xml"
+    _write_suite(path, FLOOR, "tests.unit.other", "test_plain_skip", "not ready", None)
+    result = _run_gate(path)
+    assert result.returncode != 0
+    assert "Unexpected skipped tests" in result.stderr
+
+
+def test_baseline_skip_passes(tmp_path: Path) -> None:
+    path = tmp_path / "unit-junit.xml"
+    _write_suite(
+        path,
+        FLOOR,
+        "tests.unit.services.test_conversation_service_deprecation",
+        "test_old_conversation_service_emits_deprecation_warning",
+        "baseline",
+        None,
+    )
+    result = _run_gate(path)
+    assert result.returncode == 0, result.stderr
+
+
 def test_missing_argument_rejected() -> None:
     result = subprocess.run([sys.executable, str(CHECKER)], capture_output=True, text=True, check=False)
     assert result.returncode != 0
