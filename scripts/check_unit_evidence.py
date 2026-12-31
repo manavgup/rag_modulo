@@ -56,6 +56,10 @@ KNOWN_SKIPS = {
     (ARCHITECTURE_FACTORY, "test_llm_provider_factory_constructed_once_at_startup"),
     (ARCHITECTURE_STORE, "test_config_cache_module_removed"),
     (ARCHITECTURE_DEAD, "test_dead_services_deleted"),
+    # CLI contract xfails from docs/specs/cli.md. Owner required strict xfail for known bugs.
+    ("tests.unit.cli.test_cli_health_commands", "test_health_database_check_succeeds"),
+    ("tests.unit.cli.test_cli_health_commands", "test_health_vector_db_check_succeeds"),
+    ("tests.unit.cli.test_cli_health_commands", "test_health_backend_down_exit_3"),
 }
 
 
