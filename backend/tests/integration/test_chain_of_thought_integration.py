@@ -535,11 +535,11 @@ class TestChainOfThoughtLLMProviderIntegration:
 
     async def test_cot_watsonx_provider_integration(self):
         """Test CoT with WatsonX LLM provider."""
-        from rag_solution.generation.providers.watsonx import WatsonXLLM  # type: ignore
+        from rag_solution.generation.providers.base import LLMBase  # type: ignore
         from rag_solution.schemas.chain_of_thought_schema import ChainOfThoughtInput  # type: ignore
         from rag_solution.services.chain_of_thought_service import ChainOfThoughtService  # type: ignore
 
-        mock_provider = AsyncMock(spec=WatsonXLLM)
+        mock_provider = AsyncMock(spec=LLMBase)
         mock_provider.generate_text.return_value = "Test LLM response"
         mock_provider.generate_response = AsyncMock(return_value="Test LLM response")
 
