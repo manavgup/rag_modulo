@@ -22,6 +22,8 @@ ENV CHOKIDAR_USEPOLLING=true \
 
 # Copy package files first for better caching
 COPY package*.json ./
+# npm install runs the PDF worker postinstall hook.
+COPY scripts/copy-pdf-worker.cjs ./scripts/copy-pdf-worker.cjs
 
 # Install all dependencies (including dev dependencies)
 RUN npm install --verbose

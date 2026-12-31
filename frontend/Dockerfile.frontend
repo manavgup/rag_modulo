@@ -10,9 +10,11 @@ WORKDIR /app
 
 # Copy package files first for better layer caching
 COPY package*.json ./
+# npm ci runs the PDF worker postinstall hook.
+COPY scripts/copy-pdf-worker.cjs ./scripts/copy-pdf-worker.cjs
 
 # Install all dependencies (including dev) for build
-RUN npm ci && npm cache clean --force
+RUN npm ci --include=dev && npm cache clean --force
 
 # Copy source code
 COPY src/ ./src/
@@ -23,7 +25,7 @@ COPY tsconfig.json ./
 COPY default.conf ./
 
 # Build the application
-RUN npm run build
+RUN npm run build && test -s build/pdf.worker.min.mjs
 
 # Use nginx with Alpine 3.19 for latest security patches
 FROM nginx:alpine3.19
