@@ -316,3 +316,28 @@ class TestUserServiceUnit:
 
         assert "Database connection error" in str(exc_info.value)
         service.user_repository.get_by_id.assert_called_once_with(user_id)
+
+    def test_get_or_create_user_existing_user_skips_templates_check(self, service):
+        """Existing users return immediately; item 1 drops the per-request templates SELECT."""
+        user_input = UserInput(email="existing@example.com", ibm_id="existing_user", name="Existing User", role="user")
+        existing_user = UserOutput(
+            id=uuid4(),
+            email="existing@example.com",
+            ibm_id="existing_user",
+            name="Existing User",
+            role="user",
+            preferred_provider_id=None,
+            created_at="2024-01-01T00:00:00Z",
+            updated_at="2024-01-01T00:00:00Z",
+        )
+        service.user_repository.get_by_ibm_id.return_value = existing_user
+        service.prompt_template_service = Mock()
+        service.prompt_template_service.get_user_templates.return_value = [Mock(), Mock(), Mock()]
+
+        result = service.get_or_create_user(user_input)
+
+        assert result is existing_user
+        service.user_repository.get_by_ibm_id.assert_called_once_with("existing_user")
+        service.prompt_template_service.get_user_templates.assert_not_called()
+        service.user_provider_service.initialize_user_defaults.assert_not_called()
+        service.user_repository.create.assert_not_called()

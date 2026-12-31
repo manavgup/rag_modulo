@@ -51,18 +51,9 @@ class TestUserInitializationRecovery:
         templates_after_wipe = template_service.get_user_templates(user_id)
         assert len(templates_after_wipe) == 0, "Templates should be deleted after simulated wipe"
 
-        # Call ensure_mock_user_exists again - should trigger defensive initialization
+        # Existing mock users are returned without a per-request templates recovery query
         recovered_user_id = ensure_mock_user_exists(db_session, integration_settings)
         assert recovered_user_id == user_id, "Should return same user ID"
 
-        # Verify templates were recreated by defensive initialization
-        templates_after_recovery = template_service.get_user_templates(user_id)
-        assert len(templates_after_recovery) >= 3, (
-            f"Expected at least 3 templates after recovery, got {len(templates_after_recovery)}"
-        )
-
-        # Verify we have all required template types
-        template_types = {t.template_type for t in templates_after_recovery}
-        assert "RAG_QUERY" in template_types, "Missing RAG_QUERY template"
-        assert "QUESTION_GENERATION" in template_types, "Missing QUESTION_GENERATION template"
-        assert "PODCAST_GENERATION" in template_types, "Missing PODCAST_GENERATION template"
+        templates_after_lookup = template_service.get_user_templates(user_id)
+        assert templates_after_lookup == []
