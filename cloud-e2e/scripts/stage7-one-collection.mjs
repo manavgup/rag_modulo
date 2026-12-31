@@ -9,10 +9,15 @@
  *
  * Checks (with screenshots):
  * 1) IBM 2025 total revenue 67,535 — source opens IBM 2025 on a known page with highlight
- * 2) Follow-up "And the year before?" rewritten; answers 62,753 from IBM 2024
+ * 2) Follow-up "And the year before?" rewritten into a standalone IBM/2024/revenue
+ *    question (must mention 2024 + IBM|revenue, must NOT contain 67,535 or answer-like
+ *    `$` equality lines); answers 62,753; supporting citation from ibm-2024-full.pdf
  * 3) Broad RBC risks/earnings question — sources from different parts; click each
  * 4) Question spanning IBM and RBC — clicking sources switches documents
  * Every source click asserts the PDF viewer page and highlight, not only a screenshot.
+ *
+ * Evidence bookkeeping: setup/seed asks (e.g. ibm-2025-seed-for-followup-aN) are saved
+ * with gated=false so final-verification does not require .passed on them.
  *
  * Env: APP_URL, API_URL, EVIDENCE_DIR, RESULTS_FILE, RUN_ID, CLOUD_PROVIDER,
  *      MANIFEST_FILE, PDF_DIR, INGESTION_TIMEOUT, DRY_RUN=1 (fixture)
@@ -110,11 +115,29 @@ function rewrittenFrom(data) {
 
 function rewriteHappened(original, rewritten) {
   // Soft rewrite gate (audit3): non-empty and different from the follow-up input.
-  // Do not require brittle keyword matches — small models paraphrase freely.
   if (!rewritten) return false;
   const left = original.trim().toLowerCase();
   const right = rewritten.trim().toLowerCase();
   return Boolean(right) && right !== left;
+}
+
+function followUpRewriteAcceptable(original, rewritten, {
+  priorYear = '2024',
+  forbiddenAmounts = ['67,535'],
+} = {}) {
+  // Stronger Stage 7 gate: standalone prior-year IBM/revenue question, not an
+  // answer line that leaked figures from the previous turn (run 52885023175).
+  if (!rewriteHappened(original, rewritten)) return false;
+  const text = String(rewritten).trim();
+  const lower = text.toLowerCase();
+  if (!lower.includes(String(priorYear).toLowerCase())) return false;
+  if (!(/\bibm\b/.test(lower) || /revenue/.test(lower))) return false;
+  for (const amount of forbiddenAmounts) {
+    if (hasAmount(text, amount)) return false;
+  }
+  // Reject answer-like table lines: "Total revenue, 2024 = $ 67,535"
+  if (/=\s*\$?\s*[\d,]/.test(text)) return false;
+  return true;
 }
 
 function hasAmount(text, amount) {
@@ -436,7 +459,7 @@ async function openConversationFromCollection(record, { fresh }) {
   return input;
 }
 
-async function askInUi(query, { searchId = null, recordMeta = null } = {}) {
+async function askInUi(query, { searchId = null, recordMeta = null, gated = true } = {}) {
   const input = page.getByPlaceholder('Ask a question about your documents...');
   await input.waitFor();
   await input.fill(query);
@@ -459,6 +482,7 @@ async function askInUi(query, { searchId = null, recordMeta = null } = {}) {
       seconds,
       recorded_at: new Date().toISOString(),
       passed: false,
+      gated,
       raw: data,
       ...(recordMeta?.extra || {}),
     });
@@ -567,6 +591,16 @@ async function dryRun(docs) {
   assert.ok(citations[0].locations?.[0]?.bbox);
   const rewritten = rewrittenFrom(followUp);
   assert.ok(rewriteHappened(FOLLOW_UP, rewritten), 'dry-run follow-up rewrite was not detected');
+  assert.ok(
+    followUpRewriteAcceptable(FOLLOW_UP, rewritten),
+    `dry-run follow-up rewrite not acceptable: ${JSON.stringify(rewritten)}`,
+  );
+  // Reproduce run 52885023175 failure mode: answer-like rewrite with wrong amount.
+  assert.equal(
+    followUpRewriteAcceptable(FOLLOW_UP, 'Total revenue, 2024 = $ 67,535'),
+    false,
+    'answer-like rewrite with 67,535 must fail the Stage 7 gate',
+  );
   assert.equal(docs.length, 3);
   results.checks.push({
     id: 'dry-run-sourceitem-shape',
@@ -587,11 +621,21 @@ async function dryRun(docs) {
     rewritten_question: null,
     raw: fixtureAnswer,
     passed: true,
+    gated: true,
+  });
+  // Setup seed evidence must not trip final-verification when gated=false.
+  results.searches.push({
+    id: 'ibm-2025-seed-for-followup-a2',
+    query: docs.find((d) => d.company === 'IBM' && d.year === 2025).fact.query,
+    answer: fixtureAnswer.answer,
+    citations,
+    passed: false,
+    gated: false,
   });
   results.overall_status = 'PASSED';
   results.metadata.completed_at = new Date().toISOString();
   save();
-  console.log('DRY_RUN passed — SourceItem shape, stage7 doc filter, and rewrite detection OK');
+  console.log('DRY_RUN passed — SourceItem shape, stage7 doc filter, rewrite + seed bookkeeping OK');
 }
 
 async function loadExistingCollection(collectionId, docs) {
@@ -715,6 +759,7 @@ async function liveRun(docs) {
         await askInUi(ibm2025.fact.query, {
           searchId: `ibm-2025-seed-for-followup-a${attempt}`,
           recordMeta: { id: record.id, files: record.files, extra: { filename: ibm2025.filename } },
+          gated: false,
         });
       }
       const { data, seconds } = await askInUi(FOLLOW_UP, {
@@ -732,7 +777,7 @@ async function liveRun(docs) {
       });
       const answer = String(data.content ?? data.answer ?? '').trim();
       let rewritten = rewrittenFrom(data);
-      if (!rewriteHappened(FOLLOW_UP, rewritten)) {
+      if (!followUpRewriteAcceptable(FOLLOW_UP, rewritten)) {
         const sessionId = new URL(page.url()).searchParams.get('session');
         if (sessionId) {
           const messages = await api(`/api/conversations/${sessionId}/messages`);
@@ -740,8 +785,8 @@ async function liveRun(docs) {
           rewritten = rewrittenFrom(assistant || {}) || rewritten;
         }
       }
-      assert.ok(rewriteHappened(FOLLOW_UP, rewritten),
-        `follow-up rewrite missing or unchanged: rewritten_question=${JSON.stringify(rewritten)}`);
+      assert.ok(followUpRewriteAcceptable(FOLLOW_UP, rewritten),
+        `follow-up rewrite unacceptable: rewritten_question=${JSON.stringify(rewritten)}`);
       assert.ok(answerHasAmount(answer, ibm2024.fact.amount), `follow-up answer missing ${ibm2024.fact.amount}: ${answer}`);
       const citations = citationsFrom(data, record.files);
       const supporting = pickSupportingCitation(citations, ibm2024File.document_id, {
@@ -749,6 +794,10 @@ async function liveRun(docs) {
         preferPages: ibm2024.fact.pages || [],
       });
       assert.ok(supporting, 'follow-up has no citation from ibm-2024-full.pdf');
+      assert.ok(
+        String(supporting.filename || '').includes('ibm-2024'),
+        `follow-up citation must be ibm-2024, got ${supporting.filename}`,
+      );
       const shot = await screenshot('stage7-followup-rewrite', 'Follow-up rewritten; IBM 2024 62,753');
       const accordion = await openSources();
       const matched = await findSourceCard(accordion, {
