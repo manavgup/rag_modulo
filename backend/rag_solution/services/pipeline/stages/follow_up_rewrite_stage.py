@@ -119,10 +119,7 @@ class FollowUpRewriteStage(BaseStage):  # pylint: disable=too-few-public-methods
         # copy into retrieval queries (e.g. "Total revenue, 2024 = $ 67,535").
         lines: list[str] = [_REWRITE_SYSTEM, "", "Conversation:"]
         for item in reversed(history):
-            if isinstance(item, dict):
-                user_text = item.get("user", "")
-            else:
-                user_text = getattr(item, "user", "")
+            user_text = item.get("user", "") if isinstance(item, dict) else getattr(item, "user", "")
             if user_text:
                 lines.append(f"User: {user_text}")
         lines.append("")
