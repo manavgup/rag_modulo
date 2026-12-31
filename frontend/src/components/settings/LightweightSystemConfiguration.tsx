@@ -212,31 +212,11 @@ const LightweightSystemConfiguration: React.FC = () => {
   };
 
   const testConnection = async (type: string) => {
-    setTestResults(prev => ({ ...prev, [type]: null }));
-
-    await new Promise(resolve => setTimeout(resolve, 2000));
-
-    const success = Math.random() > 0.3;
-    setTestResults(prev => ({ ...prev, [type]: success }));
-
-    addNotification(
-      success ? 'success' : 'error',
-      'Connection Test',
-      `${type} connection ${success ? 'successful' : 'failed'}.`
-    );
+    addNotification('info', 'Test unavailable', `${type} connection tests are not connected to the live backend.`);
   };
 
   const saveConfiguration = async () => {
-    setIsLoading(true);
-    try {
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      setHasChanges(false);
-      addNotification('success', 'Configuration Saved', 'System configuration has been updated successfully.');
-    } catch (error) {
-      addNotification('error', 'Save Error', 'Failed to save configuration.');
-    } finally {
-      setIsLoading(false);
-    }
+    addNotification('info', 'Save unavailable', 'System configuration is not persisted. This page is a prototype.');
   };
 
   const resetToDefaults = () => {
@@ -278,6 +258,9 @@ const LightweightSystemConfiguration: React.FC = () => {
             <div>
               <h1 className="text-2xl font-semibold text-gray-100">System Configuration</h1>
               <p className="text-gray-70">Manage core system settings and integrations</p>
+              <p className="text-sm text-yellow-30 mt-2" data-testid="config-not-persisted">
+                Prototype page: saves are disabled because this screen is not connected to a persistence API.
+              </p>
             </div>
             <div className="flex space-x-3">
               {hasChanges && (
@@ -294,10 +277,11 @@ const LightweightSystemConfiguration: React.FC = () => {
               </button>
               <button
                 onClick={saveConfiguration}
-                disabled={!hasChanges || isLoading}
+                disabled
+                title="System configuration is not persisted"
                 className="btn-primary disabled:opacity-50"
               >
-                {isLoading ? 'Saving...' : 'Save Configuration'}
+                Save Configuration (not saved)
               </button>
             </div>
           </div>
