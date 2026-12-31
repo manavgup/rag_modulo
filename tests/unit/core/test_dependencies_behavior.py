@@ -16,7 +16,6 @@ from sqlalchemy.pool import StaticPool
 from core.config import Settings, get_settings
 from rag_solution.core.dependencies import (
     AuthenticatedUser,
-    get_collection_service,
     get_current_user,
     require_authenticated_user,
     require_collection_access_for_search,
@@ -184,7 +183,7 @@ def test_require_collection_ready_accepts_completed() -> None:
     require_collection_ready(SimpleNamespace(status="completed"), uuid4())
 
 
-def test_owned_session_and_search_access_http_gates(db: Session) -> None:
+def test_owned_session_and_search_access_http_gates(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
     owner = _user(db)
     stranger = _user(db)
     collection = _collection(db, CollectionStatus.COMPLETED)
@@ -224,20 +223,14 @@ def test_owned_session_and_search_access_http_gates(db: Session) -> None:
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_settings] = lambda: get_settings().model_copy(update={"skip_auth": False})
 
-    class _Collections:
-        def get_collection(self, collection_id: UUID):
-            row = db.get(Collection, collection_id)
-            return row
+    class _VectorStoreFactory:
+        def __init__(self, _settings: object) -> None:
+            return None
 
-        def user_can_query(self, user_id: UUID, collection_id: UUID) -> bool:
-            return (
-                db.query(UserCollection)
-                .filter(UserCollection.user_id == user_id, UserCollection.collection_id == collection_id)
-                .first()
-                is not None
-            )
+        def get_datastore(self, _name: str) -> object:
+            return object()
 
-    app.dependency_overrides[get_collection_service] = lambda: _Collections()
+    monkeypatch.setattr("rag_solution.services.collection_service.VectorStoreFactory", _VectorStoreFactory)
 
     with TestClient(app) as client:
         owner_headers = {"X-Test-User-Id": str(owner.id)}
