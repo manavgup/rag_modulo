@@ -56,6 +56,13 @@ KNOWN_SKIPS = {
     (ARCHITECTURE_FACTORY, "test_llm_provider_factory_constructed_once_at_startup"),
     (ARCHITECTURE_STORE, "test_config_cache_module_removed"),
     (ARCHITECTURE_DEAD, "test_dead_services_deleted"),
+    # CLI contract xfails from docs/specs/cli.md. Owner required strict xfail for known bugs.
+    ("tests.unit.cli.test_cli_document_commands", "test_documents_upload_api_403_exits_5"),
+    ("tests.unit.cli.test_cli_document_commands", "test_documents_list_prints_collection_files"),
+    ("tests.unit.cli.test_cli_document_commands", "test_documents_show_prints_document"),
+    ("tests.unit.cli.test_cli_document_commands", "test_documents_delete_removes_file"),
+    ("tests.unit.cli.test_cli_document_commands", "test_documents_upload_requires_login_exit_2"),
+    ("tests.unit.cli.test_cli_document_commands", "test_documents_upload_backend_down_exit_3"),
 }
 
 
