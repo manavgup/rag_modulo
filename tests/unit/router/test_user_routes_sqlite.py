@@ -158,6 +158,9 @@ def test_remove_missing_collection_membership_is_404(api: tuple[TestClient, Sess
         headers={"X-Test-User-Id": str(owner.id)},
     )
     assert response.status_code == 404
+    remaining = client.get(f"/api/users/{owner.id}/collections", headers={"X-Test-User-Id": str(owner.id)})
+    assert remaining.status_code == 200
+    assert [row["id"] for row in remaining.json()] == [str(_collection.id)]
 
 
 @pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1083")
