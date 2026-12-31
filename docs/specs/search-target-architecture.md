@@ -307,9 +307,21 @@ def validate_inline_citations(
 
 - **First turn** (`history_pairs` empty): skip; retrieval question = user text.
 - **Any later turn:** one **model** rewrite call (dedicated small prompt). No `looks_like_follow_up`, no `ConversationContextService` regex/pronoun rules.
+- **Rewrite prompt history:** prior **user** turns only (entities / years). Do **not** paste assistant answers into the rewrite prompt — quoted table lines and figures (e.g. `Total revenue, 2025 = $ 67,535`) leak into small-model retrieval queries and produce answer-like rewrites such as `Total revenue, 2024 = $ 67,535`.
+- **Rewrite output:** one standalone search **question** (no preamble, no answer text, no dollar amounts copied from history). Assistant answers still flow to **generation** via `select_qa_pairs_for_history`.
 - **Retrieve** with `ctx.retrieval_question` (rewritten).
 - **Generate** with **original** `request.question` + `select_qa_pairs_for_history` + chunks.
 - Clarification is normal answer text from the model; no `needs_clarification` status field.
+
+```mermaid
+flowchart LR
+  H["history_pairs"] --> U["user turns only"]
+  U --> P["rewrite prompt"]
+  P --> M["LLM rewrite"]
+  M --> R["retrieval_question"]
+  H --> G["select_qa_pairs_for_history"]
+  G --> GEN["generation prompt"]
+```
 
 ---
 

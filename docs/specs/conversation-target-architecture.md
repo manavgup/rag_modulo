@@ -16,7 +16,7 @@ Conversation **persists sessions and turns** and calls **`SearchPipeline.run`** 
 4. **`save_turn`**: one DB transaction (user + assistant + `SearchResponse` metadata). No idempotency key in v1. **Deferred before production:** duplicate submits, concurrent sends, idempotency.
 5. `toChatMessage` for UI.
 
-**Follow-up:** per #906 — skip rewrite on first turn; later turns use **one model rewrite** for retrieval only; user text + `select_qa_pairs_for_history` for generation. Clarification is normal answer text.
+**Follow-up:** per #906 — skip rewrite on first turn; later turns use **one model rewrite** for retrieval only. Rewrite prompt uses prior **user** turns only (no assistant answers — figures leak into retrieval queries). Generation still uses original user text + `select_qa_pairs_for_history`. Clarification is normal answer text.
 
 **Stateless:** `POST /api/search` runs the pipeline and **never** calls `save_turn`. Request body includes **`generation_mode`** like chat.
 
