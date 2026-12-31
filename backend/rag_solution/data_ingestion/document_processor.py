@@ -68,6 +68,7 @@ class DocumentProcessor:
                 ".jpeg": docling_processor,  # NEW FORMAT
                 ".tiff": docling_processor,  # NEW FORMAT
                 ".txt": TxtProcessor(settings),
+                ".md": TxtProcessor(settings),
                 ".xlsx": ExcelProcessor(settings),
             }
         else:
@@ -76,6 +77,7 @@ class DocumentProcessor:
                 ".pdf": legacy_pdf,
                 ".docx": legacy_docx,
                 ".txt": TxtProcessor(settings),
+                ".md": TxtProcessor(settings),
                 ".xlsx": ExcelProcessor(settings),
                 # PPTX, HTML, images not supported without Docling
             }
@@ -122,8 +124,7 @@ class DocumentProcessor:
             processor = self.processors.get(file_extension)
 
             if not processor:
-                logger.warning("No processor found for file extension: %s", file_extension)
-                return
+                raise ValueError(f"Unsupported file type: {file_extension}")
 
             # Try processing with the selected processor
             try:

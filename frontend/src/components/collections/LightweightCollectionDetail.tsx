@@ -870,6 +870,7 @@ const LightweightCollectionDetail: React.FC = () => {
                   className="hidden"
                   id="file-upload"
                   onChange={handleFileSelection}
+                  accept=".pdf,.docx,.txt,.md,.pptx,.html,.htm,.xlsx"
                 />
                 <label htmlFor="file-upload" className="btn-primary cursor-pointer">
                   Select Files
