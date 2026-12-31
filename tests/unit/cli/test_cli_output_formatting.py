@@ -14,6 +14,7 @@ from rag_solution.cli.output import (
     format_operation_result,
     format_table_output,
     print_error,
+    print_panel,
     print_status,
 )
 
@@ -94,3 +95,21 @@ def test_print_status_and_error(capsys: pytest.CaptureFixture[str]) -> None:
     assert "Plain info" in captured.out
     assert "Authentication required" in captured.out
     assert "token missing" in captured.out
+
+
+def test_key_value_and_list_formatters() -> None:
+    formatter = OutputFormatter()
+    rendered = formatter.format_key_value({"is_private": True, "tags": ["rag"], "owner": None, "name": "ml-notes"})
+    assert "Is Private: Yes" in rendered
+    assert "Tags:" in rendered
+    assert "Owner: None" in rendered
+    assert formatter.format_list([]) == "No items to display"
+    assert "ml-notes" in formatter.format_list(["ml-notes"])
+    assert "name: ml-notes" in formatter.format_list([{"name": "ml-notes"}])
+
+
+def test_print_panel(capsys: pytest.CaptureFixture[str]) -> None:
+    print_panel("collection ready", title="Collections")
+    captured = capsys.readouterr()
+    assert "collection ready" in captured.out
+    assert "Collections" in captured.out
