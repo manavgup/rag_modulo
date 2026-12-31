@@ -27,12 +27,17 @@ from rag_solution.core.exceptions import AlreadyExistsError, NotFoundError
 from rag_solution.models.conversation import ConversationMessage, ConversationSession, ConversationSummary
 from rag_solution.schemas.conversation_schema import (
     ConversationMessageInput,
+    ConversationMessageOutput,
     ConversationSessionInput,
     ConversationSessionOutput,
     ConversationSummaryInput,
     ConversationSummaryOutput,
+    MessageRole,
+    MessageType,
     SummarizationStrategy,
 )
+from rag_solution.search.conversation_history import QAPair
+from rag_solution.search.response_schema import SearchResponse
 
 logger = get_logger(__name__)
 
@@ -351,6 +356,86 @@ class ConversationRepository:
     # MESSAGE OPERATIONS
     # ============================================================================
 
+    def _metadata_dict_from_input(self, metadata: Any) -> dict[str, Any]:
+        if not metadata:
+            return {}
+        if isinstance(metadata, dict):
+            return metadata
+        try:
+            return metadata.model_dump()
+        except AttributeError:
+            return dict(metadata)
+
+    def _flush_message(self, message_input: ConversationMessageInput) -> ConversationMessage:
+        """Add a message and flush without committing (for transactional save_turn)."""
+        metadata_dict = self._metadata_dict_from_input(message_input.metadata)
+        message = ConversationMessage(
+            session_id=message_input.session_id,
+            role=message_input.role,
+            message_type=message_input.message_type,
+            content=message_input.content,
+            message_metadata=metadata_dict,
+            token_count=message_input.token_count,
+            execution_time=message_input.execution_time,
+        )
+        self.db.add(message)
+        self.db.flush()
+        self.db.refresh(message)
+        return message
+
+    def save_turn(
+        self,
+        session_id: UUID4,
+        user_message: ConversationMessageInput,
+        result: SearchResponse,
+        *,
+        assistant_metadata_extra: dict[str, Any] | None = None,
+        assistant_token_count: int = 0,
+        assistant_execution_time: float | None = None,
+    ) -> ConversationMessageOutput:
+        """Persist user and assistant messages in one atomic transaction (#906 §9)."""
+        assistant_metadata = result.model_dump(mode="json")
+        if assistant_metadata_extra:
+            assistant_metadata = {**assistant_metadata, **assistant_metadata_extra}
+        try:
+            user_input = user_message.model_copy(update={"session_id": session_id})
+            assistant_input = ConversationMessageInput(
+                session_id=session_id,
+                content=result.answer,
+                role=MessageRole.ASSISTANT,
+                message_type=MessageType.ANSWER,
+                metadata=assistant_metadata,
+                token_count=assistant_token_count,
+                execution_time=assistant_execution_time or result.execution_time or 0.0,
+            )
+            # Own write transaction (read scope already closed before pipeline.run).
+            with self.db.begin():
+                user_row = self._flush_message(user_input)
+                assistant = self._flush_message(assistant_input)
+                # SM-08: guarantee assistant is strictly later than user even on same-ms clocks.
+                if assistant.created_at <= user_row.created_at:
+                    from datetime import timedelta
+
+                    assistant.created_at = user_row.created_at + timedelta(microseconds=1)
+                    self.db.flush()
+            logger.info("Saved conversation turn for session %s (assistant message %s)", session_id, assistant.id)
+            return ConversationMessageOutput.from_db_message(assistant)
+        except IntegrityError as e:
+            error_msg = str(e).lower()
+            logger.error("Integrity error saving conversation turn: %s", e)
+            if "unique" in error_msg or "duplicate" in error_msg:
+                raise AlreadyExistsError(
+                    "message", "Conversation message with this configuration already exists", "duplicate"
+                ) from e
+            if "foreign" in error_msg or "violates foreign key constraint" in error_msg:
+                raise NotFoundError(f"Session not found: {session_id}") from e
+            raise RepositoryError(f"Database constraint violation: {e}") from e
+        except RepositoryError:
+            raise
+        except Exception as e:
+            logger.error("Error saving conversation turn: %s", e)
+            raise RepositoryError(f"Failed to save conversation turn: {e}") from e
+
     def create_message(self, message_input: ConversationMessageInput) -> ConversationMessage:
         """Create a new conversation message.
 
@@ -365,33 +450,8 @@ class ConversationRepository:
             RepositoryError: For other database errors
         """
         try:
-            # Convert MessageMetadata Pydantic object to dictionary for database storage
-            metadata_dict: dict[str, Any] = {}
-            if message_input.metadata:
-                if isinstance(message_input.metadata, dict):
-                    # Already a dictionary, use it directly
-                    metadata_dict = message_input.metadata
-                else:
-                    # Pydantic model - try model_dump (v2) first, fall back to dict() (v1)
-                    try:
-                        metadata_dict = message_input.metadata.model_dump()
-                    except AttributeError:
-                        metadata_dict = dict(message_input.metadata)
-
-            message = ConversationMessage(
-                session_id=message_input.session_id,
-                role=message_input.role,
-                message_type=message_input.message_type,
-                content=message_input.content,
-                message_metadata=metadata_dict,
-                token_count=message_input.token_count,
-                execution_time=message_input.execution_time,
-            )
-
-            self.db.add(message)
+            message = self._flush_message(message_input)
             self.db.commit()
-            self.db.refresh(message)
-
             logger.info(f"Created conversation message: {message.id}")
             return message
 
@@ -448,6 +508,46 @@ class ConversationRepository:
         except Exception as e:
             logger.error(f"Error getting conversation message {message_id}: {e}")
             raise RepositoryError(f"Failed to get conversation message: {e}") from e
+
+    def complete_qa_pairs_newest_first(self, session_id: UUID4, *, limit: int = 1000) -> list[QAPair]:
+        """Return complete user/assistant pairs newest-first (prompt history slice).
+
+        Fetches the newest ``limit`` messages (DESC), then pairs in chronological
+        order within that window so long sessions keep recent turns.
+        """
+        try:
+            newest = (
+                self.db.query(ConversationMessage)
+                .filter(ConversationMessage.session_id == session_id)
+                .order_by(ConversationMessage.created_at.desc())
+                .limit(limit)
+                .all()
+            )
+        except Exception as e:
+            logger.error(f"Error loading messages for session {session_id}: {e}")
+            raise RepositoryError(f"Failed to get conversation messages: {e}") from e
+
+        messages = list(reversed(newest))
+        # SM-08: when created_at ties, UUID id order is not user→assistant safe.
+        # Sort chronologically with USER before ASSISTANT within the same timestamp.
+        role_rank = {MessageRole.USER.value: 0, MessageRole.ASSISTANT.value: 1}
+
+        def _pair_key(message: ConversationMessage) -> tuple:
+            role = message.role.value if isinstance(message.role, MessageRole) else str(message.role)
+            return (message.created_at, role_rank.get(role, 9), str(message.id))
+
+        messages.sort(key=_pair_key)
+        pairs: list[QAPair] = []
+        pending_user: str | None = None
+        for message in messages:
+            role = message.role.value if isinstance(message.role, MessageRole) else str(message.role)
+            if role == MessageRole.USER.value:
+                pending_user = message.content
+            elif role == MessageRole.ASSISTANT.value and pending_user is not None:
+                pairs.append(QAPair(user=pending_user, assistant=message.content))
+                pending_user = None
+        pairs.reverse()
+        return pairs
 
     def get_messages_by_session(
         self, session_id: UUID4, limit: int = 100, offset: int = 0
