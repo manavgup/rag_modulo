@@ -48,6 +48,28 @@ const LightweightCollections: React.FC = () => {
     loadCollections();
   }, []);
 
+  useEffect(() => {
+    const processing = collections.filter(collection => collection.status === 'processing' || collection.status === 'created');
+    if (processing.length === 0) {
+      return;
+    }
+    const intervalId = setInterval(async () => {
+      try {
+        const updated = await apiClient.getCollections();
+        setCollections(updated);
+        updated.forEach(collection => {
+          const previous = collections.find(item => item.id === collection.id);
+          if (previous && previous.status !== 'error' && collection.status === 'error') {
+            addNotification('error', 'Ingestion Failed', collection.errorMessage || `Document ingestion failed for ${collection.name}.`);
+          }
+        });
+      } catch (error) {
+        console.error('Error polling collections:', error);
+      }
+    }, 3000);
+    return () => clearInterval(intervalId);
+  }, [collections, addNotification]);
+
   const handleCollectionCreated = (newCollection: any) => {
     // Modal already created the collection, just add it to the list
     setCollections(prev => [...prev, newCollection]);
@@ -159,6 +181,11 @@ const LightweightCollections: React.FC = () => {
                 </span>
               </div>
             </div>
+            {collection.status === 'error' && (
+              <p className="text-sm text-red-50 mb-4" data-testid="collection-error-message">
+                {collection.errorMessage || 'Document ingestion failed.'}
+              </p>
+            )}
 
             {/* Description */}
             {collection.description && (

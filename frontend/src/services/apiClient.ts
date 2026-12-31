@@ -44,18 +44,19 @@ interface SearchResponse {
   token_warning?: TokenWarning;
 }
 
-interface Collection {
+export interface Collection {
   id: string;
   name: string;
   description?: string;
-  status: 'ready' | 'processing' | 'error' | 'warning' | 'completed';
+  status: 'ready' | 'processing' | 'error' | 'warning' | 'completed' | 'created';
   documents: CollectionDocument[];
   createdAt: Date;
   updatedAt: Date;
   documentCount: number;
+  errorMessage?: string;
 }
 
-interface CollectionDocument {
+export interface CollectionDocument {
   id: string;
   name: string;
   type: string;
@@ -64,6 +65,46 @@ interface CollectionDocument {
   status?: 'ready' | 'processing' | 'error' | 'completed';
   chunks?: number;
   vectorized?: boolean;
+  errorMessage?: string;
+}
+
+export function mapCollectionDocument(file: any, collectionStatus?: string): CollectionDocument {
+  const chunks = file.chunk_count ?? file.chunks ?? 0;
+  let status = file.status as CollectionDocument['status'] | undefined;
+  if (!status) {
+    if (collectionStatus === 'error' && chunks === 0) {
+      status = 'error';
+    } else if (collectionStatus === 'processing' || collectionStatus === 'created') {
+      status = 'processing';
+    } else {
+      status = 'completed';
+    }
+  }
+  return {
+    id: file.id,
+    name: file.filename || file.name,
+    type: file.type || file.file_type || 'unknown',
+    size: file.file_size_bytes ?? file.size ?? 0,
+    uploadedAt: new Date(file.uploaded_at || file.uploadedAt || file.created_at || new Date()),
+    status,
+    chunks,
+    vectorized: file.vectorized || chunks > 0,
+    errorMessage: file.error_message || file.errorMessage
+  };
+}
+
+function mapCollection(collection: any): Collection {
+  return {
+    id: collection.id,
+    name: collection.name,
+    description: collection.description || '',
+    status: collection.status || 'ready',
+    documents: (collection.files || []).map((file: any) => mapCollectionDocument(file, collection.status)),
+    createdAt: new Date(collection.created_at || collection.createdAt),
+    updatedAt: new Date(collection.updated_at || collection.updatedAt),
+    documentCount: (collection.files || []).length,
+    errorMessage: collection.error_message || collection.errorMessage
+  };
 }
 
 interface User {
@@ -339,49 +380,12 @@ class ApiClient {
   // Collections API
   async getCollections(): Promise<Collection[]> {
     const response: AxiosResponse<any[]> = await this.client.get('/api/collections');
-    return response.data.map(collection => ({
-      id: collection.id,
-      name: collection.name,
-      description: collection.description || '',
-      status: collection.status || 'ready',
-      documents: (collection.files || []).map((file: any) => ({
-        id: file.id,
-        name: file.filename || file.name,
-        type: file.type || 'unknown',
-        size: file.file_size_bytes ?? file.size ?? 0,
-        uploadedAt: new Date(file.uploaded_at || file.uploadedAt || new Date()),
-        status: file.status || 'ready',
-        chunks: file.chunk_count ?? file.chunks ?? 0,
-        vectorized: file.vectorized || false
-      })),
-      createdAt: new Date(collection.created_at || collection.createdAt),
-      updatedAt: new Date(collection.updated_at || collection.updatedAt),
-      documentCount: (collection.files || []).length
-    }));
+    return response.data.map(collection => mapCollection(collection));
   }
 
   async getCollection(id: string): Promise<Collection> {
     const response: AxiosResponse<any> = await this.client.get(`/api/collections/${id}`);
-    const collection = response.data;
-    return {
-      id: collection.id,
-      name: collection.name,
-      description: collection.description || '',
-      status: collection.status || 'ready',
-      documents: (collection.files || []).map((file: any) => ({
-        id: file.id,
-        name: file.filename || file.name,
-        type: file.type || 'unknown',
-        size: file.file_size_bytes ?? file.size ?? 0,
-        uploadedAt: new Date(file.uploaded_at || file.uploadedAt || new Date()),
-        status: file.status || 'ready',
-        chunks: file.chunk_count ?? file.chunks ?? 0,
-        vectorized: file.vectorized || false
-      })),
-      createdAt: new Date(collection.created_at || collection.createdAt),
-      updatedAt: new Date(collection.updated_at || collection.updatedAt),
-      documentCount: (collection.files || []).length
-    };
+    return mapCollection(response.data);
   }
 
   async createCollection(data: { name: string; description?: string; is_private?: boolean }): Promise<Collection> {
@@ -390,26 +394,7 @@ class ApiClient {
       is_private: data.is_private ?? false
     };
     const response: AxiosResponse<any> = await this.client.post('/api/collections', payload);
-    const collection = response.data;
-    return {
-      id: collection.id,
-      name: collection.name,
-      description: collection.description || '',
-      status: collection.status || 'ready',
-      documents: (collection.files || []).map((file: any) => ({
-        id: file.id,
-        name: file.filename || file.name,
-        type: file.type || 'unknown',
-        size: file.file_size_bytes ?? file.size ?? 0,
-        uploadedAt: new Date(file.uploaded_at || file.uploadedAt || new Date()),
-        status: file.status || 'ready',
-        chunks: file.chunk_count ?? file.chunks ?? 0,
-        vectorized: file.vectorized || false
-      })),
-      createdAt: new Date(collection.created_at || collection.createdAt),
-      updatedAt: new Date(collection.updated_at || collection.updatedAt),
-      documentCount: (collection.files || []).length
-    };
+    return mapCollection(response.data);
   }
 
   async createCollectionWithFiles(data: { name: string; is_private: boolean; files: File[] }): Promise<Collection> {
@@ -427,26 +412,7 @@ class ApiClient {
       },
     });
 
-    const collection = response.data;
-    return {
-      id: collection.id,
-      name: collection.name,
-      description: collection.description || '',
-      status: collection.status || 'ready',
-      documents: (collection.files || []).map((file: any) => ({
-        id: file.id,
-        name: file.filename || file.name,
-        type: file.type || 'unknown',
-        size: file.file_size_bytes ?? file.size ?? 0,
-        uploadedAt: new Date(file.uploaded_at || file.uploadedAt || new Date()),
-        status: file.status || 'ready',
-        chunks: file.chunk_count ?? file.chunks ?? 0,
-        vectorized: file.vectorized || false
-      })),
-      createdAt: new Date(collection.created_at || collection.createdAt),
-      updatedAt: new Date(collection.updated_at || collection.updatedAt),
-      documentCount: (collection.files || []).length
-    };
+    return mapCollection(response.data);
   }
 
   async deleteCollection(id: string): Promise<void> {
@@ -490,16 +456,7 @@ class ApiClient {
       }
     );
 
-    return response.data.map((file: any) => ({
-      id: file.id,
-      name: file.filename || file.name,
-      type: file.type || 'unknown',
-      size: file.size || 0,
-      uploadedAt: new Date(file.uploaded_at || file.uploadedAt || new Date()),
-      status: file.status || 'ready',
-      chunks: file.chunks || 0,
-      vectorized: file.vectorized || false
-    }));
+    return response.data.map((file: any) => mapCollectionDocument(file, 'processing'));
   }
 
   async deleteDocument(collectionId: string, documentId: string): Promise<void> {
