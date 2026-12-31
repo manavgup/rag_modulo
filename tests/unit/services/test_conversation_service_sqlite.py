@@ -134,6 +134,10 @@ async def test_add_and_get_messages_enforce_owner(db: Session) -> None:
 
     owned = await service.get_messages(created.id, user.id)
     assert [row.content for row in owned] == [message.content]
+    empty = await service.create_session(
+        ConversationSessionInput(user_id=user.id, collection_id=collection.id, session_name="Empty")
+    )
+    assert await service.get_messages(empty.id, user.id) == []
 
 
 @pytest.mark.asyncio
