@@ -1,6 +1,6 @@
 # Podcast generation — target architecture and acceptance contract (draft)
 
-**Status:** Proposed for review; no production edits.  
+**Status:** Target spec, not fully implemented. Current podcast generation still exists; this document describes the intended contract.  
 **Baseline:** RAG Modulo main [3646d15](https://github.com/manavgup/rag_modulo/tree/3646d15a1ad7b4bc5b05add81e5c1df2c8848a35), inspected 2026-12-30.  
 **Recommended destination:** `docs/specs/podcast-target-architecture.md` in a separate spec-only PR.
 

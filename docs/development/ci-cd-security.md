@@ -414,4 +414,4 @@ Security metrics available:
 
 ---
 
-**Next**: [CI/CD Testing Strategy](ci-cd-testing-strategy.md) | **Previous**: [Lint Matrix Strategy](ci-cd-lint-matrix.md)
+**Next**: [CI/CD Testing Strategy](../testing/index.md) | **Previous**: [Lint Matrix Strategy](./cicd/lint-matrix.md)
