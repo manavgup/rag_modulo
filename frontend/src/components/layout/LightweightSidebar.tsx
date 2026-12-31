@@ -127,19 +127,19 @@ const LightweightSidebar: React.FC<LightweightSidebarProps> = ({ isExpanded, onC
     },
     {
       id: 'agents',
-      label: 'Agents',
+      label: 'Agents (Prototype)',
       icon: UserIcon,
       path: '/agents',
     },
     {
       id: 'workflows',
-      label: 'Workflows',
+      label: 'Workflows (Prototype)',
       icon: CogIcon,
       path: '/workflows',
     },
     {
       id: 'analytics',
-      label: 'Analytics',
+      label: 'Analytics (Prototype)',
       icon: ChartBarIcon,
       path: '/analytics',
     },

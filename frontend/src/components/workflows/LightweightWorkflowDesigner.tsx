@@ -16,6 +16,7 @@ import {
   Square3Stack3DIcon,
 } from '@heroicons/react/24/outline';
 import { useNotification } from '../../contexts/NotificationContext';
+import PrototypeBanner from '../common/PrototypeBanner';
 
 interface WorkflowNode {
   id: string;
@@ -346,7 +347,11 @@ const LightweightWorkflowDesigner: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-10 flex">
+    <div className="min-h-screen bg-gray-10 flex flex-col">
+      <div className="px-4 pt-4">
+        <PrototypeBanner />
+      </div>
+      <div className="flex flex-1 min-h-0">
       {/* Sidebar - Toolbox */}
       <div className="w-64 bg-white border-r border-gray-20 p-4">
         <h2 className="text-lg font-semibold text-gray-100 mb-4">Workflow Toolbox</h2>
@@ -709,6 +714,7 @@ const LightweightWorkflowDesigner: React.FC = () => {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };
