@@ -1,0 +1,4 @@
+tests.unit.cli.test_cli_user_commands::test_users_list_prints_users #1100
+tests.unit.cli.test_cli_user_commands::test_users_create_succeeds #1101
+tests.unit.cli.test_cli_user_commands::test_users_show_uuid_contract #1098
+tests.unit.cli.test_cli_user_commands::test_users_show_requires_login_exit_2 #1077
