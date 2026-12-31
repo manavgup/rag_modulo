@@ -144,3 +144,29 @@ def test_missing_podcast_is_404_and_invalid_id_is_422(api: tuple[TestClient, obj
     assert invalid_script.status_code == 422
     invalid_audio = client.post("/api/podcasts/script-to-audio", json={}, headers=headers)
     assert invalid_audio.status_code == 422
+
+    missing_audio = client.get(f"/api/podcasts/{uuid4()}/audio", headers=headers)
+    assert missing_audio.status_code == 404
+    bad_voice = client.get("/api/podcasts/voice-preview/not-a-voice", headers=headers)
+    assert bad_voice.status_code == 400
+
+
+@pytest.mark.xfail(strict=True, reason="bug: #1131")
+def test_missing_transcript_is_404(api: tuple[TestClient, object, object, object]) -> None:
+    client, owner_id, _stranger, _collection = api
+    missing_transcript = client.get(
+        f"/api/podcasts/{uuid4()}/transcript/download",
+        headers={"X-Test-User-Id": str(owner_id)},
+    )
+    assert missing_transcript.status_code == 404
+
+
+def test_range_header_parser_accepts_valid_ranges_and_rejects_invalid_ones() -> None:
+    from rag_solution.router.podcast_router import _parse_range_header
+
+    assert _parse_range_header("bytes=0-3", 10) == (0, 3)
+    assert _parse_range_header("bytes=4-", 10) == (4, 9)
+    assert _parse_range_header("bytes=-3", 10) == (7, 9)
+    assert _parse_range_header("items=0-1", 10) is None
+    assert _parse_range_header("bytes=9-2", 10) is None
+    assert _parse_range_header("bytes=abc-1", 10) is None
