@@ -1,0 +1,1 @@
+"""Target-architecture acceptance tests that exercise the shared pipeline (integration tier)."""

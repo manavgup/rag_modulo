@@ -164,7 +164,6 @@ class TestConversationFlow:
         h.chat(old)
         h.model.generate_text.return_value = "RECENT_ANSWER_TOKEN"
         h.chat("RECENT_QUESTION_TOKEN")
-        h.model.generate_text.return_value = "Final visible answer."
 
         def generate(*, prompt: str, **_: object) -> str:
             if "Rewritten search query:" in prompt:
