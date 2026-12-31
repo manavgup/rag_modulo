@@ -18,7 +18,7 @@ dependencies = [
     "pymilvus>=2.4.4",
     "scikit-learn>=1.5.1",
     "weaviate-client>=4.6.0",
-    "SQLAlchemy>=2.0.31",
+    "SQLAlchemy>=2.1.10",
     "psycopg2-binary>=2.9.13",
     "python-multipart",
     "pandas>=2.2.3",

@@ -85,10 +85,10 @@ def test_locked_platform_selection(
 
 def test_actual_hosted_sqlalchemy_drift_is_rejected(lock: dict) -> None:
     expected = expected_main_packages(lock, default_environment())
-    assert expected["sqlalchemy"] == "2.0.36"
+    assert expected["sqlalchemy"] == "2.1.10"
     assert expected["psycopg2-binary"] == "2.9.13"
-    with pytest.raises(ValueError, match=r"sqlalchemy: expected 2\.0\.36, installed 2\.1\.10"):
-        verify_versions(expected, {**expected, "sqlalchemy": "2.1.10"})
+    with pytest.raises(ValueError, match=r"sqlalchemy: expected 2\.1\.10, installed 2\.0\.36"):
+        verify_versions(expected, {**expected, "sqlalchemy": "2.0.36"})
 
 
 def test_unlocked_runtime_package_and_missing_dependency_rejected(lock: dict) -> None:
