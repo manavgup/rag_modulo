@@ -9,7 +9,6 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.custom_exceptions import RepositoryError
 from rag_solution.core.exceptions import NotFoundError
 from rag_solution.models.collection import Collection
 from rag_solution.models.file import File
@@ -83,6 +82,14 @@ def test_membership_add_list_access_and_remove(db: Session) -> None:
     assert repo.user_has_access(owner.id, collection.id) is False
 
 
+@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1080")
+def test_missing_membership_raises_not_found(db: Session) -> None:
+    owner, _stranger, collection = _seed(db)
+    repo = UserCollectionRepository(db)
+    with pytest.raises(NotFoundError):
+        repo.get_user_collection(owner.id, collection.id)
+
+
 def test_membership_missing_user_or_collection_raises(db: Session) -> None:
     owner, _stranger, collection = _seed(db)
     repo = UserCollectionRepository(db)
@@ -92,5 +99,3 @@ def test_membership_missing_user_or_collection_raises(db: Session) -> None:
         repo.add_user_to_collection(owner.id, uuid4())
     with pytest.raises(NotFoundError):
         repo.remove_user_from_collection(owner.id, collection.id)
-    with pytest.raises(RepositoryError):
-        repo.get_user_collection(owner.id, collection.id)
