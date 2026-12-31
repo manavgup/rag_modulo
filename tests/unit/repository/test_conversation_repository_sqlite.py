@@ -40,6 +40,7 @@ def db() -> Iterator[Session]:
     @event.listens_for(engine, "connect")
     def _fk(dbapi_connection, _record) -> None:
         dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
     for table in (
         LLMProvider.__table__,
         LLMModel.__table__,
@@ -107,6 +108,15 @@ def test_session_and_message_round_trip(db: Session) -> None:
     assert repo.delete_session(created.id) is True
     with pytest.raises(NotFoundError):
         repo.get_session_by_id(created.id)
+
+
+def test_create_session_missing_user_raises_not_found(db: Session) -> None:
+    _user, collection = _seed(db)
+    repo = ConversationRepository(db)
+    with pytest.raises(NotFoundError):
+        repo.create_session(
+            ConversationSessionInput(user_id=uuid4(), collection_id=collection.id, session_name="Orphan")
+        )
 
 
 def test_missing_session_and_message_raise(db: Session) -> None:
