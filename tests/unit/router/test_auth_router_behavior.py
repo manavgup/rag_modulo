@@ -72,6 +72,10 @@ def test_check_auth_and_session_require_valid_bearer(client: TestClient) -> None
     assert session.json()["authenticated"] is True
     assert session.json()["user"]["email"] == "user@example.com"
 
+    missing_session = client.get("/api/auth/session")
+    assert missing_session.status_code == 200
+    assert missing_session.json()["authenticated"] is False
+
     expired = jwt.encode(
         {"sub": "ibm-user", "exp": datetime.now(UTC) - timedelta(minutes=1)},
         get_settings().jwt_secret_key,
