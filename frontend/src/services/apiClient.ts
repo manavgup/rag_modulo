@@ -323,7 +323,9 @@ class ApiClient {
       (error) => {
         if (error.response?.status === 401) {
           localStorage.removeItem('access_token');
-          window.location.href = '/login';
+          if (window.location.pathname !== '/login') {
+            window.location.href = '/login';
+          }
         }
         return Promise.reject(error);
       }
@@ -511,6 +513,16 @@ class ApiClient {
       `/api/collections/${collectionId}/documents/${encodeURIComponent(documentId)}/content`,
       {
         params: page ? { page } : undefined,
+        responseType: 'blob',
+      }
+    );
+    return response.data as Blob;
+  }
+
+  async downloadCollectionFile(collectionId: string, filename: string): Promise<Blob> {
+    const response = await this.client.get(
+      `/api/collections/${collectionId}/files/${encodeURIComponent(filename)}/download`,
+      {
         responseType: 'blob',
       }
     );
