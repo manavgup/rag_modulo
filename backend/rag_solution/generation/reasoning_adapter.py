@@ -43,7 +43,9 @@ class ReasoningAdapter:
         del profile  # profile reserved for future provider-specific parsing
         content = (raw.content or "").strip()
         if mode == GenerationMode.deep and raw.reasoning_content:
-            # Native channel already separated; answer is content only.
+            # SM-03: exhausted thinking with empty content is a generation error, not a blank answer.
+            if not content:
+                raise ValueError("Model exhausted thinking budget with empty answer")
             return content
         if thinking_channel_incomplete(content):
             raise ValueError("Model output contains incomplete thinking channel")
