@@ -290,6 +290,7 @@ async def create_collection_with_documents(  # pylint: disable=too-many-argument
 )
 def get_collection(
     collection_id: UUID4,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> CollectionOutput:
@@ -307,12 +308,21 @@ def get_collection(
         HTTPException: If collection not found
     """
     try:
+        if not request or not hasattr(request.state, "user"):
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        user_id = request.state.user.get("uuid")
+        if not user_id:
+            raise HTTPException(status_code=401, detail="User not authenticated")
+        user_uuid = user_id if isinstance(user_id, UUID) else UUID(str(user_id))
+        UserCollectionService(db).verify_user_access(user_uuid, collection_id)
         service = CollectionService(db, settings)
         collection = service.get_collection(collection_id)
         return collection
     except HTTPException as e:
         # Propagate the HTTPException (e.g., 404 for not found)
         raise e
+    except (NotFoundError, ServiceNotFoundError) as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
     except Exception as e:
         logger.error("Error getting collection: %s", str(e))
         raise HTTPException(status_code=500, detail="Internal server error") from e
@@ -769,6 +779,9 @@ async def upload_documents_to_collection(
     try:
         collection_service = CollectionService(db, settings)
 
+        user_uuid = user_id if isinstance(user_id, UUID) else UUID(str(user_id))
+        UserCollectionService(db).verify_user_access(user_uuid, collection_id)
+
         # Verify collection exists
         collection = collection_service.get_collection(collection_id)
 
@@ -787,7 +800,7 @@ async def upload_documents_to_collection(
     except ValidationError as e:
         logger.error("Validation error uploading documents: %s", str(e))
         raise HTTPException(status_code=400, detail=str(e)) from e
-    except NotFoundError as e:
+    except (NotFoundError, ServiceNotFoundError) as e:
         logger.error("Not found error uploading documents: %s", str(e))
         raise HTTPException(status_code=404, detail=str(e)) from e
     except Exception as e:

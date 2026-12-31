@@ -28,7 +28,13 @@ from core.logging_utils import get_logger
 from rag_solution.core.exceptions import AlreadyExistsError
 from rag_solution.data_ingestion.ingestion import DocumentStore
 from rag_solution.repository.collection_repository import CollectionRepository
-from rag_solution.schemas.collection_schema import CollectionInput, CollectionOutput, CollectionStatus, FileInfo
+from rag_solution.schemas.collection_schema import (
+    CollectionInput,
+    CollectionOutput,
+    CollectionStatus,
+    FileInfo,
+    collection_error_from_files,
+)
 from rag_solution.schemas.file_schema import FileOutput
 from rag_solution.schemas.llm_parameters_schema import LLMParametersInput
 from rag_solution.schemas.prompt_template_schema import PromptTemplateOutput, PromptTemplateType
@@ -171,6 +177,8 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
                         file_size_bytes=file_info.file_size_bytes,
                         chunk_count=0,
                         document_id=file_info.document_id,
+                        status=file_info.status,
+                        error_message=file_info.error_message,
                     )
                     for file_info in collection.files
                 ]
@@ -184,6 +192,7 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
                     files=enriched_files,
                     user_ids=collection.user_ids,
                     status=collection.status,
+                    error_message=collection_error_from_files(collection.status, enriched_files),
                 )
 
             # OPTIMIZATION: Batch query all document chunk counts at once
@@ -203,6 +212,8 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
                         file_size_bytes=file_info.file_size_bytes,
                         chunk_count=chunk_count,
                         document_id=file_info.document_id,
+                        status=file_info.status,
+                        error_message=file_info.error_message,
                     )
                 )
 
@@ -217,6 +228,7 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
                 files=enriched_files,
                 user_ids=collection.user_ids,
                 status=collection.status,
+                error_message=collection_error_from_files(collection.status, enriched_files),
             )
         except Exception as e:
             logger.warning(
@@ -444,7 +456,7 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
 
             logger.info("Collection with documents created successfully: %s", collection.id)
 
-            return collection
+            return self.get_collection(collection.id)
         except (ValueError, KeyError, AttributeError) as e:
             # Delete from vector database if it was created
             if collection:
@@ -480,6 +492,7 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
             CollectionProcessingError: For other processing errors
         """
         try:
+            self.file_management_service.set_ingestion_state(collection_id, document_ids, "processing")
             # Process documents into vector store
             processed_documents = await self._process_and_ingest_documents(
                 file_paths, vector_db_name, document_ids, collection_id
@@ -493,9 +506,11 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
 
             # Generate questions from processed documents
             await self._generate_collection_questions(document_texts, collection_id, user_id)
+            self.file_management_service.set_ingestion_state(collection_id, document_ids, "completed")
 
-        except (DocumentIngestionError, EmptyDocumentError, QuestionGenerationError):
+        except (DocumentIngestionError, EmptyDocumentError, QuestionGenerationError) as e:
             # These exceptions already have proper collection status updates
+            self.file_management_service.set_ingestion_state(collection_id, document_ids, "error", str(e))
             raise
         except (ValueError, KeyError, AttributeError) as e:
             logger.error(
@@ -504,6 +519,7 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
                 str(e),
             )
             self.update_collection_status(collection_id, CollectionStatus.ERROR)
+            self.file_management_service.set_ingestion_state(collection_id, document_ids, "error", str(e))
             raise CollectionProcessingError(
                 collection_id=str(collection_id),
                 stage="processing",
@@ -514,6 +530,7 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
             # Never leave a collection in PROCESSING after its background task dies.
             logger.error("Processing failed for collection %s: %s", str(collection_id), str(e))
             self.update_collection_status(collection_id, CollectionStatus.ERROR)
+            self.file_management_service.set_ingestion_state(collection_id, document_ids, "error", str(e))
             raise
 
     async def _process_and_ingest_documents(
@@ -812,6 +829,7 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
 
             # Update collection status to PROCESSING
             self.update_collection_status(collection_id, CollectionStatus.PROCESSING)
+            self.file_management_service.set_ingestion_state(collection_id, document_ids, "processing")
 
             # Process documents and generate questions as a background task
             background_tasks.add_task(
