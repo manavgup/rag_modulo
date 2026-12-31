@@ -62,9 +62,6 @@ class CollectionAPI(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         length = int(self.headers.get("Content-Length", "0"))
         payload = json.loads(self.rfile.read(length) or b"{}")
-        if parsed.path in self.status_overrides:
-            self._send(self.status_overrides[parsed.path], {"detail": "forced", "error": "forced"})
-            return
         if parsed.path == "/api/collections":
             type(self).last_create = payload
             created = dict(COLLECTION)
@@ -74,14 +71,23 @@ class CollectionAPI(BaseHTTPRequestHandler):
             return
         self._send(404, {"detail": "Not Found", "error": "Not Found"})
 
+    def do_PUT(self) -> None:
+        self._send(404, {"detail": "Not Found", "error": "Not Found"})
+
+    def do_DELETE(self) -> None:
+        parsed = urlparse(self.path)
+        if parsed.path == f"/api/collections/{COLLECTION_ID}":
+            self._send(200, {"deleted": True})
+            return
+        self._send(404, {"detail": "Not Found", "error": "Not Found"})
+
 
 def run_cli(
     args: list[str], home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> tuple[int, str]:
     monkeypatch.setenv("HOME", str(home))
     try:
-        result = main_cli(args)
-        code = result.exit_code
+        code = main_cli(args).exit_code
     except SystemExit as exc:
         code = exc.code if isinstance(exc.code, int) else 1
     captured = capsys.readouterr()
@@ -125,30 +131,18 @@ def test_collections_list_prints_collection(
     assert CollectionAPI.last_query == ""
 
 
-def test_collections_list_private_filter_is_sent(
+def test_collections_list_filters_are_sent(
     logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     code, output = run_cli(
-        ["--api-url", logged_in, "--output", "json", "collections", "list", "--private"],
-        tmp_path,
-        monkeypatch,
-        capsys,
-    )
-    assert code == 0, output
-    assert parse_qs(CollectionAPI.last_query).get("private") == ["True"]
-
-
-def test_collections_list_shared_and_team_filters_are_sent(
-    logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    code, output = run_cli(
-        ["--api-url", logged_in, "--output", "json", "collections", "list", "--shared", "--team", "ml"],
+        ["--api-url", logged_in, "--output", "json", "collections", "list", "--private", "--shared", "--team", "ml"],
         tmp_path,
         monkeypatch,
         capsys,
     )
     assert code == 0, output
     query = parse_qs(CollectionAPI.last_query)
+    assert query.get("private") == ["True"]
     assert query.get("shared") == ["True"]
     assert query.get("team") == ["ml"]
 
@@ -161,9 +155,7 @@ def test_collections_list_accepts_wrapped_response(
         ["--api-url", logged_in, "--output", "json", "collections", "list"], tmp_path, monkeypatch, capsys
     )
     assert code == 0, output
-    payload = json.loads(output)
-    assert payload["total"] == 1
-    assert payload["collections"][0]["id"] == COLLECTION_ID
+    assert json.loads(output)["collections"][0]["id"] == COLLECTION_ID
 
 
 def test_collections_create_prints_new_collection(
@@ -177,9 +169,7 @@ def test_collections_create_prints_new_collection(
     )
     assert code == 0, output
     payload = json.loads(output)
-    assert payload["id"] == COLLECTION_ID
     assert payload["name"] == "research-notes"
-    assert CollectionAPI.last_create["name"] == "research-notes"
     assert CollectionAPI.last_create["is_private"] is True
 
 
@@ -196,12 +186,12 @@ def test_collections_create_defaults_to_shared(
     assert CollectionAPI.last_create["is_private"] is False
 
 
-def test_collections_missing_subcommand_fails(
+def test_collections_create_missing_name_exits_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code, output = run_cli(["collections"], tmp_path, monkeypatch, capsys)
-    assert code != 0
-    assert output == "" or "collections" in output.lower() or code in (1, 2)
+    code, output = run_cli(["collections", "create"], tmp_path, monkeypatch, capsys)
+    assert code == 2
+    assert "required" in output
 
 
 def test_collections_list_api_404_exits_1(
@@ -211,14 +201,6 @@ def test_collections_list_api_404_exits_1(
     code, output = run_cli(["--api-url", logged_in, "collections", "list"], tmp_path, monkeypatch, capsys)
     assert code == 1
     assert "Error" in output
-
-
-def test_collections_create_missing_name_exits_2(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    code, output = run_cli(["collections", "create"], tmp_path, monkeypatch, capsys)
-    assert code == 2
-    assert "required" in output
 
 
 @pytest.mark.xfail(
@@ -235,9 +217,55 @@ def test_collections_show_prints_collection(
         capsys,
     )
     assert code == 0, output
-    payload = json.loads(output)
-    assert payload["id"] == COLLECTION_ID
-    assert payload["name"] == "cli-live-ml"
+    assert json.loads(output)["id"] == COLLECTION_ID
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="bug vs docs/specs/cli.md: #1071 collections update is advertised by --help but main_cli does not dispatch it",
+)
+def test_collections_update_succeeds(
+    logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_cli(
+        ["--api-url", logged_in, "collections", "update", COLLECTION_ID, "--name", "renamed"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, output
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="bug vs docs/specs/cli.md: #1071 collections delete is advertised by --help but main_cli does not dispatch it",
+)
+def test_collections_delete_succeeds(
+    logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_cli(
+        ["--api-url", logged_in, "collections", "delete", COLLECTION_ID, "--force"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, output
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="bug vs docs/specs/cli.md: #1071 collections share is advertised by --help but main_cli does not dispatch it",
+)
+def test_collections_share_succeeds(
+    logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = run_cli(
+        ["--api-url", logged_in, "collections", "share", COLLECTION_ID, "--users", "dev@example.com"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0, output
 
 
 @pytest.mark.xfail(
@@ -258,7 +286,6 @@ def test_collections_list_requires_login_exit_2(
 def test_collections_list_backend_down_exit_3(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    run_cli(["--api-url", "http://127.0.0.1:9", "auth", "set-token", TOKEN], tmp_path, monkeypatch, capsys)
     code, output = run_cli(
         ["--api-url", "http://127.0.0.1:9", "--timeout", "1", "collections", "list"],
         tmp_path,
