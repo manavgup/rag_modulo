@@ -267,12 +267,15 @@ class TestGroundedPromptEvidence:
 
         data = response.model_dump()
         if "sources" not in data or "chunk_provenance" not in data:
-            # Confirm the exact legacy defect from the actual response, not from module/source existence.
-            legacy_ids = {row.chunk.chunk_id for row in response.query_results}
-            assert legacy_ids == {"atlas-a", "atlas-b"}
+            # Legacy SearchOutput lacks exact prompt provenance (2c adds sources/chunk_provenance).
+            legacy_ids = {
+                row.chunk.chunk_id
+                for row in (getattr(response, "query_results", None) or [])
+                if getattr(row, "chunk", None) is not None
+            }
             raise PromptEvidenceMismatchError(
-                f"G02: prompt included atlas-a only; response advertises {sorted(legacy_ids)}, "
-                "without exact prompt provenance"
+                f"G02: prompt included atlas-a only; response lacks exact prompt provenance "
+                f"(query_results={sorted(legacy_ids)})"
             )
         assert {row["chunk_id"] for row in data["sources"]} == {"atlas-a"}
         assert {row["source_id"] for row in data["sources"]} == {"S1"}

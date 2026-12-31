@@ -118,12 +118,19 @@ def mock_pipeline_stage_methods(search_service, sample_query_results, test_pipel
         return_value=(test_pipeline_id, mock_llm_params, mock_provider_obj)
     )
 
-    mock_rag_template = Mock()
-    mock_rag_template.format = Mock(return_value="formatted prompt")
+    mock_rag_template = Mock(template_format="C:{context}\nQ:{question}")
     search_service.pipeline_service._get_templates = Mock(return_value=(mock_rag_template, None))
 
     search_service.pipeline_service._format_context = Mock(return_value="formatted context")
-    search_service.pipeline_service._generate_answer = Mock(return_value="Machine learning is a branch of AI.")
+    # 2b generation_stage calls provider.generate_text (not _generate_answer).
+    mock_provider_obj.generate_text = Mock(return_value="Machine learning is a branch of AI.")
+    search_service.pipeline_service.settings = Mock(
+        search_model_profile="local_fixture",
+        max_context_length=2048,
+        rag_prompt_template="C:{context}\nQ:{question}",
+        number_of_results=10,
+        rag_debug_write_files=False,
+    )
 
     return search_service
 

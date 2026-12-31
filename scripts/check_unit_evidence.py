@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-MINIMUM_PASSES = 2316
+MINIMUM_PASSES = 2323
 DEPRECATION = "tests.unit.services.test_conversation_service_deprecation"
 PERFORMANCE = "tests.unit.services.test_conversation_service_performance"
 # Spec acceptance xfails (docs/specs/search-target-architecture.md, PR #906).
@@ -77,22 +77,6 @@ KNOWN_SKIPS = {
         "test_provider_failure_does_not_return_successful_answer",
     ),
     (
-        "tests.unit.spec.test_search_simple_architecture.TestGrounding",
-        "test_empty_retrieval_returns_without_answer_generation",
-    ),
-    (
-        "tests.unit.spec.test_search_simple_architecture.TestPromptBudget",
-        "test_final_prompt_fits_context_and_does_not_split_oversized_chunk",
-    ),
-    (
-        "tests.unit.spec.test_search_simple_architecture.TestPromptBudget",
-        "test_retrieved_but_no_chunk_fits_returns_no_evidence_without_generation",
-    ),
-    (
-        "tests.unit.spec.test_search_simple_architecture.TestReasoningMode",
-        "test_closed_native_thinking_is_stripped_from_answer",
-    ),
-    (
         "tests.unit.spec.test_search_simple_architecture.TestReasoningMode",
         "test_deep_mode_on_unsupported_profile_returns_explicit_422",
     ),
@@ -113,20 +97,12 @@ KNOWN_SKIPS = {
         "test_default_fast_does_not_invoke_legacy_chain_for_complex_question",
     ),
     (
-        "tests.unit.spec.test_chain_of_thought_target_architecture.TestReasoningPersistence",
-        "test_closed_thinking_not_exposed_or_persisted_in_chat",
-    ),
-    (
         "tests.unit.spec.test_conversation_target_architecture.TestConversationCompanion",
         "test_requested_deep_mode_chat_rejects_unsupported_profile_before_side_effect",
     ),
     (
         "tests.unit.spec.test_structured_output_removal.TestStructuredRemovalCompanion",
         "test_historical_structured_metadata_not_returned_but_sources_preserved",
-    ),
-    (
-        "tests.unit.spec.test_structured_output_removal.TestStructuredRemovalCompanion",
-        "test_legacy_structured_mode_does_not_invoke_separate_generation_path",
     ),
 }
 
