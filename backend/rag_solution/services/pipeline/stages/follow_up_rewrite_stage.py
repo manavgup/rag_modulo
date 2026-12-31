@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from core.logging_utils import get_logger
@@ -14,10 +15,29 @@ if TYPE_CHECKING:
 logger = get_logger("services.pipeline.stages.follow_up_rewrite")
 
 _REWRITE_SYSTEM = (
-    "Rewrite the latest user follow-up into one self-contained search question. "
-    "Use prior user messages for entities and years. "
-    "Return only the question text — no preamble, no answers, and no dollar amounts or figures."
+    "Rewrite the Follow-up into one self-contained search question. "
+    "Use prior User messages for entities and years. "
+    "Output only that question — no preamble, no answers, and no dollar amounts or figures. "
+    "Do not copy the Follow-up text unchanged."
 )
+
+# Worked example keeps user turns only (INV-18c) and shows the required expansion (INV-18d).
+_REWRITE_EXAMPLE = (
+    "Example:\n"
+    "Conversation:\n"
+    "User: What was IBM's total revenue for 2025 in millions of dollars?\n"
+    "Follow-up: And the year before?\n"
+    "Rewritten search query: What was IBM's total revenue for 2024 in millions of dollars?"
+)
+
+_RETRY_SYSTEM = (
+    "Your previous output copied the Follow-up unchanged. "
+    "Expand it into one self-contained search question using prior User messages "
+    "(entities and years). Output only that question — no preamble, no answers, "
+    "no dollar amounts, and do not repeat the Follow-up text."
+)
+
+_NORMALIZE_RE = re.compile(r"[\W_]+", re.UNICODE)
 
 
 class FollowUpRewriteStage(BaseStage):  # pylint: disable=too-few-public-methods
@@ -36,23 +56,29 @@ class FollowUpRewriteStage(BaseStage):  # pylint: disable=too-few-public-methods
             return StageResult(success=True, context=context)
 
         try:
-            rewritten = self._rewrite_with_model(context.search_input.question, history, context)
-            context.rewritten_query = rewritten.strip() or context.search_input.question
-            logger.info("Follow-up rewrite: %r -> %r", context.search_input.question, context.rewritten_query)
+            question = context.search_input.question
+            rewritten = self._rewrite_with_model(question, history, context, retry=False)
+            if self._is_echo(question, rewritten):
+                logger.info("Follow-up rewrite echoed input; retrying once with stricter prompt")
+                rewritten = self._rewrite_with_model(question, history, context, retry=True)
+            context.rewritten_query = rewritten.strip() or question
+            logger.info("Follow-up rewrite: %r -> %r", question, context.rewritten_query)
             return StageResult(success=True, context=context)
         except Exception as exc:  # pylint: disable=broad-exception-caught
             return await self._handle_error(context, exc)
 
-    def _rewrite_with_model(self, question: str, history: list, context: SearchContext) -> str:
-        """One LLM rewrite call with history + follow-up. No text heuristics."""
+    def _rewrite_with_model(self, question: str, history: list, context: SearchContext, *, retry: bool) -> str:
+        """One LLM rewrite call with history + follow-up. No text heuristics for detection."""
         # Prefer an injectable rewriter (acceptance harness / tests).
         rewriter = getattr(self.pipeline_service, "query_rewriter", None)
         rewrite_fn = getattr(rewriter, "rewrite", None) if rewriter is not None else None
-        prompt = self._rewrite_prompt(question, history)
+        prompt = self._rewrite_prompt(question, history, retry=retry)
+        logger.info("Follow-up rewrite prompt (%s):\n%s", "retry" if retry else "initial", prompt)
 
         # Production path: if rewriter is the no-op SimpleQueryRewriter, call the generation provider.
         if rewrite_fn is not None and not self._is_noop_rewriter(rewriter):
             text = str(rewrite_fn(prompt) or question)
+            logger.info("Follow-up rewrite raw model output (%s): %r", "retry" if retry else "initial", text)
             return self._clean_rewrite(text) or question
 
         if not context.pipeline_id:
@@ -72,6 +98,7 @@ class FollowUpRewriteStage(BaseStage):  # pylint: disable=too-few-public-methods
         )
         # SM-03: unwrap ProviderCompletion so reasoning_content never enters retrieval.
         text = self._completion_text(raw)
+        logger.info("Follow-up rewrite raw model output (%s): %r", "retry" if retry else "initial", text)
         return self._clean_rewrite(text.strip() or question) or question
 
     @staticmethod
@@ -79,7 +106,14 @@ class FollowUpRewriteStage(BaseStage):  # pylint: disable=too-few-public-methods
         from rag_solution.generation.reasoning_adapter import ProviderCompletion
 
         if isinstance(raw, ProviderCompletion):
-            return (raw.content or "").strip()
+            content = (raw.content or "").strip()
+            reasoning = (raw.reasoning_content or "").strip()
+            if not content and reasoning:
+                logger.warning(
+                    "Follow-up rewrite: empty content with reasoning_content present (%d chars)",
+                    len(reasoning),
+                )
+            return content
         if isinstance(raw, list):
             return str(raw[0]).strip() if raw else ""
         return str(raw).strip()
@@ -103,6 +137,16 @@ class FollowUpRewriteStage(BaseStage):  # pylint: disable=too-few-public-methods
         return text.strip()
 
     @staticmethod
+    def _normalize_question(text: str) -> str:
+        return _NORMALIZE_RE.sub("", (text or "").lower())
+
+    @classmethod
+    def _is_echo(cls, question: str, rewritten: str) -> bool:
+        q = cls._normalize_question(question)
+        r = cls._normalize_question(rewritten)
+        return bool(q) and q == r
+
+    @staticmethod
     def _is_noop_rewriter(rewriter: object) -> bool:
         """True when QueryRewriter only contains SimpleQueryRewriter (returns input unchanged)."""
         rewriters = getattr(rewriter, "rewriters", None)
@@ -114,10 +158,11 @@ class FollowUpRewriteStage(BaseStage):  # pylint: disable=too-few-public-methods
         return all(isinstance(item, SimpleQueryRewriter) for item in rewriters)
 
     @staticmethod
-    def _rewrite_prompt(question: str, history: list) -> str:
+    def _rewrite_prompt(question: str, history: list, *, retry: bool = False) -> str:
         # User turns only: assistant answers quote chunk figures that small models
         # copy into retrieval queries (e.g. "Total revenue, 2024 = $ 67,535").
-        lines: list[str] = [_REWRITE_SYSTEM, "", "Conversation:"]
+        system = _RETRY_SYSTEM if retry else _REWRITE_SYSTEM
+        lines: list[str] = [system, "", _REWRITE_EXAMPLE, "", "Conversation:"]
         for item in reversed(history):
             user_text = item.get("user", "") if isinstance(item, dict) else getattr(item, "user", "")
             if user_text:

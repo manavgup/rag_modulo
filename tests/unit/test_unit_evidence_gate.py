@@ -1,5 +1,6 @@
 """Regression tests for the full-unit ratchet."""
 
+import ast
 import subprocess
 import sys
 from pathlib import Path
@@ -14,22 +15,37 @@ CHECKER = ROOT / "scripts/check_unit_evidence.py"
 WORKFLOW = ROOT / ".github/workflows/04-pytest.yml"
 
 
+def _minimum_passes() -> int:
+    """Keep gate fixtures aligned with scripts/check_unit_evidence.py."""
+    tree = ast.parse(CHECKER.read_text())
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "MINIMUM_PASSES":
+                    if isinstance(node.value, ast.Constant) and isinstance(node.value.value, int):
+                        return node.value.value
+    raise AssertionError("MINIMUM_PASSES not found in check_unit_evidence.py")
+
+
+FLOOR = _minimum_passes()
+
+
 @pytest.mark.parametrize(
     ("passes", "skip", "expected"),
     [
-        (2340, None, 0),
-        (2339, None, 1),
+        (FLOOR, None, 0),
+        (FLOOR - 1, None, 1),
         (0, None, 1),
         (
-            2340,
+            FLOOR,
             (
                 "tests.unit.services.test_conversation_service_deprecation",
                 "test_old_conversation_service_emits_deprecation_warning",
             ),
             0,
         ),
-        (2340, ("tests.unit.services.test_conversation_service_deprecation", "test_new_unexpected_skip"), 1),
-        (2340, ("tests.unit.other", "test_skipped"), 1),
+        (FLOOR, ("tests.unit.services.test_conversation_service_deprecation", "test_new_unexpected_skip"), 1),
+        (FLOOR, ("tests.unit.other", "test_skipped"), 1),
     ],
 )
 def test_execution_baseline(tmp_path: Path, passes: int, skip: tuple[str, str] | None, expected: int) -> None:
@@ -70,7 +86,7 @@ def test_failed_or_malformed_report_rejected(tmp_path: Path, kind: str) -> None:
         path.write_text("<testsuite")
     else:
         suite = ElementTree.Element("testsuite")
-        for i in range(2340):
+        for i in range(FLOOR):
             ElementTree.SubElement(suite, "testcase", name=f"test_{i}")
         failing = ElementTree.SubElement(suite, "testcase", name="test_failure")
         ElementTree.SubElement(failing, kind)
