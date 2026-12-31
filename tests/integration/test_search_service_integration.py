@@ -261,26 +261,8 @@ class TestSearchPipelineResolutionIntegration:
         assert hasattr(search_input_without_pipeline, "user_id")
         assert hasattr(search_input_without_pipeline, "config_metadata")
 
-    @patch("rag_solution.services.search_service.PipelineService")
-    def test_pipeline_service_execute_pipeline_signature_change(
-        self, mock_pipeline_service_class, mock_db, mock_settings, search_input_without_pipeline
-    ):
-        """Test that PipelineService.execute_pipeline accepts pipeline_id parameter."""
-        # Arrange
-        mock_pipeline_service = Mock()
-        mock_pipeline_service_class.return_value = mock_pipeline_service
+    def test_pipeline_service_execute_pipeline_removed(self) -> None:
+        """Legacy execute_pipeline is gone; search uses SearchPipeline."""
+        from rag_solution.services.pipeline_service import PipelineService
 
-        search_service = SearchService(mock_db, mock_settings)
-        pipeline_id = uuid4()
-
-        # Act - call execute_pipeline with new signature
-        with contextlib.suppress(Exception):
-            search_service.pipeline_service.execute_pipeline(
-                search_input=search_input_without_pipeline, collection_name="test_collection", pipeline_id=pipeline_id
-            )
-
-        # Assert - verify the call was made with pipeline_id parameter
-        # This test will fail until PipelineService.execute_pipeline signature is updated
-        mock_pipeline_service.execute_pipeline.assert_called_once_with(
-            search_input=search_input_without_pipeline, collection_name="test_collection", pipeline_id=pipeline_id
-        )
+        assert not hasattr(PipelineService, "execute_pipeline")
