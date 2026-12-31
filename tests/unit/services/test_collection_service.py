@@ -285,22 +285,18 @@ class TestCollectionService:
         collection_id = uuid4()
         status = CollectionStatus.PROCESSING
 
-        # FIX: Mock the correct repository method: update, not update_status
-        collection_service.collection_repository.update = Mock()
+        collection_service.collection_repository.update_status = Mock()
 
-        # Act
         collection_service.update_collection_status(collection_id, status)
 
-        # Assert
-        # FIX: Assert the call to update with the correct dictionary argument
-        collection_service.collection_repository.update.assert_called_once_with(collection_id, {"status": status})
+        collection_service.collection_repository.update_status.assert_called_once_with(collection_id, status)
 
     def test_update_collection_status_not_found(self, collection_service):
         """Test collection status update when not found."""
         collection_id = uuid4()
         status = CollectionStatus.PROCESSING
         # FIX: Mock the correct repository method: update
-        collection_service.collection_repository.update = Mock(side_effect=NotFoundError("Collection", collection_id, "Collection not found"))
+        collection_service.collection_repository.update_status = Mock(side_effect=NotFoundError("Collection", collection_id, "Collection not found"))
 
         # Act & Assert
         with pytest.raises(NotFoundError, match="Collection not found"):
@@ -499,7 +495,7 @@ class TestCollectionService:
         assert result == mock_file_outputs
         assert collection_service.file_management_service.upload_and_create_file_record.call_count == 2
         background_tasks.add_task.assert_called_once()
-        collection_service.collection_repository.update.assert_called_once() # For status update
+        collection_service.collection_repository.update_status.assert_called_once() # For status update
 
     def test_upload_files_and_trigger_processing_error(self, collection_service):
         """Test file upload and processing trigger with error."""
@@ -624,7 +620,7 @@ class TestCollectionService:
         # FIX: The method returns None on success after updating status
         assert result is None
         collection_service.question_service.suggest_questions.assert_called_once()
-        collection_service.collection_repository.update.assert_called_once() # For status update
+        collection_service.collection_repository.update_status.assert_called_once() # For status update
 
     @pytest.mark.asyncio
     async def test_generate_collection_questions_no_template(self, collection_service):
