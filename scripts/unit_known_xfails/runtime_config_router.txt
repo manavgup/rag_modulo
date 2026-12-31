@@ -1,0 +1,2 @@
+# Strict expected failures for the runtime config router coverage PR.
+tests.unit.router.test_runtime_config_router_contract::test_create_accepts_uuid_string #1110
