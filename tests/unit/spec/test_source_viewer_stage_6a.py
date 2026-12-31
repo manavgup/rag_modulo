@@ -77,8 +77,9 @@ class TestChunkLocationCodec:
         assert restored["locations"][0]["bbox"]["l"] == 1.0
 
     def test_decode_empty_returns_none_fields(self) -> None:
-        assert decode_chunk_location("") == {"page_numbers": None, "locations": None}
-        assert decode_chunk_location("{}") == {"page_numbers": None, "locations": None}
+        empty = {"page_numbers": None, "locations": None, "section_title": None, "headings": None}
+        assert decode_chunk_location("") == empty
+        assert decode_chunk_location("{}") == empty
 
 
 @pytest.mark.unit

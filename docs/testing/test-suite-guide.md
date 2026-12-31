@@ -66,7 +66,7 @@ pytest --cov=rag_solution
 - `schema`: Schema validation tests
 - `router`: API endpoint tests
 - `auth`: Authentication tests
-- `watsonx`: WatsonX integration tests
+- provider tests should use the current OpenAI/Anthropic path
 - `pipeline`: RAG pipeline tests
 - `config`: Configuration tests
 - `slow`: Long-running tests

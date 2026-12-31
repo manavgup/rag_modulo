@@ -388,8 +388,8 @@ docker history rag-modulo-backend:latest
 ## Related Documentation
 
 - [CI/CD Overview](index.md) - Complete pipeline architecture
-- [Security Pipeline](ci-cd-security.md) - Security scanning details
-- [Troubleshooting](troubleshooting.md) - Common CI/CD issues
+- [Security Pipeline](../ci-cd-security.md) - Security scanning details
+- [Troubleshooting](../../troubleshooting/common-issues.md) - Common CI/CD issues
 
 ---
 

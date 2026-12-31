@@ -1,6 +1,6 @@
 # Model reasoning — fast / deep (target)
 
-Status: **spec only** ([#930](https://github.com/manavgup/rag_modulo/issues/930)).  
+Status: **not fully implemented**. Optional thinking is deferred ([#930](https://github.com/manavgup/rag_modulo/issues/930)). Multi-call CoT is off the active `SearchPipeline` path; leftover CoT files may still exist.  
 Uses #906 names: **`GenerationMode`**, **`ModelProfile.thinking_budget_tokens`**, **`assemble_generation_prompt`**, **`GenerateStage`** only — **no** `ReasoningStage` or multi-call CoT services.
 
 ```mermaid

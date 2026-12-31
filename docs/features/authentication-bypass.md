@@ -175,7 +175,7 @@ def get_or_create_user(self, user_input: UserInput) -> UserOutput:
    - Default RAG pipeline linking templates and parameters
 
 4. **Provider Assignment:**
-   - Links user to default LLM provider (usually WatsonX)
+   - Links user to the configured default LLM provider
 
 #### Mock User Creation (Simplified)
 
@@ -630,6 +630,6 @@ Before deploying to production:
 ## Related Documentation
 
 - [Configuration Guide](../configuration.md) - All environment variables
-- [Authentication Overview](../architecture/authentication.md) - Full auth architecture
+- [Authentication Overview](../architecture/security.md) - Full auth architecture
 - [Deployment Guide](../deployment/production.md) - Production deployment
 - [Security Guide](../architecture/security.md) - Security best practices

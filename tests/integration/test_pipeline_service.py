@@ -8,7 +8,6 @@ from uuid import uuid4
 
 import pytest
 from core.config import get_settings
-from rag_solution.schemas.search_schema import SearchInput
 from rag_solution.services.pipeline_service import PipelineService
 from sqlalchemy.orm import Session
 
@@ -26,61 +25,10 @@ class TestPipelineService:
     def test_pipeline_service_initialization(self, pipeline_service: PipelineService):
         """Test that PipelineService initializes correctly."""
         assert pipeline_service is not None
-        assert hasattr(pipeline_service, "execute_pipeline")
+        assert not hasattr(pipeline_service, "execute_pipeline")
+        assert hasattr(pipeline_service, "retrieve_documents_by_id")
         assert hasattr(pipeline_service, "db")
         assert hasattr(pipeline_service, "settings")
-
-    @pytest.mark.asyncio
-    async def test_execute_pipeline_with_empty_query(self, pipeline_service: PipelineService):
-        """Test execute_pipeline with empty query - should validate input."""
-        search_input = SearchInput(
-            question="",  # Empty query
-            collection_id=uuid4(),
-            user_id=uuid4(),
-        )
-
-        # Should raise validation error
-        with pytest.raises(Exception) as exc_info:
-            await pipeline_service.execute_pipeline(search_input, "test_collection", uuid4())
-
-        # Error should be about empty query
-        error_message = str(exc_info.value).lower()
-        assert any(keyword in error_message for keyword in ["empty", "query", "validation"])
-
-    @pytest.mark.asyncio
-    async def test_execute_pipeline_with_none_query(self, pipeline_service: PipelineService):
-        """Test execute_pipeline with None query - should fail at Pydantic validation."""
-        # This test should fail at SearchInput creation, not at pipeline execution
-        with pytest.raises(Exception) as exc_info:
-            SearchInput(
-                question=None,  # None query - should fail Pydantic validation
-                collection_id=uuid4(),
-                user_id=uuid4(),
-            )
-
-        # Error should be about type validation
-        error_message = str(exc_info.value).lower()
-        assert any(keyword in error_message for keyword in ["string", "validation", "type"])
-
-    @pytest.mark.asyncio
-    async def test_execute_pipeline_with_valid_input_but_missing_infrastructure(
-        self, pipeline_service: PipelineService
-    ):
-        """Test execute_pipeline with valid input but missing infrastructure."""
-        search_input = SearchInput(
-            question="What is machine learning?",
-            collection_id=uuid4(),  # Non-existent collection
-            # Non-existent pipeline
-            user_id=uuid4(),
-        )
-
-        # Should raise infrastructure error
-        with pytest.raises(Exception) as exc_info:
-            await pipeline_service.execute_pipeline(search_input, "nonexistent_collection", uuid4())
-
-        # Error should be about missing collection or infrastructure
-        error_message = str(exc_info.value).lower()
-        assert any(keyword in error_message for keyword in ["not found", "collection", "pipeline", "milvus", "vector"])
 
     def test_get_user_pipelines_with_invalid_user_id(self, pipeline_service: PipelineService):
         """Test get_user_pipelines with invalid user ID."""

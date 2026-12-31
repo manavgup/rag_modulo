@@ -507,10 +507,16 @@ class QuestionService:
 
                 try:
                     # Format the CoT-specific template
-                    cot_prompt = cot_template.format(num_questions=max(1, cot_count // len(cot_templates)))
+                    cot_questions_per_call = max(1, cot_count // len(cot_templates))
+                    cot_prompt = cot_template.format(num_questions=cot_questions_per_call)
 
-                    # Use the full context as a single prompt with CoT instruction
-                    variables = {"context": full_context, "instruction": cot_prompt}
+                    # Use the full context as a single prompt with CoT instruction.
+                    # The default QUESTION_GENERATION template requires num_questions.
+                    variables = {
+                        "context": full_context,
+                        "instruction": cot_prompt,
+                        "num_questions": str(cot_questions_per_call),
+                    }
 
                     # Generate CoT questions
                     response = await asyncio.to_thread(

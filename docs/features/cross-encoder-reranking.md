@@ -16,7 +16,7 @@ Cross-Encoder reranking is a production-ready feature that provides **250x faste
 
 | Reranking Method | 20 Documents | 50 Documents | 100 Documents |
 |------------------|--------------|--------------|---------------|
-| **LLM-Based** (WatsonX) | ~20-30s | ~60-100s | ~180-300s |
+| **LLM-Based** | ~20-30s | ~60-100s | ~180-300s |
 | **Cross-Encoder** (MiniLM-L-6) | ~80ms | ~150ms | ~250ms |
 | **Speedup** | **250x** | **400-600x** | **720-1200x** |
 
@@ -473,7 +473,7 @@ reranker = CrossEncoderReranker(model_name="/path/to/local/model")
 
 ### Related Features
 
-- [Chain of Thought Reasoning](chain-of-thought/index.md)
+- [Chain of Thought Reasoning](search-pipeline.md)
 - [Search API](../api/search_api.md)
 - [Pipeline Configuration](../api/service_configuration.md)
 

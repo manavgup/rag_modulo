@@ -189,8 +189,8 @@ IBM's MCP Context Forge serves as the central gateway providing:
 
 ## Related Documents
 
-- [SearchService Agent Hooks Architecture](./search-agent-hooks-architecture.md)
+- [SearchService Agent Hooks Architecture](./mcp-integration-architecture.md)
 - [RAG Modulo MCP Server Architecture](./rag-modulo-mcp-server-architecture.md)
 - [SPIRE Integration Architecture](./spire-integration-architecture.md)
-- [Agent MCP Architecture Design](../design/agent-mcp-architecture.md)
+- [Agent MCP Architecture Design](../design/mcp-context-forge-integration.md)
 - [MCP Context Forge Integration Design](../design/mcp-context-forge-integration.md)
