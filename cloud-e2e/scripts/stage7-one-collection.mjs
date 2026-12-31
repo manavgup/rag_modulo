@@ -14,6 +14,7 @@
  *    `$` equality lines); answers 62,753; supporting citation from ibm-2024-full.pdf
  * 3) Broad RBC risks/earnings question — sources from different parts; click each
  * 4) Question spanning IBM and RBC — clicking sources switches documents
+ * 5) Ingestion file status is completed after success; unsupported .exe upload returns HTTP 400
  * Every source click asserts the PDF viewer page and highlight, not only a screenshot.
  *
  * Evidence bookkeeping: setup/seed asks (e.g. ibm-2025-seed-for-followup-aN) are saved
@@ -371,6 +372,22 @@ async function createCollection() {
   return record;
 }
 
+async function checkUnsupportedUpload(record) {
+  const form = new FormData();
+  form.append('files', new Blob(['MZ'], { type: 'application/octet-stream' }), 'malware.exe');
+  const res = await fetch(`${API_URL}/api/collections/${record.id}/documents`, {
+    method: 'POST',
+    headers: AUTH,
+    body: form,
+    signal: AbortSignal.timeout(30000),
+  });
+  const body = await res.text();
+  assert.equal(res.status, 400, `unsupported upload returned HTTP ${res.status}: ${body.slice(0, 300)}`);
+  assert.match(body, /Unsupported file type/);
+  results.unsupported_upload = { status: res.status, body: body.slice(0, 300) };
+  save();
+}
+
 async function uploadReports(record, docs) {
   await page.getByRole('button', { name: 'Add Documents' }).click();
   await page.locator('#file-upload').setInputFiles(docs.map((d) => path.join(PDF_DIR, d.filename)));
@@ -427,10 +444,15 @@ async function waitForIngestion(record) {
   }
   record.ingestion_seconds = Math.round((Date.now() - started) / 1000);
   save();
-  assert.equal(record.status, 'completed', `Stage 7 ingestion ended with status ${record.status}`);
+  const ingestError = current?.error_message || record.status;
+  assert.equal(record.status, 'completed', `Stage 7 ingestion ended with status ${record.status}: ${ingestError}`);
   assert.equal(current.files.length, 3, 'Stage 7 collection should contain exactly three reports');
   for (const file of record.files) {
     assert.ok(file.chunk_count > 0, `${file.filename} has no indexed chunks`);
+  }
+  for (const row of current.files) {
+    assert.equal(String(row.status || '').toLowerCase(), 'completed', `${row.filename} ingestion status is ${row.status}`);
+    assert.ok(!row.error_message, `${row.filename} unexpectedly has error_message ${row.error_message}`);
   }
 
   await page.goto(`${APP_URL}/collections/${record.id}`, { waitUntil: 'domcontentloaded' });
@@ -687,6 +709,7 @@ async function liveRun(docs) {
       ? await loadExistingCollection(reuseId, docs)
       : await (async () => {
         const created = await createCollection();
+        await checkUnsupportedUpload(created);
         await uploadReports(created, docs);
         await waitForIngestion(created);
         return created;
