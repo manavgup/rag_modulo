@@ -86,7 +86,7 @@ def test_membership_add_list_access_and_remove(db: Session) -> None:
     assert repo.user_has_access(owner.id, collection.id) is False
 
 
-@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1080")
+@pytest.mark.xfail(strict=True, reason="bug: #1080")
 def test_missing_membership_raises_not_found(db: Session) -> None:
     owner, _stranger, collection = _seed(db)
     repo = UserCollectionRepository(db)
@@ -94,7 +94,7 @@ def test_missing_membership_raises_not_found(db: Session) -> None:
         repo.get_user_collection(owner.id, collection.id)
 
 
-@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1085")
+@pytest.mark.xfail(strict=True, reason="bug: #1085")
 def test_duplicate_membership_raises_already_exists(db: Session) -> None:
     owner, _stranger, collection = _seed(db)
     repo = UserCollectionRepository(db)
