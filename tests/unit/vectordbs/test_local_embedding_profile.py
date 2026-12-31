@@ -58,7 +58,7 @@ def test_explicit_profile_selects_local_sdk_no_legacy_database() -> None:
     client.return_value.__enter__.return_value.embeddings.create.return_value = _response([[0.25] * DIMS])
     with (
         patch("vectordbs.utils.embeddings.OpenAI", client, create=True),
-        patch("vectordbs.utils.embeddings.create_session_factory", side_effect=AssertionError("legacy database used")),
+        patch("vectordbs.utils.embeddings.SessionLocal", side_effect=AssertionError("legacy database used")),
     ):
         vectors = get_embeddings_for_vector_store("test", settings)
     assert len(vectors) == 1 and len(vectors[0]) == DIMS
@@ -132,7 +132,7 @@ def test_ingestion_and_text_query_use_same_configured_endpoint_and_model() -> No
     ]
     with (
         patch("vectordbs.utils.embeddings.OpenAI", client, create=True),
-        patch("vectordbs.utils.embeddings.create_session_factory", side_effect=AssertionError("legacy database used")),
+        patch("vectordbs.utils.embeddings.SessionLocal", side_effect=AssertionError("legacy database used")),
         patch.object(
             ingestion, "_get_embedding_provider", side_effect=AssertionError("legacy ingestion provider"), create=True
         ),

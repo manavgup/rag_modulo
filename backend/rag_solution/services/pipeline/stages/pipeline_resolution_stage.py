@@ -5,6 +5,8 @@ This stage resolves the user's default pipeline configuration.
 Wraps the existing PipelineService for pipeline management.
 """
 
+from typing import Any
+
 from pydantic import UUID4
 
 from core.custom_exceptions import ConfigurationError
@@ -53,11 +55,13 @@ class PipelineResolutionStage(BaseStage):  # pylint: disable=too-few-public-meth
         self._log_stage_start(context)
 
         try:
-            # Resolve user's default pipeline (creates if doesn't exist)
-            pipeline_id = await self._resolve_user_default_pipeline(context.user_id)
-
-            # Update context
-            context.pipeline_id = pipeline_id
+            pipeline = await self._resolve_user_default_pipeline(context.user_id)
+            context.pipeline_id = pipeline.id
+            context.pipeline_config = pipeline
+            bind_search_config = getattr(self.pipeline_service, "bind_search_config", None)
+            if callable(bind_search_config):
+                bind_search_config(context)
+            pipeline_id = pipeline.id
             context.add_metadata("pipeline_resolution", {"pipeline_id": str(pipeline_id), "success": True})
 
             result = StageResult(success=True, context=context)
@@ -67,7 +71,7 @@ class PipelineResolutionStage(BaseStage):  # pylint: disable=too-few-public-meth
         except ConfigurationError as e:
             return await self._handle_error(context, e)
 
-    async def _resolve_user_default_pipeline(self, user_id: UUID4) -> UUID4:
+    async def _resolve_user_default_pipeline(self, user_id: UUID4) -> Any:
         """
         Resolve user's default pipeline, creating one if none exists.
 
@@ -75,7 +79,7 @@ class PipelineResolutionStage(BaseStage):  # pylint: disable=too-few-public-meth
             user_id: User UUID
 
         Returns:
-            Pipeline ID
+            Resolved pipeline configuration
 
         Raises:
             ConfigurationError: If pipeline resolution fails
@@ -85,7 +89,7 @@ class PipelineResolutionStage(BaseStage):  # pylint: disable=too-few-public-meth
 
         if default_pipeline:
             logger.info("Found default pipeline %s for user %s", default_pipeline.id, user_id)
-            return default_pipeline.id
+            return default_pipeline
 
         # No default pipeline exists, create one
         logger.info("Creating default pipeline for user %s", user_id)
@@ -100,7 +104,7 @@ class PipelineResolutionStage(BaseStage):  # pylint: disable=too-few-public-meth
             # Create default pipeline for user
             created_pipeline = self.pipeline_service.initialize_user_pipeline(user_id, default_provider.id)
             logger.info("Created pipeline %s for user %s", created_pipeline.id, user_id)
-            return created_pipeline.id
+            return created_pipeline
 
         except (AttributeError, ValueError, TypeError) as e:
             # Catch specific exceptions that indicate configuration issues

@@ -85,10 +85,14 @@ class FollowUpRewriteStage(BaseStage):  # pylint: disable=too-few-public-methods
             # Resolution stage may not have run yet in odd test wiring; still prefer provider.
             pass
 
-        _, llm_parameters, provider = self.pipeline_service._validate_configuration(  # pylint: disable=protected-access
-            context.pipeline_id,
-            context.user_id,
-        )
+        if context.llm_provider is not None and context.llm_parameters is not None:
+            llm_parameters = context.llm_parameters
+            provider = context.llm_provider
+        else:
+            _, llm_parameters, provider = self.pipeline_service._validate_configuration(  # pylint: disable=protected-access
+                context.pipeline_id,
+                context.user_id,
+            )
         # INV-16: close DB txn opened by config load before the model call.
         self._end_db_transaction()
         raw = provider.generate_text(

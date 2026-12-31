@@ -628,6 +628,41 @@ class PipelineService:
 
         return (pipeline_config, llm_parameters.to_input(), provider)
 
+    def bind_search_config(self, context: "SearchContext") -> None:
+        """Load pipeline, provider, parameters, and RAG template once onto the search context."""
+        if context.pipeline_id is None:
+            default_pipeline = self.get_default_pipeline(context.user_id)
+            if default_pipeline is None:
+                default_provider = self.llm_provider_service.get_user_provider(context.user_id)
+                if not default_provider:
+                    raise ConfigurationError("llm_provider", "No LLM provider available for pipeline creation")
+                default_pipeline = self.initialize_user_pipeline(context.user_id, default_provider.id)
+            context.pipeline_config = default_pipeline
+            context.pipeline_id = default_pipeline.id
+
+        pipeline_config = context.pipeline_config
+        if pipeline_config is None:
+            pipeline_config = self.pipeline_repository.get_by_id(context.pipeline_id)
+            context.pipeline_config = pipeline_config
+
+        llm_parameters = self.llm_parameters_service.get_latest_or_default_parameters(context.user_id)
+        if not llm_parameters:
+            raise ConfigurationError("llm_parameters", "No default LLM parameters found")
+
+        provider_name = pipeline_config.provider.name if pipeline_config.provider else None
+        if provider_name is None:
+            provider_output = self.llm_provider_service.get_provider_by_id(pipeline_config.provider_id)
+            if not provider_output:
+                raise NotFoundError(resource_type="LLMProvider", resource_id=str(pipeline_config.provider_id))
+            provider_name = provider_output.name
+        if self._provider_factory is None:
+            self._provider_factory = LLMProviderFactory(self.db, self.settings)
+        provider = self._provider_factory.get_provider(provider_name)
+        rag_template, _ = self._get_templates(context.user_id)
+        context.llm_parameters = llm_parameters.to_input()
+        context.llm_provider = provider
+        context.rag_template = rag_template
+
     def _get_templates(self, user_id: UUID4) -> tuple[PromptTemplateOutput, PromptTemplateOutput | None]:
         """
         Get required templates for the pipeline.

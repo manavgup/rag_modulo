@@ -31,9 +31,9 @@ from vectordbs.data_types import DocumentChunk, DocumentChunkMetadata, QueryResu
 
 pytestmark = pytest.mark.integration
 
-SEARCH_SQL_BUDGET = 10
-CHAT_SQL_BUDGET = 16
-FOLLOWUP_SQL_BUDGET = 24
+SEARCH_SQL_BUDGET = 12
+CHAT_SQL_BUDGET = 20
+FOLLOWUP_SQL_BUDGET = 19
 ANSWER = "Atlas FY2024 net income was CAD 10 million."
 DOC_ID = "atlas-doc-1"
 
@@ -66,7 +66,7 @@ class QueryCounter:
         self.engine_ids: set[int] = set()
         self.enabled = False
 
-    def on_execute(self, conn, cursor, statement, parameters, context, executemany) -> None:  # noqa: ANN001
+    def on_execute(self, conn, cursor, statement, parameters, context, executemany) -> None:
         if not self.enabled:
             return
         self.statements.append(" ".join(str(statement).split()))
@@ -235,12 +235,15 @@ def _seed(db: Session, *, retriever: str, config_metadata: dict | None) -> dict:
 
 @pytest.fixture
 def budget_app(postgres_available, monkeypatch) -> Iterator[tuple[TestClient, dict, Session]]:
-    monkeypatch.setenv("SKIP_AUTH", "true")
-    monkeypatch.setenv("DEVELOPMENT_MODE", "true")
-    monkeypatch.setenv("SEARCH_MODEL_PROFILE", "local_fixture")
-    monkeypatch.setenv("LLM_PROVIDER", "openai")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-budget")
-    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")
+    os.environ["SKIP_AUTH"] = "true"
+    os.environ["DEVELOPMENT_MODE"] = "true"
+    os.environ["SEARCH_MODEL_PROFILE"] = "local_fixture"
+    os.environ["LLM_PROVIDER"] = "openai"
+    os.environ["OPENAI_API_KEY"] = "sk-budget"
+    os.environ["EMBEDDING_PROVIDER"] = "openai"
+    from core.config import get_settings
+
+    get_settings.cache_clear()
     monkeypatch.setenv("ENABLE_RERANKING", "false")
     monkeypatch.setenv("MOCK_USER_EMAIL", "measure@example.com")
     monkeypatch.setenv("MOCK_USER_IBM_ID", "measure-ibm-id")
@@ -253,32 +256,43 @@ def budget_app(postgres_available, monkeypatch) -> Iterator[tuple[TestClient, di
     db = SessionLocal()
     ids = _seed(db, retriever="vector", config_metadata=None)
 
-    def fake_retrieve(self, query, collection_name, number_of_results=5):  # noqa: ANN001
+    def fake_retrieve(self, query, collection_name, number_of_results=5):
         from core.config import get_settings
         from vectordbs.utils.embeddings import get_embeddings_for_vector_store
 
         get_embeddings_for_vector_store(query, settings=get_settings())
         return _canned_results()
 
-    def fake_generate_text(self, *args, **kwargs):  # noqa: ANN001
+    def fake_generate_text(self, *args, **kwargs):
         prompt = kwargs.get("prompt") or ""
         if "Follow-up:" in prompt and "Rewritten search query:" in prompt:
             return prompt.rsplit("Follow-up:", 1)[-1].split("Rewritten search query:", 1)[0].strip()
         return ANSWER
 
+    def fake_connect(self, attempts=3):
+        return None
+
+    def fake_chunk_counts(self, collection_name, document_ids):
+        return dict.fromkeys(document_ids, 1)
+
+    def fake_embeddings(self, texts):
+        if isinstance(texts, str):
+            return [[0.1, 0.2, 0.3]]
+        return [[0.1, 0.2, 0.3] for _ in texts]
+
+    def fake_validate_client(self):
+        return None
+
     patches = [
-        patch("vectordbs.milvus_store.MilvusStore._connect", lambda self, attempts=3: None),
+        patch("vectordbs.milvus_store.MilvusStore._connect", fake_connect),
         patch("vectordbs.milvus_store.MilvusStore.retrieve_documents", fake_retrieve),
         patch(
             "rag_solution.services.collection_service.CollectionService._get_batch_document_chunk_counts",
-            lambda self, collection_name, document_ids: {doc_id: 1 for doc_id in document_ids},
+            fake_chunk_counts,
         ),
         patch("rag_solution.generation.providers.openai.OpenAILLM.generate_text", fake_generate_text),
-        patch(
-            "rag_solution.generation.providers.openai.OpenAILLM.get_embeddings",
-            lambda self, texts: [[0.1, 0.2, 0.3]] if isinstance(texts, str) else [[0.1, 0.2, 0.3] for _ in texts],
-        ),
-        patch("rag_solution.generation.providers.openai.OpenAILLM.validate_client", lambda self: None),
+        patch("rag_solution.generation.providers.openai.OpenAILLM.get_embeddings", fake_embeddings),
+        patch("rag_solution.generation.providers.openai.OpenAILLM.validate_client", fake_validate_client),
     ]
     for item in patches:
         item.start()

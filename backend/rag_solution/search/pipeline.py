@@ -93,8 +93,19 @@ class SearchPipeline:
             stages.append(RerankingStage(self.pipeline_service))
         stages.append(GenerationStage(self.pipeline_service))
 
+        from rag_solution.generation.providers.factory import LLMProviderFactory
+        from vectordbs.utils.embeddings import bind_request_embeddings, reset_request_embeddings
+
+        if self.pipeline_service._provider_factory is None:
+            self.pipeline_service._provider_factory = LLMProviderFactory(
+                self.pipeline_service.db, self.pipeline_service.settings
+            )
+        tokens = bind_request_embeddings(self.pipeline_service.db, self.pipeline_service._provider_factory)
         executor = PipelineExecutor(stages=stages)
-        result_context = await executor.execute(context)
+        try:
+            result_context = await executor.execute(context)
+        finally:
+            reset_request_embeddings(tokens)
         _raise_on_pipeline_failure(result_context)
 
         output = self.search_service.build_output_from_context(result_context, executor)

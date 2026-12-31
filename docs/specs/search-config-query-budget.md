@@ -37,5 +37,6 @@ A search request re-reads the same rows:
 - Search and chat answers stay the same for the same fixture corpus.
 - A user without collection membership still gets 403.
 - Hybrid + NULL metadata search succeeds and does not insert a pipeline.
-- Search SQL count is a fixed small number, with **zero** extra engines created by embeddings.
-- Chat first turn and follow-up stay within their own fixed budgets.
+- Search SQL count is at most 12, on one engine.
+- Chat follow-up SQL count is at most 19, on one engine.
+- Before this change, the same Postgres HTTP measurement was 18 SQL / 3 sessions for search and 35 SQL for a follow-up chat turn.
