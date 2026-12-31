@@ -131,6 +131,8 @@ class DocumentChunkMetadata(BaseModel):
     page_number: int | None = None
     page_numbers: list[int] | None = None
     locations: list[ChunkProvenanceLocation] | None = None
+    headings: list[str] | None = None
+    section_title: str | None = None
     chunk_number: int | None = None
     start_index: int | None = None  # Added
     end_index: int | None = None  # Added
