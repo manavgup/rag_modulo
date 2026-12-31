@@ -1,3 +1,10 @@
 # Strict expected failures for the collection router coverage PR.
 tests.unit.router.test_collection_router_contract::test_empty_collection_file_list_is_empty #1133
 tests.unit.router.test_collection_router_contract::test_unauthenticated_collection_list_is_401 #1134
+tests.unit.router.test_collection_router_files_and_questions::test_delete_question_returns_204 #1150
+tests.unit.router.test_collection_router_files_and_questions::test_delete_missing_question_returns_404 #1151
+tests.unit.router.test_collection_router_files_and_questions::test_delete_missing_document_returns_404 #1153
+tests.unit.router.test_collection_router_files_and_questions::test_missing_file_path_returns_404 #1155
+tests.unit.router.test_collection_router_files_and_questions::test_delete_missing_files_returns_404 #1156
+tests.unit.router.test_collection_router_files_and_questions::test_missing_file_metadata_returns_404 #1157
+tests.unit.router.test_collection_router_files_and_questions::test_update_file_metadata_persists #1111
