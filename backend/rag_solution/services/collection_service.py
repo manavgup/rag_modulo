@@ -803,12 +803,9 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
                 )
                 file_records.append(file_record)
 
-                # Get file path for processing
-                if file.filename is None:
-                    raise ValueError("File must have a filename")
-
-                file_path = str(self.file_management_service.get_file_path(collection_id, file.filename))
-                file_paths.append(file_path)
+                if file_record.file_path is None:
+                    raise ValueError(f"File {file.filename} has no file path")
+                file_paths.append(file_record.file_path)
 
             # Update collection status to PROCESSING
             self.update_collection_status(collection_id, CollectionStatus.PROCESSING)
