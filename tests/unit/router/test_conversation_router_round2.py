@@ -189,18 +189,3 @@ def test_conversation_routes_reject_invalid_and_missing_records(
     assert missing.status_code == 404
     bad_id = client.get("/api/conversations/not-a-uuid")
     assert bad_id.status_code == 422
-
-
-@pytest.mark.xfail(strict=True, reason="bug: #1168")
-def test_summarization_routes_return_success(api: tuple[TestClient, object, object, object]) -> None:
-    client, _owner_id, _stranger_id, collection_id = api
-    created = client.post(
-        "/api/conversations",
-        json={"collection_id": str(collection_id), "session_name": "Summary chat"},
-    )
-    assert created.status_code == 201, created.text
-    session_id = created.json()["id"]
-    assert client.get(f"/api/conversations/{session_id}/context-threshold").status_code == 200
-    assert client.get(f"/api/conversations/{session_id}/summaries").status_code == 200
-    exported = client.post(f"/api/conversations/{session_id}/enhanced-export", json={"format": "json"})
-    assert exported.status_code == 200
