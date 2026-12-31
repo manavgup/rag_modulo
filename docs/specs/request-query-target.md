@@ -40,6 +40,76 @@ On this JWT warm path, `OpenAILLM.initialize_client` did **not** re-read the pro
 
 ---
 
+## Service inventory
+
+32 modules in `backend/rag_solution/services/` (`__init__.py` excluded). Lines from `wc -l`.
+
+**Who constructs:** `deps` = `core/dependencies.py`. `inside` = another service. `router` = constructed in a router. `none` = no production constructor.
+
+**DB / request:** reads on a JWT search or chat turn. `off path` = that module is not used by `POST /api/search` or `POST /api/conversations/{id}/messages`.
+
+| Module | Lines | Who constructs it | DB reads on search/chat |
+|---|---|---|---|
+| `agent_service.py` | 505 | deps `get_agent_service` | off path (`agents`) |
+| `answer_synthesizer.py` | 165 | inside `ChainOfThoughtService` | off path (CoT only) |
+| `chain_of_thought_service.py` | 610 | inside `SearchService`, `ConversationService` | off path on fast search; CoT builds 4 helpers |
+| `collection_service.py` | 1073 | deps; inside `SearchService`, `PipelineService`, podcast deps | search: collection JOIN files/members + all user collections. Chat: same twice. **7** nested services |
+| `config_cache.py` | 75 | **none** | **0**. Dead. See caches table |
+| `conversation_service.py` | 1221 | deps `get_conversation_service` | chat HTTP path uses repository, not this service. **5** nested services |
+| `conversation_summarization_service.py` | 451 | deps | off path |
+| `dashboard_service.py` | 449 | `dashboard_router` | off path |
+| `entity_extraction_service.py` | 437 | inside `ConversationService` | off path on current chat turn |
+| `file_management_service.py` | 437 | deps; inside collection/pipeline/search/voice | search: `files` by collection after retrieval |
+| `llm_model_service.py` | 157 | inside collection, factory, token tracking, user provider, system init | search: models by provider (once or twice) |
+| `llm_parameters_service.py` | 190 | deps; inside collection, pipeline, question, factory, ConfigCache | search: default params + `users` selectin |
+| `llm_provider_service.py` | 287 | deps; inside search, pipeline, conversation, CoT, factory, system init | search: provider by id; factory may re-read by name |
+| `mcp_gateway_client.py` | 639 | `mcp_router` | off path (HTTP, no SQL) |
+| `output_validator_service.py` | 263 | **none** in backend | **0**. Tests only |
+| `pipeline_service.py` | 1137 | deps `get_pipeline_service`; inside `SearchService`, `UserProviderService` | search: default pipeline, then config re-reads. **5** nested services |
+| `podcast_service.py` | 1613 | deps `get_podcast_service` | off path |
+| `prompt_template_service.py` | 312 | deps; inside user, collection, pipeline, question, factory, podcast, ConfigCache | search: RAG template. SKIP_AUTH also loads all user templates |
+| `question_decomposer.py` | 162 | inside `ChainOfThoughtService` | off path |
+| `question_service.py` | 1012 | deps; inside `CollectionService`, conversation deps | constructor builds a fresh `LLMProviderFactory`. Search itself does not query questions |
+| `runtime_config_service.py` | 306 | `runtime_config_router` | off path |
+| `search_service.py` | 938 | deps `get_search_service` / `get_search_pipeline` | builds pipeline + collection. **7** nested services |
+| `source_attribution_service.py` | 274 | inside `ChainOfThoughtService` | off path |
+| `system_initialization_service.py` | 284 | `main.py` lifespan | startup only |
+| `team_service.py` | 91 | deps | off path |
+| `token_tracking_service.py` | 327 | deps token-warning router; inside search, conversation, CoT | search may construct it; budget path does not need a config read |
+| `user_collection_interaction_service.py` | 115 | **none** in backend | **0**. Tests only |
+| `user_collection_service.py` | 124 | deps; `collection_router`; inside `CollectionService` | membership via `CollectionService.user_can_query` |
+| `user_provider_service.py` | 291 | inside `UserService`, `CollectionService` | user create / defaults, not warm search |
+| `user_service.py` | 257 | deps; auth router; SKIP_AUTH mock user | JWT search: **0**. SKIP_AUTH: user + templates |
+| `user_team_service.py` | 47 | deps; inside `TeamService` | off path |
+| `voice_service.py` | 553 | deps | off path |
+
+Services that construct other services (`Service(` calls):
+
+| Parent | Count | Nested services |
+|---|---|---|
+| `search_service.py` | **7** | FileManagement, Collection, Pipeline, LLMProvider, ChainOfThought, TokenTracking, UserService |
+| `collection_service.py` | **7** | UserCollection, FileManagement, UserProvider, PromptTemplate, LLMParameters, Question, LLMModel |
+| `pipeline_service.py` | **5** | LLMParameters, PromptTemplate, LLMProvider, FileManagement, Collection |
+| `conversation_service.py` | **5** | Search, ChainOfThought, LLMProvider, TokenTracking, EntityExtraction |
+
+Each nested constructor gets its own DB session handle. None of them share a process-level config object. That is why the same tables are read again later in the same request.
+
+### Existing singletons / caches
+
+| Object | Scope today | Callers | Verdict |
+|---|---|---|---|
+| `core/config.py` `get_settings` `@lru_cache` | process | whole app | **Only true app-wide singleton on the JWT search/chat path.** Holds env settings, not per-user pipeline/provider/params/template |
+| `services/config_cache.py` `ConfigCache` | request (`__init__(db)`) | **zero production callers**. Added in `ee921416` / PR #780 for #777 | Dead on the request path. Unit tests exist: `tests/unit/services/test_config_cache.py` (4 tests). The earlier attempt never reduced queries because nothing called it |
+| `generation/providers/factory.py` `LLMProviderFactory._instances` | one factory object | constructed fresh in **10** production places: `question_service.py:57`, `pipeline_service.py:205` and `:624`, `search_service.py:179`, `podcast_service.py:698`, `entity_extraction_service.py:213`, `conversation_summarization_service.py:304`, `vectordbs/utils/embeddings.py:262`, `doc_utils.py:47`, `main.py:148` | Cache dies with the service. A new factory re-runs `initialize_client` → provider-by-name + models. That is the provider re-read |
+| `core/request_context.py` `RequestContext` | request (`ContextVar`) | auth middleware | Caches JWT user dict only. **0** SQL saved on config tables |
+| `core/spiffe_auth.py` `_authenticator` | process | SPIFFE / agent auth | Off the JWT search/chat path |
+| `core/enhanced_logging.py` `_logging_service` | process | logging | Off the SQL budget |
+| `core/device_flow.py` `_device_flow_storage` | process | device login | Off the SQL budget |
+| `vectordbs/utils/watsonx_refactored.py` `WatsonXClient._instances` | process | WatsonX helpers | WatsonX is being removed. Do not build the new cache on it |
+| `search/tokenizer_loader.py` `@lru_cache` | process | prompt budgeting | Tokenizer only. Not a config store |
+
+---
+
 ## Target budget
 
 **Search (warm cache):**
@@ -47,7 +117,7 @@ On this JWT warm path, `OpenAILLM.initialize_client` did **not** re-read the pro
 1. One combined collection + membership query.
 2. At most one `files` query for source names / metadata.
 
-Config comes from the per-user cache: **0** SQL.
+Config comes from the process-level per-user store: **0** SQL.
 
 **Search (cold cache):** the 2 above, plus **exactly 1** config load. Total **≤ 3**.
 
@@ -67,6 +137,8 @@ A non-member search still returns **403** (collection exists) or **404** (no col
 
 1. **12 / 19 is SKIP_AUTH.** JWT search is 10 and JWT chat is 17 after #1018. The target itself (2 and 4) still holds.
 2. **In-process cache + TTL + invalidate-on-write is not safe across workers.** Worker A updates a prompt or API key and drops its own cache. Worker B keeps the old object until TTL. Search would keep using a revoked key or an old prompt. TTL only bounds the bug; it does not close it.
+3. **`ConfigCache` never ran.** PR #780 added a request-scoped cache with no production caller, so query counts did not move. A new request-scoped cache would still re-read config on every request.
+4. **`LLMProviderFactory._instances` is not process-wide.** Ten call sites build a fresh factory, so the instance cache cannot stop a later provider re-read.
 
 Simplest correct option: keep the in-process dict, invalidate locally on write, and `NOTIFY user_config_invalidate, '<user_id>'` (or `'*'` for a shared provider/model write). Each worker `LISTEN`s and drops that key. TTL (60s) is only a missed-NOTIFY backstop. No Redis.
 
@@ -132,11 +204,24 @@ class RequestContext:
 
 ## Cache
 
+Replace dead `ConfigCache`. Do not revive it. It is request-scoped and unused.
+
+**One** process-level store: `UserSearchConfigStore`.
+
 - Key: `user_id`
 - Warm hit: return the object, 0 SQL
 - Miss: **one** SQL that joins default pipeline, provider, models, default LLM parameters, and RAG template; store; return
 - Write path: update DB, drop local key, `NOTIFY`
 - Shared provider/model write: `NOTIFY` `'*'`, every worker clears the dict
+- Delete `backend/rag_solution/services/config_cache.py` and `tests/unit/services/test_config_cache.py` in the same PR that adds the store
+
+**One** process-level `LLMProviderFactory`.
+
+- Build it once at startup (`main.py` lifespan)
+- `get_provider` reuses `_instances` across requests
+- Every current `LLMProviderFactory(db, settings)` call site takes the shared factory
+- Provider/model writes call `cleanup_all()` and `NOTIFY '*'`
+- The factory reads credentials from `UserSearchConfigStore` when the user config is already loaded. It does not open a new provider SELECT on a warm search
 
 Invalidate on these endpoints:
 
@@ -154,19 +239,19 @@ Invalidate on these endpoints:
 1. `AuthenticationMiddleware._handle_jwt_token` → `verify_jwt_token`. Sets `request.state.user`. **0 SQL**.
 2. `require_authenticated_user` reads the UUID from the JWT. **0 SQL**.
 3. `require_collection_access_for_search` runs the combined SQL above. **1 SQL**.
-4. `UserSearchConfigCache.get(user_id)` — warm **0 SQL**, cold **1 SQL**.
+4. `UserSearchConfigStore.get(user_id)` — warm **0 SQL**, cold **1 SQL**.
 5. `search()` copies scalars, `db.rollback()`, `SearchPipeline.run`.
 6. `PipelineResolutionStage` reads `context.config.pipeline_id`. **0 SQL**.
 7. `RetrievalStage` → `retrieve_documents_by_id` uses `context.vector_db_name`. **0 SQL**. Milvus is not Postgres.
 8. `generate_document_metadata` uses `context.files` if the auth query loaded them; otherwise **1** `files` SELECT.
-9. `GenerationStage` uses cached template, params, provider, models. **0 SQL**.
+9. `GenerationStage` uses the stored template, params, and the process-level factory. **0 SQL**.
 
 ## Numbered steps — chat after
 
 1. JWT middleware. **0 SQL**.
 2. `require_owned_session` runs the session+history SQL. **1 SQL**.
 3. Combined collection membership SQL. **1 SQL**.
-4. Cache get. Warm **0**.
+4. `UserSearchConfigStore.get(user_id)`. Warm **0**.
 5. `complete_qa_pairs` is already in the session query. **0** extra.
 6. `SearchPipeline.run` as search. **≤ 1** files SQL if needed.
 7. `save_turn` one multi-row `INSERT`. No `refresh`. `expire_on_commit=False` on the request session. **1 SQL**.
@@ -227,8 +312,9 @@ Deltas assume #1018 is merged and auth is JWT. If #1018 is still open, land it f
 | 1 | Drop templates check in `get_or_create_user` | `UserService.get_or_create_user` stops calling `get_user_templates` on every SKIP_AUTH request | JWT **0** / SKIP_AUTH **−1** | JWT **0** / SKIP_AUTH **−1** | JWT still 10 / 17 |
 | 2 | Remove `LLMParameters.user` selectin | `lazy="select"` (or noload) on `backend/rag_solution/models/llm_parameters.py` | **−1** | **−1** | 9 / 16 |
 | 3 | Skip refresh after insert / `expire_on_commit` | `_flush_message` drops `refresh`; request session uses `expire_on_commit=False` | **0** | **−3** | 9 / 13 |
-| 4 | Per-user config cache | `UserSearchConfigCache` + LISTEN/NOTIFY; settings writes invalidate | warm **−5** (pipeline, params, provider, models, template) | warm **−5** | 4 / 8 |
-| 5 | Request context | Combined auth SQL; pass scalars; one files read; chat session+history in one query; one multi-row INSERT | **−2** | **−4** | **2 / 4** |
+| 4 | Process-level per-user config store | Add `UserSearchConfigStore` + LISTEN/NOTIFY. **Delete** `ConfigCache` and its unit tests. Settings writes invalidate | warm **−5** (pipeline, params, provider, models, template) | warm **−5** | 4 / 8 |
+| 5 | Process-level `LLMProviderFactory` | One factory for the process. Replace the 10 fresh `LLMProviderFactory(...)` sites. Provider writes call `cleanup_all()` | **0** on #1018 warm JWT (factory already reused inside one `PipelineService`). **−2** on current `main` JWT search (second provider-by-name + models). Cold init no longer re-reads | same | 4 / 8 warm |
+| 6 | Request context | Combined auth SQL; pass scalars; one files read; chat session+history in one query; one multi-row INSERT | **−2** | **−4** | **2 / 4** |
 
 PR 4 cold miss is **+1** SQL versus warm, not +5. The miss loads the joined config once.
 
@@ -240,7 +326,7 @@ Do not combine these PRs. Each one removes the matching xfail or lowers the coun
 
 ## Out of scope
 
-- Implementing the cache, context, or ORM changes
+- Implementing the store, factory, context, or ORM changes
 - Changing retrieval quality, prompts, or model providers
 - Counting Milvus / HTTP / embedding calls as SQL
 - SKIP_AUTH as the production budget path
