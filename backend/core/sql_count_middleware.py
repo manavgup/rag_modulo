@@ -8,12 +8,15 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
-_sql_count: ContextVar[int] = ContextVar("sql_count", default=0)
+# Mutable counter so BaseHTTPMiddleware child tasks and threadpool SQL share one total.
+_sql_count: ContextVar[list[int] | None] = ContextVar("sql_count", default=None)
 _listening = False
 
 
 def _count_sql(conn, cursor, statement, parameters, context, executemany) -> None:
-    _sql_count.set(_sql_count.get() + 1)
+    counter = _sql_count.get()
+    if counter is not None:
+        counter[0] += 1
 
 
 def install_sql_counter() -> None:
@@ -28,10 +31,11 @@ class SqlCountMiddleware(BaseHTTPMiddleware):
     """Attach X-SQL-Count so Stage 7 can record per-search query totals."""
 
     async def dispatch(self, request: Request, call_next) -> Response:
-        token = _sql_count.set(0)
+        counter = [0]
+        token = _sql_count.set(counter)
         try:
             response = await call_next(request)
-            response.headers["X-SQL-Count"] = str(_sql_count.get())
+            response.headers["X-SQL-Count"] = str(counter[0])
             return response
         finally:
             _sql_count.reset(token)
