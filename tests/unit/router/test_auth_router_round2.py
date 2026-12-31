@@ -97,3 +97,61 @@ def test_current_user_logout_and_deprecated_cli_token(client: TestClient) -> Non
 
     rejected_device = client.post("/api/auth/device/start", json={"provider": "other"})
     assert rejected_device.status_code == 400
+
+    settings = get_settings()
+    token = jwt.encode(
+        {
+            "sub": "user-1",
+            "name": "Owner",
+            "email": "owner@example.com",
+            "uuid": "owner-1",
+            "role": "user",
+            "exp": datetime.now(UTC) + timedelta(minutes=5),
+        },
+        settings.jwt_secret_key,
+        algorithm=settings.jwt_algorithm,
+    )
+    session = client.get("/api/auth/session", headers={"Authorization": f"Bearer {token}"})
+    assert session.status_code == 200
+    assert session.json()["authenticated"] is True
+    assert session.json()["user"]["email"] == "owner@example.com"
+
+    userinfo = client.get("/api/auth/userinfo", headers={"Authorization": f"Bearer {token}"})
+    assert userinfo.status_code == 200, userinfo.text
+    assert userinfo.json()["email"]
+
+    missing_discovery = client.get("/api/auth/oidc-config")
+    assert missing_discovery.status_code == 500
+    missing_token_url = client.post("/api/auth/token", data={"code": "unused"})
+    assert missing_token_url.status_code == 500
+    quiet = TestClient(client.app, raise_server_exceptions=False)
+    login = quiet.get("/api/auth/login")
+    assert login.status_code in {302, 500}
+    callback = quiet.get("/api/auth/callback")
+    assert callback.status_code in {302, 500}
+
+
+def test_userinfo_reads_a_signed_token_when_bypass_is_off(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("rag_solution.router.auth_router.is_bypass_mode_active", lambda: False)
+    settings = get_settings()
+    token = jwt.encode(
+        {
+            "sub": "user-1",
+            "name": "Owner",
+            "email": "owner@example.com",
+            "uuid": "owner-1",
+            "role": "user",
+            "exp": datetime.now(UTC) + timedelta(minutes=5),
+        },
+        settings.jwt_secret_key,
+        algorithm=settings.jwt_algorithm,
+    )
+    userinfo = client.get("/api/auth/userinfo", headers={"Authorization": f"Bearer {token}"})
+    assert userinfo.status_code == 200, userinfo.text
+    assert userinfo.json()["email"] == "owner@example.com"
+    missing = client.get("/api/auth/userinfo")
+    assert missing.status_code == 401
+    bad_scheme = client.get("/api/auth/userinfo", headers={"Authorization": "Basic abc"})
+    assert bad_scheme.status_code == 401
+    invalid = client.get("/api/auth/userinfo", headers={"Authorization": "Bearer not-a-token"})
+    assert invalid.status_code == 401
