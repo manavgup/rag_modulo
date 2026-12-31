@@ -278,7 +278,12 @@ services:
       retries: 20
 
   frontend:
-    image: ${FRONTEND_IMAGE:?}
+    # Built from this commit so SourcePdfViewer ships pdf.worker.min.mjs.
+    image: rag-modulo-cloud-e2e-frontend:local
+    pull_policy: never
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.frontend
     ports:
       - "127.0.0.1:3000:8080"
     volumes:

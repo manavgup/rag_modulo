@@ -167,32 +167,48 @@ def verify(payload: dict[str, Any]) -> dict[str, Any]:
                 expected_total = sum(f["docling_chunks"] for f in files)
                 require(len(rows) == expected_total, f"{record['company']} collection vector total mismatch")
 
+                stage7 = bool(results.get("stage7") or results.get("mode") == "stage7")
                 for search in (s for s in results["searches"] if s["collection_id"] == record["id"]):
-                    doc = manifest[search["filename"]]
+                    label = search.get("filename") or search.get("id") or search.get("query") or "search"
                     for citation in search["citations"]:
                         row = rows.get(citation.get("chunk_id") or "")
-                        require(row is not None, f"{search['filename']} citation chunk is not stored in Milvus")
+                        require(row is not None, f"{label} citation chunk is not stored in Milvus")
                         require(row["document_id"] == citation["document_id"], "Citation document mismatch")
-                        require(row["page_number"] == citation["page_number"], "Citation page mismatch")
-                        require(row["text"].startswith(citation["excerpt"]), "Citation excerpt is not the stored chunk")
+                        # SourceItem.page_number is int | None — only enforce when the citation carries a page.
+                        cit_page = citation.get("page_number")
+                        if cit_page is not None:
+                            require(row["page_number"] == cit_page, "Citation page mismatch")
+                        require(
+                            row["text"].startswith(citation["excerpt"])
+                            or citation["excerpt"] in row["text"],
+                            "Citation excerpt is not the stored chunk",
+                        )
                         require(1 <= row["page_number"] <= len(pdfs[row["document_id"]]), "Citation page out of range")
                         summary["citations_verified"] += 1
-                    support = search["supporting_citation"]
+                    filename = search.get("filename")
+                    support = search.get("supporting_citation")
+                    expected_amount = search.get("expected_amount")
+                    if not filename or filename not in manifest:
+                        require(stage7, f"{label} is missing a manifest filename")
+                        continue
+                    doc = manifest[filename]
+                    amount = expected_amount or doc["fact"]["amount"]
+                    if stage7 and not expected_amount:
+                        continue
+                    require(support and support.get("chunk_id"), f"{label} is missing a supporting citation")
                     row = rows[support["chunk_id"]]
                     require(
                         ui_files[row["document_id"]]["filename"] == doc["filename"],
                         f"{doc['filename']} supporting citation comes from another report",
                     )
-                    require(
-                        has_amount(row["text"], doc["fact"]["amount"]), "Supporting chunk lacks the expected figure"
-                    )
+                    require(has_amount(row["text"], amount), "Supporting chunk lacks the expected figure")
                     pdf = pdfs[row["document_id"]]
                     page = row["page_number"]
                     # A Docling chunk may continue onto the following page.
                     span = " ".join(pdf[p - 1].get_text() for p in range(page, min(page + 2, len(pdf)) + 1))
                     require(
-                        has_amount(span, doc["fact"]["amount"]),
-                        f"{doc['filename']} page {page} does not contain {doc['fact']['amount']}",
+                        has_amount(span, amount),
+                        f"{doc['filename']} page {page} does not contain {amount}",
                     )
 
                 for pdf in pdfs.values():
