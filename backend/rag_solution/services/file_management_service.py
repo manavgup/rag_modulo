@@ -219,6 +219,15 @@ class FileManagementService:
                 field="filename",
             )
 
+    def set_ingestion_state(
+        self,
+        collection_id: UUID4,
+        document_ids: list[str],
+        status: str,
+        error_message: str | None = None,
+    ) -> None:
+        self.file_repository.set_ingestion_state(collection_id, document_ids, status, error_message)
+
     def update_file_metadata(self, collection_id: UUID4, file_id: UUID4, metadata: FileMetadata) -> FileOutput:
         logger.info(f"Updating metadata for file {file_id}")
         file = self.file_repository.get(file_id)  # Will raise NotFoundError if not found

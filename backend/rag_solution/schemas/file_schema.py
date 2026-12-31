@@ -35,6 +35,8 @@ class FileOutput(BaseModel):
     metadata: FileMetadata | None = None
     document_id: str | None = None
     file_size_bytes: int | None = None
+    status: str | None = None
+    error_message: str | None = None
 
 
 class DocumentDelete(BaseModel):

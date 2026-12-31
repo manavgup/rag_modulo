@@ -435,13 +435,16 @@ class TestCollectionService:
         mock_file_record.file_path = "/mock/path"
         collection_service.file_management_service.upload_and_create_file_record.side_effect = [mock_file_record, mock_file_record]
 
+        refreshed = Mock()
+        collection_service.get_collection = Mock(return_value=refreshed)
+
         # Act
         result = collection_service.create_collection_with_documents(
             collection_name, is_private, user_id, files, background_tasks
         )
 
         # Assert
-        assert result == mock_collection
+        assert result == refreshed
         collection_service.collection_repository.create.assert_called_once()
         assert collection_service.file_management_service.upload_and_create_file_record.call_count == 2
         background_tasks.add_task.assert_called_once()
@@ -685,6 +688,12 @@ class TestCollectionService:
         # Assert
         assert result is None
         collection_service._process_and_ingest_documents.assert_called_once_with(file_paths, vector_db_name, document_ids, collection_id)
+        collection_service.file_management_service.set_ingestion_state.assert_any_call(
+            collection_id, document_ids, "processing"
+        )
+        collection_service.file_management_service.set_ingestion_state.assert_any_call(
+            collection_id, document_ids, "completed"
+        )
 
     @pytest.mark.asyncio
     async def test_process_documents_error(self, collection_service):
@@ -703,3 +712,6 @@ class TestCollectionService:
             await collection_service.process_documents(
                 file_paths, collection_id, vector_db_name, document_ids, user_id
             )
+        collection_service.file_management_service.set_ingestion_state.assert_any_call(
+            collection_id, document_ids, "error", "Processing failed"
+        )
