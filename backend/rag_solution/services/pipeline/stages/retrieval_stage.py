@@ -6,6 +6,7 @@ Wraps the document retrieval functionality from PipelineService.
 """
 
 from core.logging_utils import get_logger
+from rag_solution.search.year_preference import prefer_query_year
 from rag_solution.services.pipeline.base_stage import BaseStage, StageResult
 from rag_solution.services.pipeline.search_context import SearchContext
 
@@ -74,6 +75,13 @@ class RetrievalStage(BaseStage):  # pylint: disable=too-few-public-methods
             )
 
             logger.info("Retrieved %d documents with top_k=%d", len(query_results), top_k)
+
+            files = self.pipeline_service.file_management_service.get_files_by_collection(context.collection_id)
+            filename_by_document_id = {
+                str(file.document_id): file.filename for file in files if file.document_id and file.filename
+            }
+            query_results = prefer_query_year(context.search_input.question, query_results, filename_by_document_id)
+            logger.info("Year preference kept %d documents", len(query_results))
 
             # Generate document metadata for UI display (sources)
             document_metadata = self.pipeline_service.generate_document_metadata(query_results, context.collection_id)
