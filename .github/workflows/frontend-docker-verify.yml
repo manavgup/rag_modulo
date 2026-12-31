@@ -1,0 +1,49 @@
+name: Frontend Docker Verify
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - frontend/Dockerfile.frontend
+      - frontend/Dockerfile.dev
+      - frontend/package.json
+      - frontend/package-lock.json
+      - frontend/scripts/**
+      - frontend/default.conf
+      - .github/workflows/frontend-docker-verify.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build production image
+        run: docker build -f frontend/Dockerfile.frontend -t rag-frontend-verify frontend
+      - name: Verify the actual served PDF worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          container=$(docker run -d --add-host backend:127.0.0.1 -p 127.0.0.1::8080 rag-frontend-verify)
+          trap 'docker logs "$container"; docker rm -f "$container"' EXIT
+          port=$(docker port "$container" 8080/tcp | cut -d: -f2)
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 \
+            "http://127.0.0.1:${port}/" -o /tmp/frontend-index.html
+          curl --fail --silent --show-error -D /tmp/worker.headers \
+            "http://127.0.0.1:${port}/pdf.worker.min.mjs" -o /tmp/pdf.worker.min.mjs
+          cat /tmp/worker.headers
+          grep -Ei '^content-type: (application|text)/javascript' /tmp/worker.headers
+          test -s /tmp/pdf.worker.min.mjs
+          docker cp "$container:/usr/share/nginx/html/pdf.worker.min.mjs" /tmp/worker-from-image.mjs
+          cmp /tmp/worker-from-image.mjs /tmp/pdf.worker.min.mjs
+          sha256sum /tmp/pdf.worker.min.mjs
+      - name: Build development image and verify installed worker
+        run: |
+          docker build -f frontend/Dockerfile.dev -t rag-frontend-dev-verify frontend
+          docker run --rm --entrypoint sh rag-frontend-dev-verify -c 'test -s /app/public/pdf.worker.min.mjs && sha256sum /app/public/pdf.worker.min.mjs'
