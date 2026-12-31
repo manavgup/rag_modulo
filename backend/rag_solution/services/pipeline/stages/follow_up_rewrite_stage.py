@@ -14,9 +14,9 @@ if TYPE_CHECKING:
 logger = get_logger("services.pipeline.stages.follow_up_rewrite")
 
 _REWRITE_SYSTEM = (
-    "Rewrite the latest user follow-up into one self-contained search query. "
-    "Use the conversation history for entities and years. "
-    "Return only the rewritten query text, with no preamble."
+    "Rewrite the latest user follow-up into one self-contained search question. "
+    "Use prior user messages for entities and years. "
+    "Return only the question text — no preamble, no answers, and no dollar amounts or figures."
 )
 
 
@@ -115,16 +115,16 @@ class FollowUpRewriteStage(BaseStage):  # pylint: disable=too-few-public-methods
 
     @staticmethod
     def _rewrite_prompt(question: str, history: list) -> str:
+        # User turns only: assistant answers quote chunk figures that small models
+        # copy into retrieval queries (e.g. "Total revenue, 2024 = $ 67,535").
         lines: list[str] = [_REWRITE_SYSTEM, "", "Conversation:"]
         for item in reversed(history):
             if isinstance(item, dict):
                 user_text = item.get("user", "")
-                assistant_text = item.get("assistant", "")
             else:
                 user_text = getattr(item, "user", "")
-                assistant_text = getattr(item, "assistant", "")
-            lines.append(f"User: {user_text}")
-            lines.append(f"Assistant: {assistant_text}")
+            if user_text:
+                lines.append(f"User: {user_text}")
         lines.append("")
         lines.append(f"Follow-up: {question}")
         lines.append("Rewritten search query:")
