@@ -138,12 +138,25 @@ def test_providers_show_uses_uuid(
     assert json.loads(output)["name"] == "local-openai"
 
 
-@pytest.mark.xfail(strict=True, reason="bug vs docs/specs/cli.md: #1097 providers create sends the non-UUID id from /api/auth/me")
+@pytest.mark.xfail(
+    strict=True, reason="bug vs docs/specs/cli.md: #1097 providers create sends the non-UUID id from /api/auth/me"
+)
 def test_providers_create_uses_uuid(
     logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     code, output = run_cli(
-        ["--api-url", logged_in, "--output", "json", "providers", "create", "local-openai", "openai", "--model", "qwen"],
+        [
+            "--api-url",
+            logged_in,
+            "--output",
+            "json",
+            "providers",
+            "create",
+            "local-openai",
+            "openai",
+            "--model",
+            "qwen",
+        ],
         tmp_path,
         monkeypatch,
         capsys,
@@ -152,7 +165,9 @@ def test_providers_create_uses_uuid(
     assert "local-openai" in output
 
 
-@pytest.mark.xfail(strict=True, reason="bug vs docs/specs/cli.md: #1097 providers update sends the non-UUID id from /api/auth/me")
+@pytest.mark.xfail(
+    strict=True, reason="bug vs docs/specs/cli.md: #1097 providers update sends the non-UUID id from /api/auth/me"
+)
 def test_providers_update_uses_uuid(
     logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -165,7 +180,9 @@ def test_providers_update_uses_uuid(
     assert code == 0, output
 
 
-@pytest.mark.xfail(strict=True, reason="bug vs docs/specs/cli.md: #1097 providers test must reach the provider test route")
+@pytest.mark.xfail(
+    strict=True, reason="bug vs docs/specs/cli.md: #1097 providers test must reach the provider test route"
+)
 def test_providers_test_succeeds(
     logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -178,7 +195,10 @@ def test_providers_test_succeeds(
     assert code == 0, output
 
 
-@pytest.mark.xfail(strict=True, reason="bug vs docs/specs/cli.md: #1097 providers delete calls /api/providers instead of the user provider route")
+@pytest.mark.xfail(
+    strict=True,
+    reason="bug vs docs/specs/cli.md: #1097 providers delete calls /api/providers instead of the user provider route",
+)
 def test_providers_delete_uses_user_route(
     logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
