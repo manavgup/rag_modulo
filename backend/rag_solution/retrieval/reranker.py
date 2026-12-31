@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import re
 import time
 from abc import ABC, abstractmethod
@@ -15,6 +16,14 @@ from rag_solution.schemas.prompt_template_schema import PromptTemplateBase
 from vectordbs.data_types import QueryResult
 
 logger = logging.getLogger(__name__)
+
+
+def _sigmoid(logit: float) -> float:
+    """Map a cross-encoder logit to a 0-1 confidence that does not depend on sibling scores."""
+    if logit >= 0:
+        return 1.0 / (1.0 + math.exp(-logit))
+    exp_logit = math.exp(logit)
+    return exp_logit / (1.0 + exp_logit)
 
 
 # pylint: disable=too-few-public-methods
@@ -548,26 +557,15 @@ class CrossEncoderReranker(BaseReranker):
 
         rerank_time = time.time() - start_time
 
-        # Normalize cross-encoder scores to 0-1 range
-        # MS-MARCO models output scores in range ~[-10, +10]
-        # Frontend expects scores in [0, 1] for display as percentages
-        min_score = float(scores.min())
-        max_score = float(scores.max())
-        score_range = max_score - min_score
-
-        if score_range > 0:
-            # Min-max normalization preserves relative ranking
-            normalized_scores = [(float(s) - min_score) / score_range for s in scores]
-            logger.debug(
-                "Normalized scores: min=%.3f, max=%.3f, range=%.3f",
-                min_score,
-                max_score,
-                score_range,
-            )
-        else:
-            # All scores identical - assign 0.5 to all
-            normalized_scores = [0.5 for _ in scores]
-            logger.debug("All cross-encoder scores identical (%.3f), using 0.5", min_score)
+        # Map MS-MARCO logits (~[-10, +10]) to 0-1 confidence for UI display.
+        # Sigmoid keeps each score independent of the other candidates, so the
+        # lowest result is not forced to 0% the way min-max normalization does.
+        normalized_scores = [_sigmoid(float(s)) for s in scores]
+        logger.debug(
+            "Sigmoid scores: min=%.3f, max=%.3f",
+            min(normalized_scores),
+            max(normalized_scores),
+        )
 
         # Combine results with normalized scores (strict=True for safety)
         scored_results = list(zip(results, normalized_scores, strict=True))
