@@ -12,11 +12,6 @@ search_harness = _search_harness
 
 
 class TestReasoningCompanion:
-    @pytest.mark.xfail(
-        reason="R01: complex stateless request invokes legacy CoT even though fast is the default",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_default_fast_does_not_invoke_legacy_chain_for_complex_question(self, search_harness):
         h = search_harness
         question = "Compare the net income of Atlas in FY2024 and FY2025."

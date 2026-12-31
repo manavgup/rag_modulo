@@ -220,8 +220,10 @@ class WatsonXLLM(LLMBase):
         model_parameters: LLMParametersInput | None = None,
         template: PromptTemplateBase | None = None,
         variables: dict[str, Any] | None = None,
+        request_options: dict[str, Any] | None = None,
     ) -> str | list[str]:
         """Generate text using WatsonX model."""
+        del request_options  # thinking / extra_body not used by this provider
         try:
             logger.debug("Generating text for user %s with %d prompt(s)", user_id, len(prompt))
             self._ensure_client()

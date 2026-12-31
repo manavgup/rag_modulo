@@ -67,11 +67,6 @@ class TestSecurityBoundary:
 
 
 class TestConversationFlow:
-    @pytest.mark.xfail(
-        reason="C01: first-turn pipeline unconditionally calls query rewrite",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_first_turn_executes_pipeline_without_rewrite(self, search_harness):
         h = search_harness
         response = h.chat(QUESTION_2024)
@@ -79,25 +74,24 @@ class TestConversationFlow:
         h.retrieval.assert_called_once()
         h.model.generate_text.assert_called_once()
         assert [m.content for m in h.rows()] == [QUESTION_2024, "Grounded fixture answer."]
-        require_contract(h.rewriter.call_count == 0, f"first turn invoked rewrite {h.rewriter.call_count} time(s)")
+        require_contract(not h.rewrite_prompts(), f"first turn invoked rewrite {len(h.rewrite_prompts())} time(s)")
 
-    @pytest.mark.xfail(
-        reason="C02: generation receives rewritten retrieval query rather than original follow-up",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_original_follow_up_is_used_for_generation_and_persistence(self, search_harness):
         h = search_harness
         h.chat(QUESTION_2024)
-        h.rewriter.reset_mock()
         h.retrieval.reset_mock()
         h.model.generate_text.reset_mock()
         canonical = "What was Atlas FY2025 net income?"
-        h.rewriter.side_effect = None
-        h.rewriter.return_value = canonical
+
+        def generate(*, prompt: str, **_: object) -> str:
+            if "Rewritten search query:" in prompt:
+                return canonical
+            return "Grounded fixture answer."
+
+        h.model.generate_text.side_effect = generate
         h.retrieval.return_value = [h.corpus[1]]
         h.chat(QUESTION_2025)
-        h.rewriter.assert_called_once()
+        assert len(h.rewrite_prompts()) == 1
         h.retrieval.assert_called_once()
         assert h.retrieval.call_args.kwargs["query"] == canonical
         assert h.retrieval.call_args.kwargs["collection_id"] == h.collection_id
@@ -114,21 +108,20 @@ class TestConversationFlow:
 
         # Controlled semantic rewrite outputs depend on the actual query supplied
         # by the product. This is a pipeline contract, not an LLM quality claim.
-        def rewrite(query: str) -> str:
-            if query.startswith(QUESTION_COMPARE):
-                assert "2024" in query and "2025" in query, f"comparison lost history: {query!r}"
-                return "Atlas FY2024 FY2025 net income increase"
-            if query.startswith(QUESTION_2025):
-                assert "2024" in query, f"follow-up lost history: {query!r}"
-                return "Atlas FY2025 net income"
-            return query
-
         def retrieve(*, query, collection_id, top_k):
             assert collection_id == h.collection_id
             assert top_k > 0
             return [item for item, year in zip(h.corpus[:2], ("2024", "2025"), strict=True) if year in query]
 
-        def answer(*, prompt, **_):
+        def generate(*, prompt: str, **_: object) -> str:
+            if "Rewritten search query:" in prompt:
+                if QUESTION_COMPARE in prompt:
+                    assert "2024" in prompt and "2025" in prompt, f"comparison lost history: {prompt!r}"
+                    return "Atlas FY2024 FY2025 net income increase"
+                if QUESTION_2025 in prompt:
+                    assert "2024" in prompt, f"follow-up lost history: {prompt!r}"
+                    return "Atlas FY2025 net income"
+                return prompt.rsplit("Follow-up:", 1)[-1].split("Rewritten search query:", 1)[0].strip()
             if FISCAL_2024 in prompt and FISCAL_2025 in prompt:
                 return "Atlas net income increased by CAD 4 million."
             if FISCAL_2024 in prompt:
@@ -137,16 +130,15 @@ class TestConversationFlow:
                 return "CAD 14 million."
             raise AssertionError(f"unexpected fixture prompt: {prompt!r}")
 
-        h.rewriter.side_effect = rewrite
         h.retrieval.side_effect = retrieve
-        h.model.generate_text.side_effect = answer
+        h.model.generate_text.side_effect = generate
         assert text_answer(h.chat(QUESTION_2024)) == "CAD 10 million."
         assert text_answer(h.chat(QUESTION_2025)) == "CAD 14 million."
         assert text_answer(h.chat(QUESTION_COMPARE)) == "Atlas net income increased by CAD 4 million."
         assert FISCAL_2024 in h.prompts()[-1] and FISCAL_2025 in h.prompts()[-1]
         assert [row.content for row in h.rows()[::2]] == [QUESTION_2024, QUESTION_2025, QUESTION_COMPARE]
         assert h.retrieval.call_count == 3
-        assert h.model.generate_text.call_count == 3
+        assert len(h.prompts()) == 3
 
     def test_explicit_topic_switch_stays_in_authorized_collection(self, search_harness):
         h = search_harness
@@ -168,11 +160,6 @@ class TestConversationFlow:
         assert FISCAL_2024 not in h.prompts()[-1]
         assert h.rows()[-2].content == QUESTION_SWITCH
 
-    @pytest.mark.xfail(
-        reason="C05: bounded prior completed Q/A is absent from the actual generation prompt",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_history_slice_includes_newest_complete_qa_without_changing_saved_transcript(self, search_harness):
         h = search_harness
         h.settings.max_context_length = 8192
@@ -181,8 +168,13 @@ class TestConversationFlow:
         h.model.generate_text.return_value = "RECENT_ANSWER_TOKEN"
         h.chat("RECENT_QUESTION_TOKEN")
         h.model.generate_text.return_value = "Final visible answer."
-        h.rewriter.side_effect = None
-        h.rewriter.return_value = "Independent final query"
+
+        def generate(*, prompt: str, **_: object) -> str:
+            if "Rewritten search query:" in prompt:
+                return "Independent final query"
+            return "Final visible answer."
+
+        h.model.generate_text.side_effect = generate
         h.chat("Final question")
         prompts = h.prompts()
         final_prompt = prompts[-1]
@@ -221,11 +213,6 @@ class TestGrounding:
 
 
 class TestReasoningMode:
-    @pytest.mark.xfail(
-        reason="R01: explicit deep mode is absent at the HTTP request/response boundary",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_deep_mode_on_unsupported_profile_returns_explicit_422(self, search_harness):
         h = search_harness
         response = h.search(QUESTION_2024, generation_mode="deep")
@@ -238,11 +225,6 @@ class TestReasoningMode:
             f"deep profile was not explicitly rejected as unsupported: {response.text}",
         )
 
-    @pytest.mark.xfail(
-        reason="R02: native unclosed thinking markup leaks into the final answer",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_unclosed_native_thinking_is_never_returned_as_success(self, search_harness):
         h = search_harness
         h.model.generate_text.return_value = "<think>UNFINISHED_PRIVATE_REASONING"
@@ -346,11 +328,6 @@ class TestPromptBudget:
 
 
 class TestGenerationFailure:
-    @pytest.mark.xfail(
-        reason="G01: operational generation failure is converted into apparent HTTP success",
-        strict=True,
-        raises=ContractViolationError,
-    )
     def test_provider_failure_does_not_return_successful_answer(self, search_harness):
         h = search_harness
         h.model.generate_text.side_effect = RuntimeError("fixture provider failure")

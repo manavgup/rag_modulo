@@ -546,8 +546,18 @@ class ConversationService:  # pylint: disable=too-many-instance-attributes,too-m
         Returns:
             List of validated entity strings (max 10)
         """
-        # Use async service in sync context
+        # Use async service in sync context (Py3.12+: no implicit loop on MainThread).
         import asyncio
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+        else:
+            # Already inside an event loop — cannot run_until_complete; fall back.
+            logger.warning("extract_entities_from_context called from running loop; returning []")
+            return []
 
         loop = asyncio.get_event_loop()
         try:

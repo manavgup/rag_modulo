@@ -15,6 +15,7 @@ from rag_solution.schemas.chain_of_thought_schema import ChainOfThoughtOutput
 from rag_solution.schemas.llm_usage_schema import TokenWarning
 from rag_solution.schemas.search_schema import SearchInput
 from rag_solution.schemas.structured_output_schema import StructuredAnswer
+from rag_solution.search.model_profile import ModelProfile
 from vectordbs.data_types import DocumentMetadata, QueryResult
 
 
@@ -64,6 +65,7 @@ class SearchContext:  # pylint: disable=too-many-instance-attributes
     # Pipeline Configuration
     pipeline_id: UUID4 | None = None
     collection_name: str | None = None
+    model_profile: ModelProfile | None = None
 
     # Retrieval Results
     query_results: list[QueryResult] = field(default_factory=list)
