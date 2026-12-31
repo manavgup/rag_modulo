@@ -12,9 +12,11 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from core.config import Settings
+from core.custom_exceptions import RepositoryError
 from rag_solution.core.exceptions import NotFoundError, ValidationError
 from rag_solution.repository.conversation_repository import ConversationRepository
 from rag_solution.schemas.conversation_schema import (
@@ -536,7 +538,13 @@ class MessageProcessingOrchestrator:
         )
 
         # Store assistant message
-        assistant_message = self.repository.create_message(assistant_message_input)
+        try:
+            assistant_message = self.repository.create_message(assistant_message_input)
+        except RepositoryError as error:
+            raise HTTPException(
+                status_code=500,
+                detail="Failed to save conversation message",
+            ) from error
         logger.info(
             f"📊 MESSAGE ORCHESTRATOR: Assistant message created with token_count={assistant_message.token_count}"
         )

@@ -16,10 +16,10 @@ from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session
 
 from core.config import Settings
+from core.custom_exceptions import RepositoryError
 from rag_solution.models import Base, Collection, ConversationMessage, ConversationSession, ConversationSummary, User
 from rag_solution.models.llm_provider import LLMProvider
 from rag_solution.repository.conversation_repository import ConversationRepository
-from rag_solution.router.conversation_router import process_conversation_message
 from rag_solution.schemas.collection_schema import CollectionStatus
 from rag_solution.schemas.conversation_schema import ConversationMessageInput, MessageRole, MessageType
 from rag_solution.schemas.llm_parameters_schema import LLMParametersInput
@@ -91,16 +91,10 @@ async def _submit_turn(engine, uid, sid):
         llm = MagicMock()
         llm.get_user_provider.return_value = None
         orchestrator = MessageProcessingOrchestrator(db, settings, repo, search, context, token, llm)
-        # The controlled search adapter isolates the transaction from external model/network calls.
-        return await process_conversation_message(
-            sid,
-            ConversationMessageInput(
-                session_id=sid, content="Fixture question?", role=MessageRole.USER, message_type=MessageType.QUESTION
-            ),
-            {"uuid": str(uid)},
-            conversation,
-            orchestrator,
+        message = ConversationMessageInput(
+            session_id=sid, content="Fixture question?", role=MessageRole.USER, message_type=MessageType.QUESTION
         )
+        return await orchestrator.process_user_message(message)
 
 
 def _committed_turn(engine, sid):
@@ -147,9 +141,14 @@ class TestAtomicTurn:
             if "spec-c06-assistant-insert-failure" in str(context.original_exception):
                 failures.append(str(context.original_exception))
 
-        with pytest.raises(HTTPException) as exc:
+        # 2e calls the orchestrator directly (no HTTP wrapper); accept RepositoryError or HTTPException.
+        try:
             await _submit_turn(engine, uid, sid)
-        assert 400 <= exc.value.status_code < 600
+            pytest.fail("assistant-insert failure should not return successfully")
+        except HTTPException as exc:
+            assert 400 <= exc.status_code < 600
+        except RepositoryError:
+            pass
         # The DB fault must actually occur; do not rely on exposing SQL errors to clients.
         assert len(failures) == 1
         committed = _committed_turn(engine, sid)

@@ -407,6 +407,10 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
         logger.info("Fetching collections for user: %s", user_id)
         return self.collection_repository.get_user_collections(user_id)
 
+    def user_can_query(self, user_id: UUID4, collection_id: UUID4) -> bool:
+        """Return True when the user may run search/query against the collection."""
+        return any(row.id == collection_id for row in self.get_user_collections(user_id))
+
     def create_collection_with_documents(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
         collection_name: str,
