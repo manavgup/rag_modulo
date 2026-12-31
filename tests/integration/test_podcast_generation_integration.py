@@ -10,6 +10,8 @@ from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.orm import Session
+
 from rag_solution.schemas.podcast_schema import (
     AudioFormat,
     PodcastDuration,
@@ -22,7 +24,6 @@ from rag_solution.schemas.podcast_schema import (
 from rag_solution.services.collection_service import CollectionService
 from rag_solution.services.podcast_service import PodcastService
 from rag_solution.services.search_service import SearchService
-from sqlalchemy.ext.asyncio import AsyncSession
 
 
 @pytest.mark.integration
@@ -32,7 +33,7 @@ class TestPodcastGenerationIntegration:
     @pytest.fixture
     def mock_service(self) -> PodcastService:
         """Fixture: Create PodcastService with mocked dependencies."""
-        session = Mock(spec=AsyncSession)
+        session = Mock(spec=Session)
         collection_service = Mock(spec=CollectionService)
         search_service = Mock(spec=SearchService)
 
@@ -251,7 +252,7 @@ class TestPodcastErrorHandling:
     @pytest.fixture
     def mock_service(self) -> PodcastService:
         """Fixture: Create PodcastService with mocked dependencies."""
-        session = Mock(spec=AsyncSession)
+        session = Mock(spec=Session)
         collection_service = Mock(spec=CollectionService)
         search_service = Mock(spec=SearchService)
 
@@ -347,7 +348,7 @@ EXPERT: Machine learning is transforming industries.""",
     @pytest.fixture
     def mock_service_with_podcast(self, sample_podcast_output: PodcastGenerationOutput) -> PodcastService:
         """Fixture: PodcastService with mocked podcast output."""
-        session = Mock(spec=AsyncSession)
+        session = Mock(spec=Session)
         collection_service = Mock(spec=CollectionService)
         search_service = Mock(spec=SearchService)
 
