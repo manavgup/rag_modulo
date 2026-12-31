@@ -40,6 +40,16 @@ sys.modules["rag_solution.schemas.search_schema"].SearchResult = SearchOutput
 from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator  # noqa: E402
 
 
+def _assistant_output(session_id, content: str, **kwargs) -> ConversationMessageOutput:
+    return ConversationMessageOutput(
+        session_id=session_id,
+        content=content,
+        role=MessageRole.ASSISTANT,
+        message_type=MessageType.ANSWER,
+        **kwargs,
+    )
+
+
 @pytest.fixture
 def mock_db():
     """Mock database session."""
@@ -257,7 +267,9 @@ class TestProcessUserMessage:
         assistant_message.metadata = {}
         assistant_message.created_at = datetime.now(UTC)
         assistant_message.updated_at = datetime.now(UTC)
-        mock_conversation_repository.create_message.return_value = assistant_message
+        mock_conversation_repository.save_turn.return_value = _assistant_output(
+            sample_message_input.session_id, sample_search_result.answer, token_count=50, execution_time=1.5
+        )
 
         # Act
         result = await orchestrator.process_user_message(sample_message_input)
@@ -266,7 +278,7 @@ class TestProcessUserMessage:
         assert result is not None
         assert isinstance(result, ConversationMessageOutput)
         mock_conversation_repository.get_session_by_id.assert_called_once()
-        mock_conversation_repository.create_message.assert_called()
+        mock_conversation_repository.save_turn.assert_called_once()
         mock_context_service.build_context_from_messages.assert_called_once()
         # FollowUpRewrite owns retrieval rewrite; chat keeps the original user question.
         mock_context_service.enhance_question_with_context.assert_not_called()
@@ -364,7 +376,9 @@ class TestProcessUserMessage:
         assistant_message.metadata = {"cot_used": True, "cot_output": cot_output}
         assistant_message.created_at = datetime.now(UTC)
         assistant_message.updated_at = datetime.now(UTC)
-        mock_conversation_repository.create_message.return_value = assistant_message
+        mock_conversation_repository.save_turn.return_value = _assistant_output(
+            sample_message_input.session_id, search_result.answer, token_count=100, execution_time=1.5
+        )
 
         # Act
         result = await orchestrator.process_user_message(sample_message_input)
@@ -431,16 +445,16 @@ class TestProcessUserMessage:
         assistant_message.metadata = {}
         assistant_message.created_at = datetime.now(UTC)
         assistant_message.updated_at = datetime.now(UTC)
-        mock_conversation_repository.create_message.return_value = assistant_message
+        mock_conversation_repository.save_turn.return_value = _assistant_output(
+            message_input.session_id, sample_search_result.answer, token_count=50, execution_time=1.5
+        )
 
         # Act
         result = await orchestrator.process_user_message(message_input)
 
         # Assert
         assert result is not None
-        # Verify that token count was estimated (should be at least 5 for "What is machine learning?")
-        create_message_calls = mock_conversation_repository.create_message.call_args_list
-        user_message_call = create_message_calls[0][0][0]
+        user_message_call = mock_conversation_repository.save_turn.call_args[0][1]
         assert user_message_call.token_count >= 5
 
 
@@ -735,11 +749,21 @@ class TestStoreAssistantMessage:
         assistant_message.metadata = {}
         assistant_message.created_at = datetime.now(UTC)
         assistant_message.updated_at = datetime.now(UTC)
-        mock_conversation_repository.create_message.return_value = assistant_message
+        mock_conversation_repository.save_turn.return_value = _assistant_output(
+            session_id, sample_search_result.answer, token_count=assistant_response_tokens, execution_time=1.5
+        )
+        user_message_input = ConversationMessageInput(
+            session_id=session_id,
+            content="User question",
+            role=MessageRole.USER,
+            message_type=MessageType.QUESTION,
+            token_count=user_token_count,
+        )
 
         # Act
         result = await orchestrator._store_assistant_message(
             session_id=session_id,
+            user_message_input=user_message_input,
             search_result=sample_search_result,
             serialized_response=serialized_response,
             assistant_response_tokens=assistant_response_tokens,
@@ -749,7 +773,7 @@ class TestStoreAssistantMessage:
 
         # Assert
         assert result is not None
-        mock_conversation_repository.create_message.assert_called_once()
+        mock_conversation_repository.save_turn.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_store_assistant_message_with_token_warning(
@@ -804,11 +828,21 @@ class TestStoreAssistantMessage:
         assistant_message.metadata = {}
         assistant_message.created_at = datetime.now(UTC)
         assistant_message.updated_at = datetime.now(UTC)
-        mock_conversation_repository.create_message.return_value = assistant_message
+        mock_conversation_repository.save_turn.return_value = _assistant_output(
+            session_id, sample_search_result.answer, token_count=assistant_response_tokens, execution_time=1.5
+        )
+        user_message_input = ConversationMessageInput(
+            session_id=session_id,
+            content="User question",
+            role=MessageRole.USER,
+            message_type=MessageType.QUESTION,
+            token_count=user_token_count,
+        )
 
         # Act
         result = await orchestrator._store_assistant_message(
             session_id=session_id,
+            user_message_input=user_message_input,
             search_result=sample_search_result,
             serialized_response=serialized_response,
             assistant_response_tokens=assistant_response_tokens,
