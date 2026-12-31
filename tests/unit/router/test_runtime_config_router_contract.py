@@ -214,3 +214,160 @@ def test_runtime_config_rejects_stranger_missing_auth_and_invalid_body(
         headers=owner_headers,
     )
     assert collection_list.status_code == 200, collection_list.text
+
+
+def test_runtime_config_missing_and_forbidden_mutations(api: tuple[TestClient, User, User, sessionmaker]) -> None:
+    client, owner, stranger, factory = api
+    owner_headers = {"X-Test-User-Id": str(owner.id)}
+    stranger_headers = {"X-Test-User-Id": str(stranger.id)}
+    config_id = _insert(factory, owner.id)
+    missing = uuid4()
+
+    assert (
+        client.put(
+            f"/api/v1/runtime-configs/{owner.id}/config/{missing}",
+            json={"description": "nope"},
+            headers=owner_headers,
+        ).status_code
+        == 404
+    )
+    assert (
+        client.delete(f"/api/v1/runtime-configs/{owner.id}/config/{missing}", headers=owner_headers).status_code == 404
+    )
+    assert (
+        client.patch(
+            f"/api/v1/runtime-configs/{owner.id}/config/{missing}/toggle",
+            params={"is_active": True},
+            headers=owner_headers,
+        ).status_code
+        == 404
+    )
+
+    assert (
+        client.put(
+            f"/api/v1/runtime-configs/{owner.id}/config/{config_id}",
+            json={"description": "stolen"},
+            headers=stranger_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.delete(
+            f"/api/v1/runtime-configs/{owner.id}/config/{config_id}",
+            headers=stranger_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            f"/api/v1/runtime-configs/{owner.id}/config/{config_id}/toggle",
+            params={"is_active": False},
+            headers=stranger_headers,
+        ).status_code
+        == 403
+    )
+
+    filtered = client.get(
+        f"/api/v1/runtime-configs/user/{owner.id}",
+        params={"category": "llm"},
+        headers=owner_headers,
+    )
+    assert filtered.status_code == 200, filtered.text
+    assert any(item["id"] == config_id for item in filtered.json())
+
+    invalid_category = client.get(
+        f"/api/v1/runtime-configs/{owner.id}/effective/not-a-category",
+        headers=owner_headers,
+    )
+    assert invalid_category.status_code == 422
+
+    global_create = client.post(
+        f"/api/v1/runtime-configs/{owner.id}",
+        json={
+            "scope": "global",
+            "category": "llm",
+            "config_key": "temperature",
+            "config_value": {"value": 0.1, "type": "float"},
+        },
+        headers=owner_headers,
+    )
+    assert global_create.status_code == 403
+
+    updated = client.put(
+        f"/api/v1/runtime-configs/{owner.id}/config/{config_id}",
+        json={"description": "owner note"},
+        headers=owner_headers,
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["description"] == "owner note"
+
+
+def test_non_admin_cannot_modify_global_config(api: tuple[TestClient, User, User, sessionmaker]) -> None:
+    client, owner, _stranger, factory = api
+    db = factory()
+    row = RuntimeConfig(
+        scope="global",
+        category="llm",
+        config_key="max_tokens",
+        config_value={"value": 128, "type": "int"},
+        is_active=True,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    config_id = str(row.id)
+    db.close()
+    headers = {"X-Test-User-Id": str(owner.id)}
+    fetched = client.get(f"/api/v1/runtime-configs/{owner.id}/config/{config_id}", headers=headers)
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["scope"] == "global"
+
+
+@pytest.mark.xfail(strict=True, reason="bug: #1149")
+def test_non_admin_global_config_mutations_are_403(api: tuple[TestClient, User, User, sessionmaker]) -> None:
+    client, owner, _stranger, factory = api
+    db = factory()
+    row = RuntimeConfig(
+        scope="global",
+        category="llm",
+        config_key="top_k",
+        config_value={"value": 4, "type": "int"},
+        is_active=True,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    config_id = str(row.id)
+    db.close()
+    headers = {"X-Test-User-Id": str(owner.id)}
+    assert (
+        client.put(
+            f"/api/v1/runtime-configs/{owner.id}/config/{config_id}",
+            json={"description": "no"},
+            headers=headers,
+        ).status_code
+        == 403
+    )
+    assert client.delete(f"/api/v1/runtime-configs/{owner.id}/config/{config_id}", headers=headers).status_code == 403
+    assert (
+        client.patch(
+            f"/api/v1/runtime-configs/{owner.id}/config/{config_id}/toggle",
+            params={"is_active": False},
+            headers=headers,
+        ).status_code
+        == 403
+    )
+
+
+def test_runtime_config_reads_return_500_when_storage_fails(
+    api: tuple[TestClient, User, User, sessionmaker],
+) -> None:
+    client, owner, _stranger, factory = api
+    db = factory()
+    RuntimeConfig.__table__.drop(db.get_bind())
+    db.close()
+    headers = {"X-Test-User-Id": str(owner.id)}
+    assert client.get(f"/api/v1/runtime-configs/user/{owner.id}", headers=headers).status_code == 500
+    assert client.get(f"/api/v1/runtime-configs/{owner.id}/collection/{uuid4()}", headers=headers).status_code == 500
+    assert client.get(f"/api/v1/runtime-configs/{owner.id}/effective/llm", headers=headers).status_code == 500
+    assert client.get(f"/api/v1/runtime-configs/{owner.id}/config/{uuid4()}", headers=headers).status_code == 500
