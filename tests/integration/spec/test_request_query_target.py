@@ -140,6 +140,54 @@ def test_search_cold_cache_query_budget(budget_app, query_counter) -> None:
     assert len(statements) <= SEARCH_COLD_SQL_BUDGET, f"counted {len(statements)} SQL: {statements}"
 
 
+def _message_selects(statements: list[str]) -> list[str]:
+    hits = []
+    for statement in statements:
+        lowered = statement.lower()
+        if lowered.startswith("select") and "from conversation_messages" in lowered:
+            hits.append(statement)
+    return hits
+
+
+def test_item3_search_sql_unchanged_without_refresh_reloads(budget_app, query_counter) -> None:
+    """Epic #1051 item 3: search stays at the JWT baseline (refresh/expire_on_commit are chat writes)."""
+    client, ids, _db, _captured = budget_app
+    warmup = search(client, ids)
+    assert warmup.status_code == 200, warmup.text
+    start_count(query_counter)
+    response = search(client, ids)
+    statements = stop_count(query_counter)
+    assert response.status_code == 200, response.text
+    assert response.json()["answer"] == ANSWER
+    assert len(statements) == 10, f"counted {len(statements)} SQL: {statements}"
+
+
+def test_item3_chat_skips_refresh_and_expire_on_commit_reloads(budget_app, query_counter) -> None:
+    """Epic #1051 item 3: drop two refresh SELECTs and the expire_on_commit reload (-3)."""
+    client, ids, db, _captured = budget_app
+    first = chat(client, ids, "What was Atlas FY2024 net income?")
+    assert first.status_code == 201, first.text
+    warmup = search(client, ids)
+    assert warmup.status_code == 200, warmup.text
+    before = db.query(ConversationMessage).count()
+    start_count(query_counter)
+    response = chat(client, ids, "And the year before?")
+    statements = stop_count(query_counter)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["content"] == ANSWER
+    assert body["id"]
+    assert body["session_id"] == str(ids["session_id"])
+    assert body["created_at"]
+    assert body["role"] == "assistant"
+    assert db.query(ConversationMessage).count() == before + 2
+    inserts = [statement for statement in statements if statement.lower().startswith("insert into conversation_messages")]
+    assert len(inserts) == 2, statements
+    message_selects = _message_selects(statements)
+    assert len(message_selects) == 1, message_selects
+    assert len(statements) == 14, f"counted {len(statements)} SQL: {statements}"
+
+
 @BUDGET_XFAIL
 def test_chat_warm_query_budget(budget_app, query_counter) -> None:
     client, ids, db, _captured = budget_app

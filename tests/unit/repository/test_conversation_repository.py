@@ -415,27 +415,15 @@ class TestMessageOperations:
         self, repository: ConversationRepository, mock_db: MagicMock, sample_message_input: ConversationMessageInput
     ) -> None:
         """Test successful message creation."""
-        # Arrange
-        mock_message = ConversationMessage(
-            id=uuid4(),
-            session_id=sample_message_input.session_id,
-            role=sample_message_input.role,
-            message_type=sample_message_input.message_type,
-            content=sample_message_input.content,
-            token_count=sample_message_input.token_count,
-            message_metadata=sample_message_input.metadata or {},
-            created_at=datetime.now(UTC),
-        )
-        mock_db.refresh.side_effect = lambda x: setattr(x, "id", mock_message.id)
-
         # Act
         result = repository.create_message(sample_message_input)
 
         # Assert
         assert isinstance(result, ConversationMessage)
         mock_db.add.assert_called_once()
+        mock_db.flush.assert_called_once()
         mock_db.commit.assert_called_once()
-        mock_db.refresh.assert_called_once()
+        mock_db.refresh.assert_not_called()
 
     def test_create_message_session_not_found(
         self, repository: ConversationRepository, mock_db: MagicMock, sample_message_input: ConversationMessageInput
