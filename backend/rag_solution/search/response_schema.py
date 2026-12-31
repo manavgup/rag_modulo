@@ -34,6 +34,8 @@ class SourceItem(BaseModel):
     page_numbers: list[int] | None = None
     locations: list[SourceLocation] | None = None
     original_document_name: str | None = None
+    section_title: str | None = None
+    headings: list[str] | None = None
     chunk_id: str
     document_id: UUID4
     score: float

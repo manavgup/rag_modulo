@@ -34,6 +34,8 @@ interface SourceItem {
   score: number;
   cited: boolean;
   original_document_name?: string;
+  section_title?: string | null;
+  headings?: string[] | null;
 }
 
 interface SearchResponse {

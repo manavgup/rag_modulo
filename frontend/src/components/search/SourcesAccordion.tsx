@@ -16,10 +16,7 @@ interface SourcesAccordionProps {
 const EXCERPT_CLAMP = 280;
 
 function displayFilename(source: Source): string {
-  const raw =
-    source.original_document_name ||
-    source.document_name ||
-    'document';
+  const raw = source.document_name || source.original_document_name || 'document';
   // Never show a chunk UUID as the card title.
   if (source.chunk_id && raw === source.chunk_id) {
     return 'document';
@@ -106,6 +103,11 @@ const SourcesAccordion: React.FC<SourcesAccordionProps> = ({ sources, isOpen, on
 
                 <div className="source-card-footer">
                   <div className="source-card-metadata">
+                    {source.section_title && (
+                      <span className="metadata-tag" data-testid="source-section-title">
+                        {source.section_title}
+                      </span>
+                    )}
                     {pageLabel && (
                       <span className="metadata-tag">{pageLabel}</span>
                     )}
