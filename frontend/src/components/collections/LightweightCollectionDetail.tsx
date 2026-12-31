@@ -284,9 +284,10 @@ const LightweightCollectionDetail: React.FC = () => {
       setFilesToUpload([]);
       setIsUploadModalOpen(false);
       addNotification('success', 'Upload Started', 'Documents uploaded and processing has started.');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error uploading files:', error);
-      addNotification('error', 'Upload Error', 'Failed to upload files.');
+      const detail = error?.response?.data?.detail || error?.message || 'Failed to upload files.';
+      addNotification('error', 'Upload Error', detail);
     } finally {
       setIsUploading(false);
     }
