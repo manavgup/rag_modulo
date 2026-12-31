@@ -77,9 +77,11 @@ class RetrievalStage(BaseStage):  # pylint: disable=too-few-public-methods
             logger.info("Retrieved %d documents with top_k=%d", len(query_results), top_k)
 
             files = self.pipeline_service.file_management_service.get_files_by_collection(context.collection_id)
-            filename_by_document_id = {
-                str(file.document_id): file.filename for file in files if file.document_id and file.filename
-            }
+            filename_by_document_id = {}
+            if isinstance(files, list):
+                filename_by_document_id = {
+                    str(file.document_id): file.filename for file in files if file.document_id and file.filename
+                }
             query_results = prefer_query_year(context.search_input.question, query_results, filename_by_document_id)
             logger.info("Year preference kept %d documents", len(query_results))
 
