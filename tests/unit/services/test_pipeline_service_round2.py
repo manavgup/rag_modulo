@@ -66,6 +66,7 @@ def service(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[PipelineService, 
             connect_args={"check_same_thread": False},
         )
         engine.dialect.type_compiler_instance.visit_UUID = lambda _type, **_kw: "CHAR(32)"
+        engine.dialect.type_compiler_instance.visit_JSONB = lambda _type, **_kw: "JSON"
 
         @event.listens_for(engine, "connect")
         def _fk(dbapi_connection, _record):
