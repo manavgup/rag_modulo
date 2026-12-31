@@ -163,6 +163,17 @@ def test_remove_missing_collection_membership_is_404(api: tuple[TestClient, Sess
     assert [row["id"] for row in remaining.json()] == [str(collection.id)]
 
 
+def test_remove_missing_membership_does_not_succeed(api: tuple[TestClient, Session, User, User, Collection]) -> None:
+    client, _db, owner, _stranger, collection = api
+    response = client.delete(
+        f"/api/users/{owner.id}/collections/{uuid4()}",
+        headers={"X-Test-User-Id": str(owner.id)},
+    )
+    assert response.status_code != 200
+    remaining = client.get(f"/api/users/{owner.id}/collections", headers={"X-Test-User-Id": str(owner.id)})
+    assert [row["id"] for row in remaining.json()] == [str(collection.id)]
+
+
 def test_get_user_rejects_invalid_id(api: tuple[TestClient, Session, User, User, Collection]) -> None:
     client, _db, owner, _stranger, _collection = api
     response = client.get("/api/users/not-a-uuid", headers={"X-Test-User-Id": str(owner.id)})
