@@ -12,6 +12,7 @@ from uuid import uuid4
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
 
 from core.logging_utils import get_logger
+from rag_solution.search.model_profile import GenerationMode
 
 logger = get_logger("conversation.schema")
 
@@ -227,6 +228,9 @@ class ConversationMessageInput(BaseModel):
     metadata: MessageMetadata | dict[str, Any] | None = Field(default=None, description="Message metadata")
     token_count: int | None = Field(default=None, description="Token count for this message")
     execution_time: float | None = Field(default=None, description="Execution time in seconds")
+    generation_mode: GenerationMode | None = Field(
+        default=None, description="Target generation mode (fast default; deep when supported)"
+    )
 
     model_config = {"str_strip_whitespace": True}
 

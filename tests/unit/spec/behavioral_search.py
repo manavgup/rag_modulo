@@ -25,17 +25,19 @@ from rag_solution.core.dependencies import (
     get_search_pipeline,
     get_search_service,
 )
+from rag_solution.file_management.database import get_db
 from rag_solution.models import Base, Collection, ConversationMessage, ConversationSession, ConversationSummary, User
+from rag_solution.models.file import File
 from rag_solution.models.llm_model import LLMModel
 from rag_solution.models.llm_provider import LLMProvider
-from rag_solution.file_management.database import get_db
+from rag_solution.models.user_collection import UserCollection
+from rag_solution.repository.collection_repository import CollectionRepository
 from rag_solution.repository.conversation_repository import ConversationRepository
 from rag_solution.router.conversation_router import router as conversation_router
 from rag_solution.router.search_router import router as search_router
 from rag_solution.schemas.collection_schema import CollectionStatus
-from rag_solution.services.conversation_context_service import ConversationContextService
+from rag_solution.services.collection_service import CollectionService
 from rag_solution.services.conversation_service import ConversationService
-from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
 from rag_solution.services.pipeline_service import PipelineService
 from rag_solution.services.prompt_template_service import PromptTemplateService
 from rag_solution.services.search_service import SearchService
@@ -84,7 +86,7 @@ class SearchHarness:
     model: Mock
     rewriter: Mock
     retrieval: Mock
-    collection_service: Mock
+    collection_service: CollectionService
     cot: Mock
     settings: SimpleNamespace
     pipeline: PipelineService
@@ -130,6 +132,11 @@ class SearchHarness:
     def prompts(self) -> list[str]:
         return [prompt for prompt in self._all_model_prompts() if "Rewritten search query:" not in prompt]
 
+    def revoke_collection_access(self) -> None:
+        """Remove the fixture user's collection membership so real ownership checks deny access."""
+        self.db.query(UserCollection).filter_by(user_id=self.user_id, collection_id=self.collection_id).delete()
+        self.db.commit()
+
 
 @pytest.fixture
 def search_harness() -> Iterator[SearchHarness]:
@@ -152,6 +159,8 @@ def search_harness() -> Iterator[SearchHarness]:
                 LLMModel,
                 User,
                 Collection,
+                UserCollection,
+                File,
                 ConversationSession,
                 ConversationMessage,
                 ConversationSummary,
@@ -177,6 +186,7 @@ def search_harness() -> Iterator[SearchHarness]:
                     collection_id=collection_id,
                     session_name="Atlas questions",
                 ),
+                UserCollection(user_id=user_id, collection_id=collection_id),
             ]
         )
         db.commit()
@@ -214,14 +224,11 @@ def search_harness() -> Iterator[SearchHarness]:
             result_for(HEADCOUNT, "atlas-people"),
         ]
         retrieval = Mock(return_value=corpus)
-        collection_service = Mock()
-        collection_service.get_collection.return_value = collection
-        collection_service.get_user_collections.return_value = [collection]
-
-        def _user_can_query(user_id, collection_id):
-            return collection_id in {row.id for row in collection_service.get_user_collections(user_id)}
-
-        collection_service.user_can_query = _user_can_query
+        # Real CollectionService access checks against sqlite membership; skip vector-store init.
+        collection_service = CollectionService.__new__(CollectionService)
+        collection_service.db = db
+        collection_service.settings = settings
+        collection_service.collection_repository = CollectionRepository(db)
         with patch("rag_solution.services.pipeline_service.VectorStoreFactory") as vector_factory:
             pipeline = PipelineService(db, settings, prompt_template_service=templates)
             vector_factory.return_value.get_datastore.assert_called_once_with("milvus")
@@ -237,8 +244,6 @@ def search_harness() -> Iterator[SearchHarness]:
             ]
         )
 
-        llm_provider_service = Mock()
-        llm_provider_service.get_user_provider.return_value = None
         search_service = SearchService(db, settings, pipeline_service=pipeline)
         search_service._collection_service = collection_service
         # Old legacy CoT is not exercised by ordinary fast fixture requests.
@@ -247,19 +252,11 @@ def search_harness() -> Iterator[SearchHarness]:
         cot.execute_chain_of_thought = AsyncMock()
         search_service._chain_of_thought_service = cot
 
-        repo = ConversationRepository(db)
-        entity_service = Mock()
-        entity_service.extract_entities = AsyncMock(return_value=[])
-        context = ConversationContextService(db, settings, entity_service)
-        token_tracking = Mock()
-        token_tracking.check_usage_warning = AsyncMock(return_value=None)
-        orchestrator = MessageProcessingOrchestrator(
-            db, settings, repo, search_service, context, token_tracking, llm_provider_service
-        )
-        conversation = ConversationService(db, settings, repo, Mock())
+        conversation = ConversationService(db, settings, ConversationRepository(db), Mock())
         app = FastAPI()
         app.include_router(conversation_router)
         app.include_router(search_router)
+
         def override_db():
             yield db
 
@@ -267,7 +264,8 @@ def search_harness() -> Iterator[SearchHarness]:
         app.dependency_overrides[get_current_user] = lambda: {"uuid": str(user_id)}
         app.dependency_overrides[get_collection_service] = lambda: collection_service
         app.dependency_overrides[get_conversation_service] = lambda: conversation
-        app.dependency_overrides[get_message_processing_orchestrator] = lambda: orchestrator
+        # /process remains until 5c; keep the leftover orchestrator path off Milvus in unit tests.
+        app.dependency_overrides[get_message_processing_orchestrator] = lambda: Mock()
         app.dependency_overrides[get_search_service] = lambda: search_service
         from rag_solution.search.pipeline import SearchPipeline
 

@@ -36,7 +36,7 @@ def text_answer(response: dict) -> str:
 class TestSecurityBoundary:
     def test_revoked_collection_access_denied_before_any_side_effect(self, search_harness):
         h = search_harness
-        h.collection_service.get_user_collections.return_value = []
+        h.revoke_collection_access()
         response = h.client.post(
             f"/api/conversations/{h.session_id}/messages",
             json={
@@ -48,8 +48,6 @@ class TestSecurityBoundary:
         )
         h.retrieval.assert_not_called()
         h.model.generate_text.assert_not_called()
-        assert response.status_code in (400, 403, 404, 422, 500), response.text
-        h.collection_service.get_user_collections.assert_called_once_with(h.user_id)
         require_contract(
             response.status_code in (403, 404) and not h.rows(),
             f"revoked chat access returned {response.status_code}; committed rows={len(h.rows())}",
@@ -57,10 +55,9 @@ class TestSecurityBoundary:
 
     def test_stateless_search_denies_unauthorized_collection_before_retrieval(self, search_harness):
         h = search_harness
-        h.collection_service.get_user_collections.return_value = []
+        h.revoke_collection_access()
         response = h.search(QUESTION_2024)
         assert response.status_code in (403, 404), response.text
-        h.collection_service.get_collection.assert_called_once_with(h.collection_id)
         h.retrieval.assert_not_called()
         h.model.generate_text.assert_not_called()
         assert not h.rows()

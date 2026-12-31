@@ -281,6 +281,38 @@ async def require_authenticated_user(
     return AuthenticatedUser(user_id=UUID(str(user_uuid)) if isinstance(user_uuid, str) else user_uuid)
 
 
+def require_collection_ready(collection: Any, collection_id: UUID4) -> None:
+    """SM-05: mirror legacy SearchService readiness gate (COMPLETED only)."""
+    from rag_solution.schemas.collection_schema import CollectionStatus
+
+    status = getattr(collection, "status", None)
+    if status == CollectionStatus.COMPLETED or status == CollectionStatus.COMPLETED.value:
+        return
+    if status == CollectionStatus.PROCESSING or status == CollectionStatus.PROCESSING.value:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Collection {collection_id} is still processing documents. Please wait for processing to complete."
+            ),
+        )
+    if status == CollectionStatus.CREATED or status == CollectionStatus.CREATED.value:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Collection {collection_id} has no documents. Please upload documents before searching.",
+        )
+    if status == CollectionStatus.ERROR or status == CollectionStatus.ERROR.value:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Collection {collection_id} encountered errors during processing. Please check collection status."
+            ),
+        )
+    raise HTTPException(
+        status_code=400,
+        detail=f"Collection {collection_id} is not ready for search (status: {status}).",
+    )
+
+
 async def require_owned_session(
     session_id: UUID4,
     user: AuthenticatedUser = Depends(require_authenticated_user),
@@ -305,6 +337,7 @@ async def require_collection_access_for_search(
         raise HTTPException(status_code=404, detail="Collection not found")
     if not collection_service.user_can_query(user.user_id, search_input.collection_id):
         raise HTTPException(status_code=403, detail="No access to collection")
+    require_collection_ready(collection, search_input.collection_id)
     return search_input.collection_id
 
 

@@ -12,16 +12,26 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
 
+from core.custom_exceptions import RepositoryError
 from rag_solution.core.dependencies import (
+    AuthenticatedUser,
+    get_collection_service,
+    get_conversation_repository,
     get_conversation_service,
     get_conversation_summarization_service,
     get_current_user,
     get_message_processing_orchestrator,
+    get_search_pipeline,
+    require_authenticated_user,
+    require_collection_ready,
     require_owned_session,
 )
 from rag_solution.core.exceptions import NotFoundError, ValidationError
+from rag_solution.file_management.database import get_db
 from rag_solution.models.conversation import ConversationSession
+from rag_solution.repository.conversation_repository import ConversationRepository
 from rag_solution.schemas.conversation_schema import (
     ContextSummarizationInput,
     ContextSummarizationOutput,
@@ -39,6 +49,10 @@ from rag_solution.schemas.conversation_schema import (
     SessionStatistics,
     SummarizationConfigInput,
 )
+from rag_solution.search.model_profile import GenerationMode, profile_for_runtime
+from rag_solution.search.pipeline import PipelineRequest, SearchPipeline
+from rag_solution.search.pipeline_config import RagPipelineConfig
+from rag_solution.services.collection_service import CollectionService
 from rag_solution.services.conversation_service import ConversationService
 from rag_solution.services.conversation_summarization_service import ConversationSummarizationService
 from rag_solution.services.message_processing_orchestrator import MessageProcessingOrchestrator
@@ -312,12 +326,37 @@ async def get_conversation_messages(
         ) from e
 
 
+def _config_metadata_from_message(message_data: ConversationMessageInput) -> dict | None:
+    if not message_data.metadata:
+        return None
+    if isinstance(message_data.metadata, dict):
+        raw = message_data.metadata.get("config_metadata")
+        return raw if isinstance(raw, dict) else None
+    dumped = message_data.metadata.model_dump()
+    raw = dumped.get("config_metadata")
+    return raw if isinstance(raw, dict) else None
+
+
+def _generation_mode_from_message(message_data: ConversationMessageInput) -> GenerationMode:
+    if message_data.generation_mode == GenerationMode.deep:
+        return GenerationMode.deep
+    config = _config_metadata_from_message(message_data) or {}
+    raw_mode = config.get("generation_mode")
+    if raw_mode == GenerationMode.deep.value or raw_mode == "deep":
+        return GenerationMode.deep
+    return GenerationMode.fast
+
+
 @router.post("/{session_id}/messages", response_model=ConversationMessageOutput, status_code=status.HTTP_201_CREATED)
 async def process_conversation_message(
     session_id: UUID,
     message_data: ConversationMessageInput,
     session: ConversationSession = Depends(require_owned_session),
-    orchestrator: MessageProcessingOrchestrator = Depends(get_message_processing_orchestrator),
+    user: AuthenticatedUser = Depends(require_authenticated_user),
+    pipeline: SearchPipeline = Depends(get_search_pipeline),
+    repo: ConversationRepository = Depends(get_conversation_repository),
+    collection_service: CollectionService = Depends(get_collection_service),
+    db: Session = Depends(get_db),
 ) -> ConversationMessageOutput:
     """Process a user message and generate a response.
 
@@ -344,8 +383,52 @@ async def process_conversation_message(
     """
     try:
         message_data.session_id = session.id
-        response = await orchestrator.process_user_message(message_data, session=session)
-        logger.info("Processed message for session %s, user %s", str(session.id), str(session.user_id))
+        mode = _generation_mode_from_message(message_data)
+        profile = profile_for_runtime(pipeline.settings)
+        if mode == GenerationMode.deep and not profile.supports_thinking:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Deep generation not supported for this model",
+            )
+        cfg = RagPipelineConfig.from_profile(profile)
+        history = repo.complete_qa_pairs_newest_first(session.id)
+        # Materialize history as plain values, then end the read transaction
+        # before retrieval / LLM (spec §9). expire_all() alone does not end it.
+        history = [pair.model_copy(deep=True) for pair in history]
+        session_id = session.id
+        collection_id = session.collection_id
+        user_id = user.user_id
+        # SM-05: same COMPLETED-only readiness gate as legacy SearchService / search deps.
+        collection = collection_service.get_collection(collection_id)
+        if not collection:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection not found")
+        require_collection_ready(collection, collection_id)
+        db.rollback()
+
+        config_metadata = _config_metadata_from_message(message_data)
+        result = await pipeline.run(
+            PipelineRequest(
+                question=message_data.content,
+                collection_id=collection_id,
+                user_id=user_id,
+                session_id=session_id,
+                history_pairs=history,
+                generation_mode=mode,
+                config_metadata=config_metadata,
+            ),
+            cfg,
+        )
+        # SM-01: end any leftover read txn from pipeline stages before save_turn begins a write.
+        db.rollback()
+        user_input = message_data.model_copy(update={"session_id": session_id})
+        try:
+            response = repo.save_turn(session_id, user_input, result)
+        except RepositoryError as error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to save conversation turn",
+            ) from error
+        logger.info("Processed message for session %s, user %s", str(session_id), str(user_id))
         return response
 
     except HTTPException:
