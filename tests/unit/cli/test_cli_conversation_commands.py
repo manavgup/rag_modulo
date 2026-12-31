@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+
 from rag_solution.cli.main import main_cli
 
 pytestmark = pytest.mark.unit
