@@ -154,6 +154,8 @@ def _add_auth_commands(subparsers: argparse._SubParsersAction) -> None:
     logout_parser = auth_subparsers.add_parser("logout", help="Logout from RAG Modulo")
     logout_parser.add_argument("--all-profiles", action="store_true", help="Logout from all profiles")
 
+    auth_subparsers.add_parser("status", help="Show authentication status")
+
     # Profile management
     profiles_parser = auth_subparsers.add_parser("profiles", help="Manage authentication profiles")
     profiles_subparsers = profiles_parser.add_subparsers(dest="profiles_command", help="Profile commands")
@@ -543,6 +545,14 @@ def main_cli(args: Sequence[str] | None = None) -> CLIResult:  # pylint: disable
                     result = auth_cmd.logout()
                 elif parsed_args.auth_command == "status":
                     result = auth_cmd.status()
+                elif parsed_args.auth_command == "profiles":
+                    if getattr(parsed_args, "profiles_command", None) == "list":
+                        result = auth_cmd.list_profiles()
+                    else:
+                        return CLIResult(
+                            exit_code=1,
+                            error="auth profiles create, switch, and delete are not specified beyond the command names",
+                        )
                 else:
                     return CLIResult(exit_code=1, error=f"Unknown auth command: {parsed_args.auth_command}")
 
@@ -555,7 +565,8 @@ def main_cli(args: Sequence[str] | None = None) -> CLIResult:  # pylint: disable
                     return CLIResult(exit_code=0, output=result.message)
                 else:
                     print_error(result.message or "Command failed")
-                    return CLIResult(exit_code=1, error=result.message)
+                    exit_code = 2 if result.error_code == "NOT_AUTHENTICATED" else 1
+                    return CLIResult(exit_code=exit_code, error=result.message)
             else:
                 return CLIResult(
                     exit_code=1, error="No auth command specified. Use: login, set-token, logout, or status"
