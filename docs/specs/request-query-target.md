@@ -1,5 +1,6 @@
 # Request SQL budget (target)
 
+Epic: [#1051](https://github.com/manavgup/rag_modulo/issues/1051).  
 Status: **spec only**. Do not implement in this PR.  
 Acceptance: `tests/integration/spec/test_request_query_target.py`.
 
@@ -93,6 +94,8 @@ Services that construct other services (`Service(` calls):
 | `conversation_service.py` | **5** | Search, ChainOfThought, LLMProvider, TokenTracking, EntityExtraction |
 
 Each nested constructor gets its own DB session handle. None of them share a process-level config object. That is why the same tables are read again later in the same request.
+
+Core design flaw: services construct services. `core/dependencies.py` must become the only composition root. Until collaborators are injected, a request context or shared store cannot reach the nested objects.
 
 ### Existing singletons / caches
 
@@ -314,19 +317,26 @@ Deltas assume #1018 is merged and auth is JWT. If #1018 is still open, land it f
 | 3 | Skip refresh after insert / `expire_on_commit` | `_flush_message` drops `refresh`; request session uses `expire_on_commit=False` | **0** | **−3** | 9 / 13 |
 | 4 | Process-level per-user config store | Add `UserSearchConfigStore` + LISTEN/NOTIFY. **Delete** `ConfigCache` and its unit tests. Settings writes invalidate | warm **−5** (pipeline, params, provider, models, template) | warm **−5** | 4 / 8 |
 | 5 | Process-level `LLMProviderFactory` | One factory for the process. Replace the 10 fresh `LLMProviderFactory(...)` sites. Provider writes call `cleanup_all()` | **0** on #1018 warm JWT (factory already reused inside one `PipelineService`). **−2** on current `main` JWT search (second provider-by-name + models). Cold init no longer re-reads | same | 4 / 8 warm |
-| 6 | Request context | Combined auth SQL; pass scalars; one files read; chat session+history in one query; one multi-row INSERT | **−2** | **−4** | **2 / 4** |
+| 6a | Search stops constructing services | `SearchService` receives FileManagement, Collection, Pipeline, LLMProvider, ChainOfThought, TokenTracking, User. `core/dependencies.py` builds them | **0** | **0** | 4 / 8 |
+| 6b | Collection stops constructing services | `CollectionService` receives its 7 collaborators | **0** | **0** | 4 / 8 |
+| 6c | Pipeline stops constructing services | `PipelineService` receives its 5 collaborators | **0** | **0** | 4 / 8 |
+| 6d | Conversation stops constructing services | `ConversationService` receives its 5 collaborators | **0** | **0** | 4 / 8 |
+| 7 | Request context | Combined auth SQL; pass scalars; one files read; chat session+history in one query; one multi-row INSERT | **−2** | **−4** | **2 / 4** |
+| 8 | Delete dead services | Remove `output_validator_service` and `user_collection_interaction_service` (no production callers) | **0** | **0** | **2 / 4** |
 
 PR 4 cold miss is **+1** SQL versus warm, not +5. The miss loads the joined config once.
 
 PR 1 is still worth doing: SKIP_AUTH and mock-user paths call `get_or_create_user` today.
 
-Do not combine these PRs. Each one removes the matching xfail or lowers the counted budget in `test_request_query_target.py`.
+PRs 6a–6d change wiring only. Query count stays 4 / 8. They still come before request context: a nested `CollectionService()` or `PipelineService()` would ignore the injected store and context, and keep doing its own lookups.
+
+Do not combine these PRs. Each one removes the matching xfail or lowers the counted budget in `test_request_query_target.py`. Wiring and dead-code PRs keep the same counted budget.
 
 ---
 
 ## Out of scope
 
-- Implementing the store, factory, context, or ORM changes
+- Implementing the store, factory, composition root, context, dead-service deletion, or ORM changes
 - Changing retrieval quality, prompts, or model providers
 - Counting Milvus / HTTP / embedding calls as SQL
 - SKIP_AUTH as the production budget path
