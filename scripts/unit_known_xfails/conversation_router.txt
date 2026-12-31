@@ -1,0 +1,2 @@
+# Strict expected failures for the conversation router coverage PR.
+tests.unit.router.test_conversation_router_sqlite::test_list_conversations_rejects_another_users_id #1078
