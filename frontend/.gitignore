@@ -1,3 +1,5 @@
+# Copied by scripts/copy-pdf-worker.cjs (postinstall / prestart)
+public/pdf.worker.min.mjs
 
 # Playwright test artifacts
 playwright-report/

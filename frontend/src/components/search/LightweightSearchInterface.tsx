@@ -5,7 +5,8 @@ import remarkGfm from 'remark-gfm';
 import { PaperAirplaneIcon } from '@heroicons/react/24/outline';
 import { useNotification } from '../../contexts/NotificationContext';
 import MessageMetadataFooter from './MessageMetadataFooter';
-import SourcesAccordion from './SourcesAccordion';
+import SourcesAccordion, { type Source } from './SourcesAccordion';
+import SourcePdfViewer, { type ChunkLocation } from './SourcePdfViewer';
 import TokenAnalysisAccordion from './TokenAnalysisAccordion';
 import './SearchInterface.scss';
 
@@ -65,9 +66,6 @@ const LightweightSearchInterface: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [showSources, setShowSources] = useState<{ [key: string]: boolean }>({});
   const [showTokens, setShowTokens] = useState<{ [key: string]: boolean }>({});
-  // SM-07: reserved for Stage 6c SourcePdfViewer; clear on Sources collapse.
-  const [viewerContext, setViewerContext] = useState<{ messageId: string; source: ChatSource } | null>(null);
-  void viewerContext; // Stage 6c mounts SourcePdfViewer from this state.
   const [collections, setCollections] = useState<Collection[]>([]);
   const [currentCollectionId, setCurrentCollectionId] = useState<string>('');
   const [currentCollectionName, setCurrentCollectionName] = useState<string>('');
@@ -79,6 +77,19 @@ const LightweightSearchInterface: React.FC = () => {
 
   // Conversation management state
   const [currentConversation, setCurrentConversation] = useState<ConversationSession | null>(null);
+
+  const [viewerContext, setViewerContext] = useState<{ messageId: string; source: Source } | null>(null);
+  const viewerOpen = Boolean(viewerContext);
+
+  useEffect(() => {
+    if (!viewerContext) {
+      return;
+    }
+    const t = window.setTimeout(() => {
+      document.querySelector('[data-testid="source-pdf-viewer"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [viewerContext]);
 
   // Load specific conversation - wrapped in useCallback to fix exhaustive-deps
   const loadSpecificConversation = useCallback(async (sessionId: string) => {
@@ -445,7 +456,7 @@ const LightweightSearchInterface: React.FC = () => {
       </div>
 
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto">
+      <div className={`flex-1 overflow-y-auto ${viewerOpen ? 'pb-[22rem]' : ''}`}>
         <div className="px-6 py-6 space-y-6">
                 {messages.map((message) => (
                   <div key={message.id} className="py-4">
@@ -513,8 +524,36 @@ const LightweightSearchInterface: React.FC = () => {
                                 sources={message.sources}
                                 isOpen={true}
                                 onToggle={() => toggleSources(message.id)}
+                                onSourceOpen={(source) => setViewerContext({ messageId: message.id, source })}
                               />
                             )}
+
+                            {viewerContext?.messageId === message.id &&
+                              currentCollectionId &&
+                              viewerContext.source.document_id && (
+                                <SourcePdfViewer
+                                  embedded
+                                  collectionId={currentCollectionId}
+                                  documentId={String(viewerContext.source.document_id)}
+                                  pageNumber={
+                                    Number(viewerContext.source.page_number) ||
+                                    (viewerContext.source.page_numbers?.length
+                                      ? Math.min(...viewerContext.source.page_numbers.map(Number))
+                                      : 1)
+                                  }
+                                  pageNumbers={
+                                    Array.isArray(viewerContext.source.page_numbers)
+                                      ? viewerContext.source.page_numbers.map(Number)
+                                      : undefined
+                                  }
+                                  locations={(viewerContext.source.locations as ChunkLocation[] | undefined) ?? []}
+                                  documentLabel={
+                                    viewerContext.source.original_document_name ||
+                                    viewerContext.source.document_name
+                                  }
+                                  onClose={() => setViewerContext(null)}
+                                />
+                              )}
 
                             {showTokens[message.id] && message.metadata?.token_analysis && (
                               <TokenAnalysisAccordion
@@ -683,6 +722,7 @@ const LightweightSearchInterface: React.FC = () => {
             </div>
           </div>
         )}
+
     </div>
   );
 };

@@ -229,11 +229,139 @@
   padding: 1rem;
   margin-bottom: 1rem;
   transition: all 0.2s ease-in-out;
+  width: 100%;
+  text-align: left;
 
   &:hover {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
     border-color: #c6c6c6; // Carbon gray-30
   }
+}
+
+.source-card--clickable {
+  cursor: pointer;
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.source-pdf-viewer-embedded {
+  position: relative;
+  z-index: 5;
+  margin-top: 0.75rem;
+  margin-bottom: 1.5rem;
+  border: 1px solid #e0e0e0;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: #fff;
+  // Usable embedded height — avoid a thin strip at the bottom of chat.
+  min-height: min(70vh, 720px);
+}
+
+.source-pdf-viewer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  background: rgba(22, 22, 22, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.source-pdf-viewer-panel {
+  background: #fff;
+  border-radius: 0.5rem;
+  max-width: min(960px, 96vw);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.source-pdf-viewer-panel--embedded {
+  max-width: 100%;
+  max-height: min(78vh, 860px);
+  min-height: min(70vh, 720px);
+  box-shadow: none;
+  border-radius: 0;
+  margin-bottom: 1.5rem;
+}
+
+.source-pdf-viewer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.source-pdf-viewer-page-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid #e0e0e0;
+
+  button {
+    border: 1px solid #c6c6c6;
+    background: #f4f4f4;
+    border-radius: 4px;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+
+  button.is-active {
+    background: #0f62fe;
+    color: #fff;
+    border-color: #0f62fe;
+  }
+}
+
+.source-pdf-viewer-title {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.source-pdf-viewer-close {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.source-pdf-viewer-canvas-wrap {
+  overflow: auto;
+  padding: 1rem;
+  flex: 1;
+  min-height: 360px;
+}
+
+.source-pdf-viewer-page-surface {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  vertical-align: top;
+}
+
+.source-pdf-viewer-canvas {
+  display: block;
+}
+
+.source-pdf-highlight {
+  position: absolute;
+  background: rgba(15, 98, 254, 0.25);
+  border: 2px solid #0f62fe;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.source-pdf-viewer-error {
+  color: #da1e28;
+  padding: 0 1rem 0.5rem;
+  margin: 0;
 }
 
 .source-card-header {
@@ -310,6 +438,10 @@
   color: #525252; // Carbon gray-70
   line-height: 1.5;
   margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
 }
 
 .source-card-footer {
