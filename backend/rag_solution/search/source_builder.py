@@ -41,6 +41,8 @@ def build_sources_from_chunks(
         page = None
         page_numbers: list[int] | None = None
         locations: list[SourceLocation] | None = None
+        section_title = None
+        headings: list[str] | None = None
         if chunk.metadata:
             if chunk.metadata.page_number is not None:
                 page = int(chunk.metadata.page_number)
@@ -52,15 +54,24 @@ def build_sources_from_chunks(
             raw_locations = getattr(chunk.metadata, "locations", None)
             if raw_locations:
                 locations = [_to_source_location(loc) for loc in raw_locations]
+            section_title = getattr(chunk.metadata, "section_title", None)
+            raw_headings = getattr(chunk.metadata, "headings", None)
+            if raw_headings:
+                headings = [str(h) for h in raw_headings]
+                if not section_title:
+                    section_title = headings[-1]
+        document_name = f"{original_name} - {section_title}" if section_title else original_name
         sources.append(
             SourceItem(
                 source_id="",
-                document_name=original_name,
+                document_name=document_name,
                 excerpt=chunk.text or "",
                 page_number=page,
                 page_numbers=page_numbers,
                 locations=locations,
                 original_document_name=original_name,
+                section_title=section_title,
+                headings=headings,
                 chunk_id=chunk.chunk_id or "",
                 document_id=doc_uuid,
                 score=float(result.score or 0.0),

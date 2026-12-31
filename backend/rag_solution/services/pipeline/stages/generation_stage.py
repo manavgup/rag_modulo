@@ -61,11 +61,16 @@ class GenerationStage(BaseStage):  # pylint: disable=too-few-public-methods
             return await self._handle_error(context, e)
 
     async def _generate_answer_from_documents(self, context: SearchContext) -> str:
-        _, llm_parameters, provider = self.pipeline_service._validate_configuration(
-            context.pipeline_id,
-            context.user_id,  # pylint: disable=protected-access
-        )
-        rag_template, _ = self.pipeline_service._get_templates(context.user_id)  # pylint: disable=protected-access
+        if context.llm_provider is not None and context.llm_parameters is not None and context.rag_template is not None:
+            llm_parameters = context.llm_parameters
+            provider = context.llm_provider
+            rag_template = context.rag_template
+        else:
+            _, llm_parameters, provider = self.pipeline_service._validate_configuration(
+                context.pipeline_id,
+                context.user_id,  # pylint: disable=protected-access
+            )
+            rag_template, _ = self.pipeline_service._get_templates(context.user_id)  # pylint: disable=protected-access
 
         from rag_solution.search.model_profile import GenerationMode, profile_for_runtime
         from rag_solution.search.no_evidence import NO_EVIDENCE_ANSWER

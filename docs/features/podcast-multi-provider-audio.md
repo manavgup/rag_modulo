@@ -59,7 +59,7 @@ async def _resolve_voice_id(self, voice_id: str, user_id: UUID4) -> tuple[str, s
 |----------|------------|-----------|
 | **OpenAI TTS** | Predefined voices (alloy, echo, fable, onyx, nova, shimmer) | Quick generation, consistent quality |
 | **ElevenLabs** | Custom cloned voices + presets | Brand voices, personalized podcasts |
-| **WatsonX TTS** | IBM Watson voices | Enterprise deployments |
+| **WatsonX TTS** | Legacy IBM voices; being retired | Do not use as a default |
 
 ### 4. Audio Stitching
 

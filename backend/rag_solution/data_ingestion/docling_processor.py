@@ -171,6 +171,16 @@ class DoclingProcessor(BaseProcessor):
         return sorted(page_numbers), locations
 
     @staticmethod
+    def _headings_from_docling_chunk(docling_chunk: Any) -> list[str]:
+        raw = getattr(getattr(docling_chunk, "meta", None), "headings", None) or []
+        headings: list[str] = []
+        for item in raw:
+            text = item if isinstance(item, str) else getattr(item, "text", None)
+            if isinstance(text, str) and text.strip():
+                headings.append(text.strip())
+        return headings
+
+    @staticmethod
     def docling_page_count(docling_doc: Any) -> int | None:
         """Return page count from a Docling document without relying on PDF metadata dicts."""
         pages = getattr(docling_doc, "pages", None)
@@ -407,6 +417,7 @@ class DoclingProcessor(BaseProcessor):
 
             page_number_list, location_spans = self._locations_from_docling_chunk(docling_chunk)
             page_number = min(page_number_list) if page_number_list else None
+            headings = self._headings_from_docling_chunk(docling_chunk)
 
             chunk_metadata = {
                 "page_number": page_number,
@@ -418,7 +429,8 @@ class DoclingProcessor(BaseProcessor):
                 "table_index": 0,
                 "image_index": 0,
                 "layout_type": "hybrid",
-                "headings": getattr(docling_chunk.meta, "headings", []) if hasattr(docling_chunk, "meta") else [],
+                "headings": headings,
+                "section_title": headings[-1] if headings else None,
             }
 
             chunks.append(self._create_chunk(chunk_text, chunk_metadata, document_id))
@@ -452,6 +464,7 @@ class DoclingProcessor(BaseProcessor):
         chunk_counter = 0
         table_counter = 0
         image_counter = 0
+        current_headings: list[str] = []
 
         # Check if document has iterate_items method
         if not hasattr(docling_doc, "iterate_items"):
@@ -469,6 +482,8 @@ class DoclingProcessor(BaseProcessor):
                 text_content = getattr(item, "text", "")
                 if not text_content:
                     continue
+                if item_type == "SectionHeaderItem":
+                    current_headings = [text_content.strip()]
 
                 # Apply old chunking strategy
                 text_chunks = self.chunking_method(text_content)
@@ -483,6 +498,8 @@ class DoclingProcessor(BaseProcessor):
                         "image_index": 0,
                         "layout_type": "text",
                         "reading_order": getattr(item, "self_ref", None),
+                        "headings": list(current_headings),
+                        "section_title": current_headings[-1] if current_headings else None,
                     }
 
                     chunks.append(self._create_chunk(chunk_text, chunk_metadata, document_id))
@@ -505,6 +522,8 @@ class DoclingProcessor(BaseProcessor):
                     "image_index": 0,
                     "layout_type": "table",
                     "table_data": table_data,
+                    "headings": list(current_headings),
+                    "section_title": current_headings[-1] if current_headings else None,
                 }
 
                 chunks.append(self._create_chunk(table_text, chunk_metadata, document_id))
@@ -526,6 +545,8 @@ class DoclingProcessor(BaseProcessor):
                     "image_index": image_counter,
                     "layout_type": "image",
                     "image_path": image_path,
+                    "headings": list(current_headings),
+                    "section_title": current_headings[-1] if current_headings else None,
                 }
 
                 image_text = f"Image: {image_path or 'embedded'}"
@@ -601,6 +622,8 @@ class DoclingProcessor(BaseProcessor):
             "end_index": metadata.get("end_index", 0),
             "table_index": metadata.get("table_index", 0),
             "image_index": metadata.get("image_index", 0),
+            "headings": metadata.get("headings") or None,
+            "section_title": metadata.get("section_title"),
         }
 
         # Add optional metadata fields that DocumentChunkMetadata might support

@@ -1,6 +1,6 @@
 # Structured output — removal plan
 
-Status: **spec only** ([#931](https://github.com/manavgup/rag_modulo/issues/931)).  
+Status: **partially implemented**. New answers use `sources` + inline `[S#]` citations. Leftover structured-output provider methods and schemas may still exist ([#931](https://github.com/manavgup/rag_modulo/issues/931)).  
 **Decision:** remove structured LLM output mode. Evidence uses #906 **`sources`** + **`chunk_provenance`** from **`assemble_generation_prompt` selected chunks** only ([#885](https://github.com/manavgup/rag_modulo/pull/885), #906 §10 source viewer).
 
 ## Replacement

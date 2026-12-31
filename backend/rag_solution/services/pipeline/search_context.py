@@ -12,7 +12,10 @@ from typing import Any
 from pydantic import UUID4
 
 from rag_solution.schemas.chain_of_thought_schema import ChainOfThoughtOutput
+from rag_solution.schemas.llm_parameters_schema import LLMParametersInput
 from rag_solution.schemas.llm_usage_schema import TokenWarning
+from rag_solution.schemas.pipeline_schema import PipelineConfigOutput
+from rag_solution.schemas.prompt_template_schema import PromptTemplateOutput
 from rag_solution.schemas.search_schema import SearchInput
 from rag_solution.schemas.structured_output_schema import StructuredAnswer
 from rag_solution.search.model_profile import ModelProfile
@@ -66,6 +69,10 @@ class SearchContext:  # pylint: disable=too-many-instance-attributes
     pipeline_id: UUID4 | None = None
     collection_name: str | None = None
     model_profile: ModelProfile | None = None
+    pipeline_config: PipelineConfigOutput | None = None
+    llm_parameters: LLMParametersInput | None = None
+    llm_provider: Any | None = None
+    rag_template: PromptTemplateOutput | None = None
 
     # Retrieval Results
     query_results: list[QueryResult] = field(default_factory=list)

@@ -1,6 +1,6 @@
 # Simple search architecture (target)
 
-Status: **spec only** (PR #906).  
+Status: **implemented on current `main`**, with leftovers noted in the deletions table. Optional thinking and WatsonX removal are still open.  
 Goal: one configurable RAG pipeline, thin HTTP layer, auth in dependencies, **ModelProfile**-driven prompt budgeting.
 
 Replaces today's path:
@@ -355,7 +355,7 @@ class RagPipelineConfig(BaseModel):
 
 ## 9. Atomic `save_turn` and read scope
 
-Today `ConversationRepository.create_message()` calls **`db.commit()`** per row ([`conversation_repository.py`](../../backend/rag_solution/repository/conversation_repository.py) ~384).
+Today `ConversationRepository.create_message()` calls **`db.commit()`** per row ([`conversation_repository.py`](https://github.com/manavgup/rag_modulo/blob/main/backend/rag_solution/repository/conversation_repository.py) ~384).
 
 **Target:**
 

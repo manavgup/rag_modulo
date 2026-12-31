@@ -30,9 +30,10 @@ class FileRepository:
                 document_id=file.document_id,
             )
             self.db.add(db_file)
+            self.db.flush()
+            output = self._file_to_output(db_file)
             self.db.commit()
-            self.db.refresh(db_file)
-            return self._file_to_output(db_file)
+            return output
         except (NotFoundError, AlreadyExistsError, ValidationError):
             raise
         except Exception as e:

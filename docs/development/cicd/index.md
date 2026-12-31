@@ -149,7 +149,7 @@ graph TB
 - Branch coverage measurement
 - Coverage artifacts (XML + HTML)
 
-[Learn more →](testing.md)
+[Learn more →](../../testing/index.md)
 
 #### 03-build-secure.yml ✅ (Implemented)
 
@@ -184,7 +184,7 @@ graph TB
 - **Smoke Tests** (2-3 min): Health endpoints, critical APIs
 - **Integration Tests** (5-7 min): Full stack validation
 
-[Learn more →](integration-tests.md)
+[Learn more →](../../testing/running.md)
 
 ---
 
@@ -312,10 +312,10 @@ graph TB
 
 - [Lint Matrix Strategy](lint-matrix.md) - Matrix linting implementation
 - [Build Optimizations](build-optimizations.md) - Disk space & PyTorch optimization ✨ **NEW**
-- [Security Pipeline](ci-cd-security.md) - Comprehensive security scanning
-- [Testing Strategy](testing.md) - Unit and integration testing
-- [Integration Tests](integration-tests.md) - End-to-end validation
-- [Troubleshooting](troubleshooting.md) - Common CI/CD issues
+- [Security Pipeline](../ci-cd-security.md) - Comprehensive security scanning
+- [Testing Strategy](../../testing/index.md) - Unit and integration testing
+- [Integration Tests](../../testing/running.md) - End-to-end validation
+- [Troubleshooting](../../troubleshooting/common-issues.md) - Common CI/CD issues
 
 ---
 

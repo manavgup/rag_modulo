@@ -23,7 +23,7 @@ export interface FileUploadProps {
 
 const FileUpload: React.FC<FileUploadProps> = ({
   onFilesChange,
-  accept = '.pdf,.docx,.txt,.md',
+  accept = '.pdf,.docx,.txt,.md,.pptx,.html,.htm,.xlsx',
   multiple = true,
   maxSize = 100,
   label,
