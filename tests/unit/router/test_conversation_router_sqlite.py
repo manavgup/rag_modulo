@@ -213,7 +213,7 @@ def test_missing_conversation_is_404(api: tuple[TestClient, Session, User, User,
     assert response.status_code == 404
 
 
-@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1078")
+@pytest.mark.xfail(strict=True, reason="bug: #1078")
 def test_list_conversations_rejects_another_users_id(api: tuple[TestClient, Session, User, User, Collection]) -> None:
     client, _db, owner, stranger, collection = api
     created = client.post(
