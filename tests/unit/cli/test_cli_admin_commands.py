@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from rag_solution.cli.admin_cli import main_admin_cli
 
 pytestmark = pytest.mark.unit
