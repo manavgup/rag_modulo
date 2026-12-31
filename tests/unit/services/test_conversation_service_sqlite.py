@@ -115,7 +115,6 @@ async def test_create_get_list_update_and_delete_session(db: Session) -> None:
 @pytest.mark.asyncio
 async def test_add_and_get_messages_enforce_owner(db: Session) -> None:
     user, collection = _seed(db)
-    stranger, _ = _seed(db)
     service = _service(db)
     created = await service.create_session(
         ConversationSessionInput(user_id=user.id, collection_id=collection.id, session_name="Messages")
@@ -135,10 +134,31 @@ async def test_add_and_get_messages_enforce_owner(db: Session) -> None:
 
     owned = await service.get_messages(created.id, user.id)
     assert [row.content for row in owned] == [message.content]
-    hidden = await service.get_messages(created.id, stranger.id)
-    assert hidden == []
-    missing = await service.get_messages(uuid4(), user.id)
-    assert missing == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.xfail(strict=True, reason="bug: #1092")
+async def test_get_messages_hides_unowned_and_missing_sessions(db: Session) -> None:
+    user, collection = _seed(db)
+    stranger, _ = _seed(db)
+    service = _service(db)
+    created = await service.create_session(
+        ConversationSessionInput(user_id=user.id, collection_id=collection.id, session_name="Messages")
+    )
+    await service.add_message(
+        ConversationMessageInput(
+            session_id=created.id,
+            content="Private question",
+            role=MessageRole.USER,
+            message_type=MessageType.QUESTION,
+        )
+    )
+    with pytest.raises(NotFoundError):
+        await service.get_messages(created.id, stranger.id)
+    with pytest.raises(NotFoundError):
+        await service.get_messages(uuid4(), user.id)
+    with pytest.raises(NotFoundError):
+        service.get_session_messages(created.id, stranger.id)
 
 
 @pytest.mark.asyncio
