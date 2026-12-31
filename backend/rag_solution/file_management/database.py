@@ -31,7 +31,7 @@ def create_database_url(settings: Settings | None = None) -> URL:
         host = "postgres"
 
     database_url = URL.create(
-        drivername="postgresql",
+        drivername="postgresql+psycopg2",
         username=settings.collectiondb_user,
         password=settings.collectiondb_pass,
         host=host,  # Use the adjusted host
