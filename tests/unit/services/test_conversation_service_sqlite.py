@@ -108,6 +108,8 @@ async def test_create_get_list_update_and_delete_session(db: Session) -> None:
     assert deleted is True
     with pytest.raises(NotFoundError):
         await service.get_session(created.id, user.id)
+    with pytest.raises(NotFoundError):
+        await service.get_session(uuid4(), user.id)
 
 
 @pytest.mark.asyncio
