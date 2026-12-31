@@ -33,8 +33,25 @@ jobs:
           container=$(docker run -d --add-host backend:127.0.0.1 -p 127.0.0.1::8080 rag-frontend-verify)
           trap 'docker logs "$container"; docker rm -f "$container"' EXIT
           port=$(docker port "$container" 8080/tcp | cut -d: -f2)
-          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 \
-            "http://127.0.0.1:${port}/" -o /tmp/frontend-index.html
+          # Wait for the non-root Nginx entrypoint to finish; the published port
+          # can reset a connection briefly before the server binds.
+          ready=false
+          for attempt in $(seq 1 30); do
+            if [ "$(docker inspect -f '{{.State.Running}}' "$container")" != true ]; then
+              echo "Frontend container exited before readiness"
+              exit 1
+            fi
+            if curl --fail --silent --show-error --max-time 2 \
+              "http://127.0.0.1:${port}/" -o /tmp/frontend-index.html; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then
+            echo "Frontend container did not become HTTP-ready"
+            exit 1
+          fi
           curl --fail --silent --show-error -D /tmp/worker.headers \
             "http://127.0.0.1:${port}/pdf.worker.min.mjs" -o /tmp/pdf.worker.min.mjs
           cat /tmp/worker.headers
