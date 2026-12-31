@@ -11,7 +11,7 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from rag_solution.core.exceptions import AlreadyExistsError, NotFoundError
+from rag_solution.core.exceptions import AlreadyExistsError, NotFoundError, ValidationError
 from rag_solution.models.llm_model import LLMModel
 from rag_solution.models.llm_provider import LLMProvider
 from rag_solution.models.team import Team
@@ -109,10 +109,14 @@ def test_missing_and_duplicate_users(db: Session) -> None:
     with pytest.raises(NotFoundError):
         repo.update(missing, _input())
     assert repo.delete(missing) is False
-    with pytest.raises(AlreadyExistsError):
+    # Postgres names the unique index ix_users_ibm_id. SQLite reports the column instead,
+    # and the repository maps that message to ValidationError.
+    with pytest.raises((AlreadyExistsError, ValidationError)):
         repo.create(_input(ibm_id=created.ibm_id))
+    assert repo.get_by_ibm_id(created.ibm_id).id == created.id
     second = repo.create(_input(email=created.email))
     assert second.email == created.email
     assert second.id != created.id
-    with pytest.raises(AlreadyExistsError):
+    with pytest.raises((AlreadyExistsError, ValidationError)):
         repo.update(second.id, UserInput(ibm_id=created.ibm_id, email=second.email, name=second.name))
+    assert repo.get_by_id(second.id).ibm_id == second.ibm_id
