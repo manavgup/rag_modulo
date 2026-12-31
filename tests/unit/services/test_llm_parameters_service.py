@@ -406,6 +406,7 @@ class TestLLMParametersService:
     ) -> None:
         """Test successful parameter deletion."""
         service.repository.delete.return_value = None
+        service.repository.get_parameters.return_value = type("Params", (), {"user_id": sample_parameter_id})()
 
         # Should not raise an exception
         service.delete_parameters(sample_parameter_id)

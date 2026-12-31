@@ -126,12 +126,15 @@ class SearchPipeline:
             self.pipeline_service._provider_factory = LLMProviderFactory(
                 self.pipeline_service.db, self.pipeline_service.settings
             )
+        from rag_solution.services.user_search_config_store import bind_user_search_config
+
         tokens = bind_request_embeddings(self.pipeline_service.db, self.pipeline_service._provider_factory)
         executor = PipelineExecutor(stages=stages)
         try:
             result_context = await executor.execute(context)
         finally:
             reset_request_embeddings(tokens)
+            bind_user_search_config(None)
         _raise_on_pipeline_failure(result_context)
         return result_context, executor
 

@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 # SHARED FIXTURES
 # ============================================================================
 
+
 @pytest.fixture
 def mock_db():
     """Mock database session"""
@@ -145,6 +146,7 @@ def sample_pipeline_input():
 def sample_pipeline_output():
     """Sample pipeline configuration output"""
     from datetime import datetime
+
     pipeline_id = uuid4()
     user_id = uuid4()
     provider_id = uuid4()
@@ -191,6 +193,7 @@ def sample_search_input():
 # UNIT TESTS - SERVICE INITIALIZATION
 # ============================================================================
 
+
 @pytest.mark.unit
 class TestPipelineServiceInitialization:
     """Test service initialization and dependency injection"""
@@ -228,6 +231,7 @@ class TestPipelineServiceInitialization:
 # ============================================================================
 # UNIT TESTS - PIPELINE CRUD OPERATIONS
 # ============================================================================
+
 
 @pytest.mark.unit
 class TestPipelineServiceCRUD:
@@ -308,30 +312,24 @@ class TestPipelineServiceCRUD:
     def test_get_default_pipeline_success(self, pipeline_service, sample_pipeline_output):
         """Test successful default pipeline retrieval"""
         user_id = uuid4()
-        pipeline_service._pipeline_repository.get_user_default.return_value = sample_pipeline_output
+        store = Mock()
+        store.get.return_value = Mock(pipeline=sample_pipeline_output)
 
-        result = pipeline_service.get_default_pipeline(user_id)
+        with patch("rag_solution.services.user_search_config_store.get_user_search_config_store", return_value=store):
+            result = pipeline_service.get_default_pipeline(user_id)
 
         assert result == sample_pipeline_output
-        pipeline_service._pipeline_repository.get_user_default.assert_called_once_with(user_id)
+        store.get.assert_called_once_with(user_id, db=pipeline_service.db)
 
     def test_get_default_pipeline_not_found(self, pipeline_service):
         """Test default pipeline retrieval when none exists"""
         user_id = uuid4()
-        pipeline_service._pipeline_repository.get_user_default.return_value = None
+        store = Mock()
+        store.get.return_value = None
 
-        result = pipeline_service.get_default_pipeline(user_id)
+        with patch("rag_solution.services.user_search_config_store.get_user_search_config_store", return_value=store):
+            result = pipeline_service.get_default_pipeline(user_id)
 
-        assert result is None
-
-    def test_get_default_pipeline_error_handling(self, pipeline_service):
-        """Test default pipeline retrieval with error"""
-        user_id = uuid4()
-        pipeline_service._pipeline_repository.get_user_default.side_effect = Exception("Database error")
-
-        result = pipeline_service.get_default_pipeline(user_id)
-
-        # Service should return None on error
         assert result is None
 
     def test_get_user_pipelines_success(self, pipeline_service, sample_pipeline_output):
@@ -477,6 +475,7 @@ class TestPipelineServiceCRUD:
 # UNIT TESTS - PIPELINE VALIDATION
 # ============================================================================
 
+
 @pytest.mark.unit
 class TestPipelineServiceValidation:
     """Test pipeline validation logic"""
@@ -540,7 +539,17 @@ class TestPipelineServiceValidation:
         pipeline_service._llm_provider_service.get_provider_by_id.return_value = mock_provider_output
 
         mock_llm_provider = Mock()
-        with patch("rag_solution.services.pipeline_service.LLMProviderFactory") as mock_factory:
+        store = Mock()
+        store.get.return_value = Mock(
+            pipeline=sample_pipeline_output,
+            provider=Mock(name="openai"),
+            parameters=mock_params,
+        )
+        store.get.return_value.provider.name = "openai"
+        with (
+            patch("rag_solution.services.pipeline_service.LLMProviderFactory") as mock_factory,
+            patch("rag_solution.services.user_search_config_store.get_user_search_config_store", return_value=store),
+        ):
             mock_factory.return_value.get_provider.return_value = mock_llm_provider
 
             pipeline_config, llm_params, provider = pipeline_service._validate_configuration(pipeline_id, user_id)
@@ -555,8 +564,13 @@ class TestPipelineServiceValidation:
         user_id = uuid4()
 
         pipeline_service._pipeline_repository.get_by_id.return_value = None
+        store = Mock()
+        store.get.return_value = None
 
-        with pytest.raises(NotFoundError) as exc_info:
+        with (
+            patch("rag_solution.services.user_search_config_store.get_user_search_config_store", return_value=store),
+            pytest.raises(NotFoundError) as exc_info,
+        ):
             pipeline_service._validate_configuration(pipeline_id, user_id)
 
         assert exc_info.value.resource_type == "PipelineConfig"
@@ -568,8 +582,13 @@ class TestPipelineServiceValidation:
 
         pipeline_service._pipeline_repository.get_by_id.return_value = sample_pipeline_output
         pipeline_service._llm_parameters_service.get_latest_or_default_parameters.return_value = None
+        store = Mock()
+        store.get.return_value = None
 
-        with pytest.raises(ConfigurationError, match="No default LLM parameters found"):
+        with (
+            patch("rag_solution.services.user_search_config_store.get_user_search_config_store", return_value=store),
+            pytest.raises(ConfigurationError, match="No default LLM parameters found"),
+        ):
             pipeline_service._validate_configuration(pipeline_id, user_id)
 
     def test_validate_configuration_no_provider(self, pipeline_service, sample_pipeline_output):
@@ -583,8 +602,12 @@ class TestPipelineServiceValidation:
         mock_params.to_input.return_value = Mock()
         pipeline_service._llm_parameters_service.get_latest_or_default_parameters.return_value = mock_params
         pipeline_service._llm_provider_service.get_provider_by_id.return_value = None
-
-        with pytest.raises(NotFoundError) as exc_info:
+        store = Mock()
+        store.get.return_value = None
+        with (
+            patch("rag_solution.services.user_search_config_store.get_user_search_config_store", return_value=store),
+            pytest.raises(NotFoundError) as exc_info,
+        ):
             pipeline_service._validate_configuration(pipeline_id, user_id)
 
         assert exc_info.value.resource_type == "LLMProvider"
@@ -593,6 +616,7 @@ class TestPipelineServiceValidation:
 # ============================================================================
 # UNIT TESTS - PIPELINE EXECUTION
 # ============================================================================
+
 
 @pytest.mark.unit
 class TestPipelineServiceExecution:
@@ -648,6 +672,7 @@ class TestPipelineServiceExecution:
 # UNIT TESTS - PIPELINE INITIALIZATION
 # ============================================================================
 
+
 @pytest.mark.unit
 class TestPipelineServiceInitialize:
     """Test pipeline initialization for collections"""
@@ -701,6 +726,7 @@ class TestPipelineServiceInitialize:
 # ============================================================================
 # UNIT TESTS - PIPELINE TESTING
 # ============================================================================
+
 
 @pytest.mark.unit
 class TestPipelineServiceTesting:
@@ -788,6 +814,7 @@ class TestPipelineServiceTesting:
 # ============================================================================
 # UNIT TESTS - SIGNATURE COMPLIANCE (from original test file)
 # ============================================================================
+
 
 @pytest.mark.unit
 class TestPipelineServiceSignatures:

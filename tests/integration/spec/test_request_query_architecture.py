@@ -56,10 +56,6 @@ def test_two_requests_reuse_same_provider_factory(budget_app) -> None:
     assert factory_a is factory_b
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="epic #1051 item 4: UserSearchConfigStore is not process-level; see docs/specs/request-query-target.md",
-)
 def test_config_store_is_same_instance_across_requests(budget_app) -> None:
     from rag_solution.services.user_search_config_store import get_user_search_config_store
 
@@ -73,10 +69,6 @@ def test_config_store_is_same_instance_across_requests(budget_app) -> None:
     assert store_a is store_b
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="epic #1051 item 4: warm search still reads config tables; see docs/specs/request-query-target.md",
-)
 def test_warm_search_runs_zero_config_sql(budget_app, query_counter) -> None:
     client, ids, _db, _captured = budget_app
     warmup = search(client, ids)
@@ -90,10 +82,6 @@ def test_warm_search_runs_zero_config_sql(budget_app, query_counter) -> None:
     assert config_sql == [], config_sql
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="epic #1051 item 4: settings write does not invalidate a process store; see docs/specs/request-query-target.md",
-)
 def test_settings_write_invalidates_config_store(budget_app) -> None:
     from rag_solution.services.user_search_config_store import get_user_search_config_store
 
@@ -126,10 +114,6 @@ def test_settings_write_invalidates_config_store(budget_app) -> None:
     assert second.json()["answer"] == ANSWER
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="epic #1051 item 4: NOTIFY does not invalidate the config store; see docs/specs/request-query-target.md",
-)
 def test_notify_from_another_connection_invalidates_store(budget_app) -> None:
     from sqlalchemy import create_engine
 

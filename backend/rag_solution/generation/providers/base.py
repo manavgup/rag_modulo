@@ -71,6 +71,11 @@ class LLMBase(ABC):
 
     def _get_provider_config(self, provider_name: str) -> LLMProviderConfig:
         """Get provider configuration from service."""
+        from rag_solution.services.user_search_config_store import current_user_search_config
+
+        bound = current_user_search_config()
+        if bound is not None and bound.provider.name.lower() == provider_name.lower():
+            return bound.provider
         provider = self.llm_provider_service.get_provider_by_name(provider_name)
         if not provider or not provider.is_active:
             raise LLMProviderError(

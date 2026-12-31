@@ -138,7 +138,11 @@ def update_model(
     Accepts LLMModelUpdate with optional fields for partial updates.
     Raises 404 if model not found.
     """
-    return service.update_model(model_id, updates)
+    updated = service.update_model(model_id, updates)
+    from rag_solution.services.user_search_config_store import invalidate_all_search_config
+
+    invalidate_all_search_config(service.session)
+    return updated
 
 
 @router.delete("/models/{model_id}")
