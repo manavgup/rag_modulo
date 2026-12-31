@@ -2,21 +2,26 @@
 
 ## Stack
 
-- React 18 with Carbon Design System (IBM)
-- Vite for dev server (HMR), npm for package management
+- React 18 with TypeScript
+- Create React App (`react-scripts`) for the dev server and production build
+- Tailwind CSS and Heroicons for the Lightweight UI
 - axios for API calls (`src/services/apiClient.ts`)
-- WebSocket client: `src/services/websocketClient.ts`
+- TanStack React Query for user settings
+- WebSocket client: `src/services/websocketClient.ts` (podcast/progress; search chat is REST-only)
 
 ## Patterns
 
 - Components in `src/components/` grouped by feature (e.g., `search/`)
+- Search helpers in `src/features/search/` (`toChatMessage.ts`)
 - Services in `src/services/` for API and external communication
-- Types in `src/types/` for TypeScript definitions
-- CSS modules co-located with components
+- User settings hooks in `src/hooks/useUserSettings.ts`
+- Chat uses `POST /api/conversations/{id}/messages`
 
 ## Commands
 
-- Dev server: `npm run dev` (port 3000, Vite HMR)
-- Install: `npm install`
+- Dev server: `npm start` or `npm run dev` (port 3000)
+- Install: `npm ci`
+- Tests: `CI=true npm run test:ci`
+- Build: `npm run build`
 - Lint: ESLint (`07-frontend-lint.yml` in CI)
-- Backend URL: `REACT_APP_API_URL` environment variable
+- Backend URL: `REACT_APP_API_URL` (dev server also proxies to `http://localhost:8000`)
