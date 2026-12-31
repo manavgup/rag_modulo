@@ -133,8 +133,16 @@ def test_user_collections_are_self_only(api: tuple[TestClient, Session, User, Us
     denied = client.get(f"/api/users/{owner.id}/collections", headers={"X-Test-User-Id": str(stranger.id)})
     assert denied.status_code == 403
 
+    removed = client.delete(
+        f"/api/users/{owner.id}/collections/{collection.id}",
+        headers={"X-Test-User-Id": str(owner.id)},
+    )
+    assert removed.status_code == 200
+    remaining = client.get(f"/api/users/{owner.id}/collections", headers={"X-Test-User-Id": str(owner.id)})
+    assert remaining.status_code == 200
+    assert remaining.json() == []
 
-@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1083")
+
 @pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1087")
 def test_get_missing_user_is_404(api: tuple[TestClient, Session, User, User, Collection]) -> None:
     client, _db, owner, _stranger, _collection = api
@@ -152,16 +160,8 @@ def test_remove_missing_collection_membership_is_404(api: tuple[TestClient, Sess
     assert response.status_code == 404
 
 
+@pytest.mark.xfail(strict=True, reason="bug: https://github.com/manavgup/rag_modulo/issues/1083")
 def test_user_collections_require_authentication(api: tuple[TestClient, Session, User, User, Collection]) -> None:
     client, _db, owner, _stranger, _collection = api
     missing_auth = client.get(f"/api/users/{owner.id}/collections")
     assert missing_auth.status_code == 401
-
-    removed = client.delete(
-        f"/api/users/{owner.id}/collections/{collection.id}",
-        headers={"X-Test-User-Id": str(owner.id)},
-    )
-    assert removed.status_code == 200
-    remaining = client.get(f"/api/users/{owner.id}/collections", headers={"X-Test-User-Id": str(owner.id)})
-    assert remaining.status_code == 200
-    assert remaining.json() == []
