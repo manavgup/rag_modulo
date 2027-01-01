@@ -227,7 +227,7 @@ class AuthCommands(BaseCommand):
                 # Try to get user info to verify token is valid
                 try:
                     response = self.api_client.get("/api/auth/me")
-                    username = response.get("username", "Unknown")
+                    username = response.get("email") or response.get("username") or "Unknown"
 
                     return self._create_success_result(
                         data={"authenticated": True, "username": username}, message=f"Authenticated as {username}"
