@@ -23,9 +23,6 @@ from rag_solution.data_ingestion.hierarchical_chunking import (
 # Import shared embedding utility for modern factory-based pattern
 from vectordbs.utils.embeddings import get_embeddings_for_vector_store
 
-# Keep legacy import for backward compatibility (deprecated function)
-from vectordbs.utils.watsonx import get_tokenization
-
 if TYPE_CHECKING:
     from sklearn.metrics.pairwise import cosine_similarity
 else:
@@ -272,10 +269,16 @@ def sentence_based_chunking(
     return chunks
 
 
+def get_tokenization(texts: str | list[str]) -> list[list[str]]:
+    """Split text into whitespace tokens without calling an external tokenizer."""
+    if isinstance(texts, str):
+        texts = [texts]
+    return [text.split() for text in texts]
+
+
 def token_based_chunking(text: str, max_tokens: int = 100, overlap: int = 20) -> list[str]:
     """DEPRECATED: Use efficient_token_chunking() instead.
 
-    This function makes WatsonX API calls for every sentence - very slow.
     Kept for backward compatibility only.
 
     Args:
