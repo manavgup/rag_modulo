@@ -1,0 +1,2 @@
+# Strict expected failures for the file repository coverage PR.
+tests.unit.repository.test_file_repository_postgres::test_update_persists_metadata #1111
