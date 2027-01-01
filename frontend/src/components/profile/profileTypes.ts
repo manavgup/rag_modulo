@@ -3,7 +3,7 @@ import type { PromptTemplate as APIPromptTemplate } from '../../api/userSettings
 export interface LLMProvider {
   id: string;
   name: string;
-  type: 'watsonx' | 'openai' | 'anthropic';
+  type: 'openai' | 'anthropic';
   description: string;
   isActive: boolean;
 }

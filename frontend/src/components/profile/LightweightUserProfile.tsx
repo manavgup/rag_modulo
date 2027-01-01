@@ -175,26 +175,19 @@ const LightweightUserProfile: React.FC = () => {
           },
           aiPreferences: {
             currentProvider: {
-              id: 'watsonx-1',
-              name: 'WatsonX',
-              type: 'watsonx',
-              description: 'IBM WatsonX LLM Service',
+              id: 'openai-1',
+              name: 'OpenAI GPT-4',
+              type: 'openai',
+              description: 'OpenAI GPT-4 API',
               isActive: true,
             },
             availableProviders: [
-              {
-                id: 'watsonx-1',
-                name: 'WatsonX',
-                type: 'watsonx',
-                description: 'IBM WatsonX LLM Service',
-                isActive: true,
-              },
               {
                 id: 'openai-1',
                 name: 'OpenAI GPT-4',
                 type: 'openai',
                 description: 'OpenAI GPT-4 API',
-                isActive: false,
+                isActive: true,
               },
               {
                 id: 'anthropic-1',
@@ -233,7 +226,7 @@ const LightweightUserProfile: React.FC = () => {
             pipelineConfig: {
               id: 'pipeline-1',
               name: 'Default RAG Pipeline',
-              provider: 'WatsonX',
+              provider: 'OpenAI',
               model: 'granite-13b-chat-v2',
               embeddingModel: 'bge-large-en',
               retrievalLimit: 5,
