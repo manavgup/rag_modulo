@@ -45,7 +45,7 @@ def _get_embeddings_for_doc_utils(text: str | list[str]) -> list[list[float]]:
 
         settings = get_settings()
         factory = LLMProviderFactory(db, settings)
-        provider = factory.get_provider("watsonx")
+        provider = factory.get_provider(settings.llm_provider)
         return provider.get_embeddings(text)
     except LLMProviderError as e:
         logging.error("LLM provider error during embedding generation: %s", e)

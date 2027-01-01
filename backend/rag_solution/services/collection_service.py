@@ -44,7 +44,6 @@ from rag_solution.services.llm_parameters_service import LLMParametersService
 from rag_solution.services.prompt_template_service import PromptTemplateService
 from rag_solution.services.question_service import QuestionService
 from rag_solution.services.user_collection_service import UserCollectionService
-from rag_solution.services.user_provider_service import UserProviderService
 from vectordbs.data_types import Document
 from vectordbs.error_types import CollectionError
 from vectordbs.factory import VectorStoreFactory
@@ -78,7 +77,6 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
         self.vector_store = vector_store_factory.get_datastore(settings.vector_db)
 
         # Initialize other services
-        self.user_provider_service = UserProviderService(db, settings)
         self.prompt_template_service = PromptTemplateService(db)
         self.llm_parameters_service = LLMParametersService(db, settings)
         self.question_service = QuestionService(db, settings)
@@ -606,10 +604,8 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
         self, document_texts: list[str], collection_id: UUID4, user_id: UUID4
     ) -> None:
         """Generate questions for collection from document texts."""
-        # Get provider and generation parameters
-        provider = self.user_provider_service.get_user_provider(user_id)
-        if provider is None:
-            raise ValueError("No LLM provider found for user")
+        # Question generation uses the configured provider through the factory.
+        provider_name = self.settings.llm_provider
 
         template = self._get_question_generation_template(user_id)
         if template is None:
@@ -624,7 +620,7 @@ class CollectionService:  # pylint: disable=too-many-instance-attributes
                 texts=document_texts,
                 collection_id=collection_id,
                 user_id=user_id,
-                provider_name=provider.name,
+                provider_name=provider_name,
                 template=template,
                 parameters=parameters_input,
             )

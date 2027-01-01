@@ -49,6 +49,7 @@ class TestCollectionService:
         settings.enable_docling = True
         settings.docling_enabled = True
         settings.docling_fallback_enabled = True
+        settings.llm_provider = "openai"
         return settings
 
     @pytest.fixture
@@ -61,7 +62,6 @@ class TestCollectionService:
              patch("rag_solution.services.collection_service.PromptTemplateService"), \
              patch("rag_solution.services.collection_service.QuestionService"), \
              patch("rag_solution.services.collection_service.UserCollectionService"), \
-             patch("rag_solution.services.collection_service.UserProviderService"), \
              patch("rag_solution.services.collection_service.VectorStoreFactory"), \
              patch("rag_solution.services.collection_service.DocumentStore") as MockDocumentStore, \
              patch("rag_solution.services.collection_service.IdentityService"):
