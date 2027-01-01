@@ -1,0 +1,8 @@
+tests.unit.cli.test_cli_search_commands::test_search_query_api_403_exits_5 #1096
+tests.unit.cli.test_cli_search_commands::test_search_query_api_401_exits_2 #1077
+tests.unit.cli.test_cli_search_commands::test_search_query_requires_login_exit_2 #1077
+tests.unit.cli.test_cli_search_commands::test_search_query_backend_down_exit_3 #1077
+tests.unit.cli.test_cli_search_commands::test_search_explain_returns_explanation #1074
+tests.unit.cli.test_cli_search_commands::test_rag_search_semantic_succeeds #1099
+tests.unit.cli.test_cli_search_commands::test_rag_search_hybrid_succeeds #1099
+tests.unit.cli.test_cli_search_commands::test_rag_search_similar_succeeds #1099
