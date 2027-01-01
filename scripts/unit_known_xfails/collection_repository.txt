@@ -1,0 +1,2 @@
+# Strict expected failures for the collection repository coverage PR.
+tests.unit.repository.test_collection_repository_postgres::test_delete_removes_collection_that_still_has_members #1109
