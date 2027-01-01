@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build stage: build rust, install poetry and python dependencies
 # Security: Use bookworm (Debian 12) for latest security patches
-FROM python:3.12-slim-bookworm AS builder
+FROM python:3.15-slim-bookworm AS builder
 
 # Keep the pinned Poetry CLI separate from the application virtualenv.
 ENV PYTHONUNBUFFERED=1 \
@@ -57,7 +57,7 @@ RUN --mount=type=cache,target=/opt/poetry/cache \
 
 # Final stage - clean runtime
 # Security: Use bookworm (Debian 12) for latest security patches
-FROM python:3.12-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 # Security: Update system packages immediately
 RUN apt-get update && \
