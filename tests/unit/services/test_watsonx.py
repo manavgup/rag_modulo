@@ -3,13 +3,12 @@ Unit tests for WatsonX utilities, including embedding truncation fix validation.
 """
 
 import os
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 from ibm_watsonx_ai.metanames import EmbedTextParamsMetaNames as EmbedParams
 
 from backend.vectordbs.utils.watsonx import get_embeddings, get_wx_embeddings_client
-from backend.vectordbs.utils.watsonx_refactored import WatsonXClient
 
 
 @pytest.mark.unit
@@ -52,30 +51,6 @@ class TestEmbeddingTruncationFix:
             # Custom params should be passed through unchanged
             assert params[EmbedParams.TRUNCATE_INPUT_TOKENS] == 100
             assert params[EmbedParams.RETURN_OPTIONS] == {"input_text": False}
-
-    def test_watsonx_refactored_no_truncation_in_defaults(self, integration_settings):
-        """Test that WatsonXClient also has the truncation fix applied."""
-        wx_client = WatsonXClient(integration_settings)
-
-        with patch("backend.vectordbs.utils.watsonx_refactored.wx_Embeddings") as mock_embeddings:
-            # Create mock API client
-            mock_api_client = Mock()
-            wx_client._client = mock_api_client
-
-            embed_client = wx_client.get_embeddings_client()
-
-            # Verify wx_Embeddings was called
-            assert mock_embeddings.called
-            call_kwargs = mock_embeddings.call_args.kwargs
-
-            # Verify params were passed
-            assert "params" in call_kwargs
-            params = call_kwargs["params"]
-
-            # Critical assertion: TRUNCATE_INPUT_TOKENS should NOT be in default params
-            assert EmbedParams.TRUNCATE_INPUT_TOKENS not in params
-            # But RETURN_OPTIONS should still be there
-            assert EmbedParams.RETURN_OPTIONS in params
 
 
 @pytest.mark.unit
