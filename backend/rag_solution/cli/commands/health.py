@@ -46,50 +46,6 @@ class HealthCommands(BaseCommand):
         except Exception as e:
             return self._handle_api_error(e)
 
-    def check_readiness(self) -> CommandResult:
-        """Check if system is ready to serve requests.
-
-        Returns:
-            CommandResult with readiness status
-        """
-        try:
-            response = self.api_client.get("/ready")
-
-            return self._create_success_result(data=response, message="System readiness check completed")
-
-        except Exception as e:
-            return self._handle_api_error(e)
-
-    def check_liveness(self) -> CommandResult:
-        """Check if system is alive and responsive.
-
-        Returns:
-            CommandResult with liveness status
-        """
-        try:
-            response = self.api_client.get("/health/live")
-
-            return self._create_success_result(data=response, message="System liveness check completed")
-
-        except Exception as e:
-            return self._handle_api_error(e)
-
-    def get_system_info(self) -> CommandResult:
-        """Get detailed system information.
-
-        Returns:
-            CommandResult with system information
-        """
-        self._require_authentication()
-
-        try:
-            response = self.api_client.get("/api/health/info")
-
-            return self._create_success_result(data=response, message="System information retrieved successfully")
-
-        except Exception as e:
-            return self._handle_api_error(e)
-
     def check_database_health(self) -> CommandResult:
         """Check database connectivity and health.
 
@@ -218,67 +174,6 @@ class HealthCommands(BaseCommand):
                 message += f" - {warnings_count} warnings"
 
             return self._create_success_result(data=response, message=message)
-
-        except Exception as e:
-            return self._handle_api_error(e)
-
-    def get_service_dependencies(self) -> CommandResult:
-        """Get service dependency status.
-
-        Returns:
-            CommandResult with dependency information
-        """
-        self._require_authentication()
-
-        try:
-            response = self.api_client.get("/api/health/dependencies")
-
-            return self._create_success_result(data=response, message="Service dependencies retrieved successfully")
-
-        except Exception as e:
-            return self._handle_api_error(e)
-
-    def check_storage_health(self) -> CommandResult:
-        """Check storage systems health.
-
-        Returns:
-            CommandResult with storage health status
-        """
-        self._require_authentication()
-
-        try:
-            response = self.api_client.get("/api/health/storage")
-
-            status = response.get("status", "unknown")
-            message = f"Storage status: {status}"
-
-            if status.lower() == "healthy":
-                return self._create_success_result(data=response, message=message)
-            else:
-                return self._create_error_result(message=message, error_code="STORAGE_UNHEALTHY", data=response)
-
-        except Exception as e:
-            return self._handle_api_error(e)
-
-    def get_performance_stats(self, time_range: str = "1h") -> CommandResult:
-        """Get system performance statistics.
-
-        Args:
-            time_range: Time range for statistics (1h, 6h, 1d, 7d)
-
-        Returns:
-            CommandResult with performance statistics
-        """
-        self._require_authentication()
-
-        try:
-            params = {"time_range": time_range}
-
-            response = self.api_client.get("/api/health/performance", params=params)
-
-            return self._create_success_result(
-                data=response, message=f"Performance statistics for {time_range} retrieved successfully"
-            )
 
         except Exception as e:
             return self._handle_api_error(e)
