@@ -230,15 +230,15 @@ def test_conversation_session_lifecycle(test_client, auth_headers):
 
 ### Running
 
+The existing TestClient examples above are in-process API integration, not
+real HTTP. The targets below run the isolated `tests/e2e_http/` baseline only.
+
 ```bash
-# Local with TestClient (in-memory)
+# Real HTTP against a fresh isolated backend; sequential by default
 make test-e2e
 
-# CI mode with isolated backend
-make test-e2e-ci
-
-# Parallel execution
-make test-e2e-ci-parallel
+# Optional bounded parallel execution
+make test-e2e-parallel
 ```
 
 ## Performance Tests

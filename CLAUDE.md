@@ -35,7 +35,8 @@ Do not document WatsonX as a supported default provider. Do not present agentic 
 | Atomic tests | `make test-atomic` (~5s) |
 | Unit tests | `make test-unit-fast` (~30s) |
 | Integration | `make test-integration` (~2m) |
-| E2E tests | `make test-e2e` (~5m) |
+| Real HTTP E2E | `make test-e2e` (fresh isolated stack) |
+| Optional parallel E2E | `make test-e2e-parallel` |
 | All tests | `make test-all` |
 | Specific test | `poetry run pytest tests/unit/services/test_foo.py -v` |
 | Format | `make format` |

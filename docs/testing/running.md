@@ -38,18 +38,20 @@ Tests with real services (Postgres, Milvus, MinIO). Local mode reuses `local-dev
 ### End-to-End Tests (Slower - ~5 minutes)
 
 ```bash
-# Local with TestClient (in-memory)
+# Real HTTP against a fresh isolated backend; sequential by default
 make test-e2e
 
-# CI mode with isolated backend
-make test-e2e-ci
-
-# Parallel execution
-make test-e2e-ci-parallel
-make test-e2e-local-parallel
+# Optional bounded parallel execution
+make test-e2e-parallel
 ```
 
-Full system tests from API to database.
+Real HTTP baseline tests verify database, vector store, and file system health
+through the running backend. Each invocation uses a unique Compose project
+and loopback-only ephemeral HTTP port; database/storage ports are not
+published and teardown verifies removal. The old TestClient-based
+`tests/e2e/` suite is API integration, not real HTTP E2E, and is not run by
+these targets. Model providers, real identity and browser journeys require
+separate evidence; no provider credentials are passed to this stack.
 
 ### Run All Tests
 
@@ -57,7 +59,7 @@ Full system tests from API to database.
 # Local: atomic → unit → integration → e2e
 make test-all
 
-# CI: atomic → unit → integration-ci → e2e-ci-parallel
+# CI: atomic → unit → integration-ci → e2e
 make test-all-ci
 ```
 
