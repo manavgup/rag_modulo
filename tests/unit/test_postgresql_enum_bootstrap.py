@@ -7,6 +7,8 @@ from rag_solution.models.collection import Collection
 from rag_solution.models.prompt_template import PromptTemplate
 from rag_solution.models.runtime_config import RuntimeConfig
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize(
     ("table", "enum_name"),
@@ -27,9 +29,7 @@ def test_postgresql_enum_is_created_before_owning_table(table, enum_name: str) -
     engine = create_mock_engine("postgresql+psycopg2://", capture)
     table.create(engine, checkfirst=False)
 
-    enum_ddl = next(
-        (i for i, sql in enumerate(statements) if sql.startswith(f"CREATE TYPE {enum_name} AS ENUM")), None
-    )
+    enum_ddl = next((i for i, sql in enumerate(statements) if sql.startswith(f"CREATE TYPE {enum_name} AS ENUM")), None)
     table_ddl = next(i for i, sql in enumerate(statements) if sql.startswith(f"CREATE TABLE {table.name}"))
     assert enum_ddl is not None, f"Missing native enum DDL for {enum_name}: {statements}"
     assert enum_ddl < table_ddl, f"Enum {enum_name} must exist before {table.name}"
