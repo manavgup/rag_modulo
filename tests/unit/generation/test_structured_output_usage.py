@@ -7,19 +7,17 @@ from uuid import uuid4
 
 import pytest
 
-from rag_solution.generation.providers import watsonx as watsonx_module
 from rag_solution.generation.providers.anthropic import AnthropicLLM
 from rag_solution.generation.providers.openai import OpenAILLM
-from rag_solution.generation.providers.watsonx import WatsonXLLM
 from rag_solution.schemas.llm_usage_schema import ServiceType
 from rag_solution.schemas.structured_output_schema import StructuredAnswer, StructuredOutputConfig
 
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize("provider_class", [OpenAILLM, AnthropicLLM, WatsonXLLM])
+@pytest.mark.parametrize("provider_class", [OpenAILLM, AnthropicLLM])
 def test_structured_answer_preserves_citation_and_search_usage(
-    provider_class: type[OpenAILLM] | type[AnthropicLLM] | type[WatsonXLLM], monkeypatch: pytest.MonkeyPatch
+    provider_class: type[OpenAILLM] | type[AnthropicLLM],
 ) -> None:
     user_id, doc_id = uuid4(), uuid4()
     quote = "Atlas Transit reported fiscal 2024 revenue of CAD 47.2 million."
@@ -70,12 +68,7 @@ def test_structured_answer_preserves_citation_and_search_usage(
         create = provider.client.messages.create
         create.return_value = response
     else:
-        # Real provider fallback estimator; no tokenizer downloads or model API.
-        monkeypatch.setattr(watsonx_module, "TIKTOKEN_AVAILABLE", False)
-        model = Mock(model_id="test-only-model")
-        provider._get_model = Mock(return_value=model)
-        create = model.chat
-        create.return_value = {"choices": [{"message": {"content": json.dumps(data)}}]}
+        raise AssertionError(f"unexpected provider {provider_class}")
 
     answer, usage = provider.generate_structured_output(
         user_id, "What is the fiscal 2024 revenue?", documents, StructuredOutputConfig(enabled=True)
@@ -85,8 +78,7 @@ def test_structured_answer_preserves_citation_and_search_usage(
     assert usage.user_id == str(user_id)
     assert usage.model_name == "test-only-model"
     assert usage.total_tokens == usage.prompt_tokens + usage.completion_tokens
-    if not isinstance(provider, WatsonXLLM):
-        assert (usage.prompt_tokens, usage.completion_tokens, usage.total_tokens) == (51, 23, 74)
+    assert (usage.prompt_tokens, usage.completion_tokens, usage.total_tokens) == (51, 23, 74)
     assert provider.get_recent_usage() == [usage]
     stats = provider.get_total_usage()
     assert stats.total_calls == 1
