@@ -1,0 +1,103 @@
+name: Isolated HTTP Smoke
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'tests/smoke/**'
+      - 'tests/e2e_http/**'
+      - 'scripts/run-e2e.sh'
+      - 'scripts/init-s3-bucket.sh'
+      - 'docker-compose-e2e.yml'
+      - 'pyproject.toml'
+      - 'poetry.lock'
+      - '.dockerignore'
+      - '.github/workflows/09-http-smoke.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'tests/smoke/**'
+      - 'tests/e2e_http/**'
+      - 'scripts/run-e2e.sh'
+      - 'scripts/init-s3-bucket.sh'
+      - 'docker-compose-e2e.yml'
+      - 'pyproject.toml'
+      - 'poetry.lock'
+      - '.dockerignore'
+      - '.github/workflows/09-http-smoke.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  http-smoke:
+    name: Real HTTP smoke (isolated services)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: snok/install-poetry@v1
+        with:
+          version: "2.5.3"
+          virtualenvs-create: true
+          virtualenvs-in-project: true
+
+      - name: Install locked host smoke test tools
+        run: |
+          poetry check --lock
+          poetry install --only test --no-root
+
+      - name: Prepare isolated evidence directory
+        run: |
+          mkdir "$RUNNER_TEMP/smoke-evidence"
+          echo "E2E_ARTIFACT_DIR=$RUNNER_TEMP/smoke-evidence" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build locked production React and install locked Chromium
+        working-directory: frontend
+        env:
+          CI: "true"
+          REACT_APP_API_URL: ""
+          REACT_APP_WEBSOCKET_ENABLED: "false"
+        run: |
+          set -o pipefail
+          { sha256sum package-lock.json > "$RUNNER_TEMP/frontend-lock.sha256" && npm ci --no-audit --no-fund && npm run build && sha256sum -c "$RUNNER_TEMP/frontend-lock.sha256" && ./node_modules/.bin/playwright install --with-deps chromium; } |& tee "$E2E_ARTIFACT_DIR/frontend-build.log"
+
+      - name: Run real HTTP smoke and browser proof against new isolated service stack
+        env:
+          E2E_UI_EVIDENCE: "1"
+        run: |
+          set -o pipefail
+          bash scripts/run-e2e.sh --smoke |& tee "$E2E_ARTIFACT_DIR/runner.log"
+          test -s "$E2E_ARTIFACT_DIR/e2e-junit.xml"
+          test -s "$E2E_ARTIFACT_DIR/ui-01-authenticated-collections.png"
+          test -s "$E2E_ARTIFACT_DIR/ui-02-created-collection.png"
+          test -s "$E2E_ARTIFACT_DIR/ui-03-persisted-collection-detail.png"
+
+      - name: Retain smoke evidence and service logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-http-smoke-evidence
+          path: ${{ runner.temp }}/smoke-evidence/
+          if-no-files-found: warn

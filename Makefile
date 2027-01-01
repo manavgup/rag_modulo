@@ -70,7 +70,7 @@ else
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help venv clean-venv local-dev-setup local-dev-infra local-dev-backend local-dev-frontend local-dev-all local-dev-stop local-dev-status build-backend build-frontend build-all build-multiarch-backend build-multiarch-frontend build-multiarch-all build-amd64-backend build-amd64-frontend build-amd64-all build-arm64-backend build-arm64-frontend build-arm64-all dev-full-build dev-full-start dev-full-stop dev-full-restart dev-full-logs dev-full-status dev-full-build-multiarch push-backend push-frontend push-all build-push-backend build-push-frontend build-push-all build-multiarch-push-backend build-multiarch-push-frontend build-multiarch-push-all deploy-pull-images deploy-remote prod-start prod-stop prod-restart prod-logs prod-status test-atomic test-unit-fast test-integration test-integration-ci test-e2e test-e2e-ci test-e2e-local-parallel test-e2e-ci-parallel test-all test-all-ci lint format quick-check security-check pre-commit-run clean clean-all
+.PHONY: help venv clean-venv local-dev-setup local-dev-infra local-dev-backend local-dev-frontend local-dev-all local-dev-stop local-dev-status build-backend build-frontend build-all build-multiarch-backend build-multiarch-frontend build-multiarch-all build-amd64-backend build-amd64-frontend build-amd64-all build-arm64-backend build-arm64-frontend build-arm64-all dev-full-build dev-full-start dev-full-stop dev-full-restart dev-full-logs dev-full-status dev-full-build-multiarch push-backend push-frontend push-all build-push-backend build-push-frontend build-push-all build-multiarch-push-backend build-multiarch-push-frontend build-multiarch-push-all deploy-pull-images deploy-remote prod-start prod-stop prod-restart prod-logs prod-status test-atomic test-unit-fast test-integration test-integration-ci test-e2e test-e2e-parallel test-e2e-ci test-e2e-local-parallel test-e2e-ci-parallel test-all test-all-ci lint format quick-check security-check pre-commit-run clean clean-all
 
 # ============================================================================
 # VIRTUAL ENVIRONMENT
@@ -679,52 +679,25 @@ test-integration-parallel: venv local-dev-infra
 	@cd backend && poetry run pytest ../tests/integration/ -v -m integration -n auto
 	@echo "$(GREEN)✅ Parallel integration tests passed$(NC)"
 
-test-e2e: venv local-dev-infra
-	@echo "$(CYAN)🌐 Running end-to-end tests (full system)...$(NC)"
-	@echo "$(YELLOW)💡 Using shared dev infrastructure (fast, reuses containers)$(NC)"
-	@echo "$(YELLOW)💡 Using TestClient (in-memory, no backend required)$(NC)"
-	# Port 5432 is used by the postgres container in docker-compose-infra.yml
-	@cd backend && SKIP_AUTH=true COLLECTIONDB_HOST=localhost MILVUS_HOST=localhost \
-		env > env_dump.txt && cat env_dump.txt && \
-		poetry run pytest ../tests/e2e/ -v -m e2e
-	@echo "$(GREEN)✅ E2E tests passed$(NC)"
+# Real HTTP E2E, using a fresh Compose project and no dev containers/data.
+test-e2e:
+	@bash scripts/run-e2e.sh
 
-test-e2e-ci: venv
-	@echo "$(CYAN)🌐 Running E2E tests in CI mode (isolated, with backend)...$(NC)"
-	@echo "$(YELLOW)🏗️  Starting isolated test infrastructure + backend...$(NC)"
-	@$(DOCKER_COMPOSE) -f docker-compose-e2e.yml up -d --wait
-	@echo "$(CYAN)🧪 Running E2E tests with isolated services...$(NC)"
-	@SKIP_AUTH=true E2E_MODE=ci COLLECTIONDB_PORT=5434 COLLECTIONDB_HOST=localhost MILVUS_PORT=19532 MILVUS_HOST=milvus-e2e LLM_PROVIDER=watsonx \
-		cd backend && poetry run pytest ../tests/e2e/ -v -m e2e || \
-		($(DOCKER_COMPOSE) -f docker-compose-e2e.yml down -v && exit 1)
-	@echo "$(CYAN)🧹 Cleaning up E2E infrastructure...$(NC)"
-	@$(DOCKER_COMPOSE) -f docker-compose-e2e.yml down -v
-	@echo "$(GREEN)✅ CI E2E tests passed$(NC)"
+# Optional bounded parallel HTTP checks; opt in only for isolated tests.
+test-e2e-parallel:
+	@bash scripts/run-e2e.sh --parallel
 
-test-e2e-ci-parallel: venv
-	@echo "$(CYAN)🌐 Running E2E tests in CI mode (isolated, with backend) in parallel...$(NC)"
-	@echo "$(YELLOW)🏗️  Starting isolated test infrastructure + backend...$(NC)"
-	@$(DOCKER_COMPOSE) -f docker-compose-e2e.yml up -d --wait
-	@echo "$(CYAN)🧪 Running E2E tests with isolated services in parallel...$(NC)"
-	@SKIP_AUTH=true E2E_MODE=ci COLLECTIONDB_PORT=5434 COLLECTIONDB_HOST=localhost MILVUS_PORT=19532 MILVUS_HOST=milvus-e2e LLM_PROVIDER=watsonx \
-		cd backend && poetry run pytest ../tests/e2e/ -v -m e2e -n auto || \
-		($(DOCKER_COMPOSE) -f docker-compose-e2e.yml down -v && exit 1)
-	@echo "$(CYAN)🧹 Cleaning up E2E infrastructure...$(NC)"
-	@$(DOCKER_COMPOSE) -f docker-compose-e2e.yml down -v
-	@echo "$(GREEN)✅ CI E2E tests passed in parallel$(NC)"
+# Compatibility aliases for callers during migration; never start dev infra.
+test-e2e-ci: test-e2e
+	@echo "Deprecated alias: use make test-e2e"
 
-test-e2e-local-parallel: venv local-dev-infra
-	@echo "$(CYAN)🌐 Running E2E tests in parallel (local TestClient)...$(NC)"
-	@echo "$(YELLOW)⚡ Using pytest-xdist for parallel execution$(NC)"
-	@echo "$(YELLOW)💡 Using TestClient (in-memory, no backend required)$(NC)"
-	@SKIP_AUTH=true COLLECTIONDB_HOST=localhost MILVUS_HOST=localhost \
-		cd backend && poetry run pytest ../tests/e2e/ -v -m e2e -n auto
-	@echo "$(GREEN)✅ Parallel E2E tests passed (local TestClient)$(NC)"
+test-e2e-ci-parallel test-e2e-local-parallel: test-e2e-parallel
+	@echo "Deprecated alias: use make test-e2e-parallel"
 
 test-all: test-atomic test-unit-fast test-integration test-e2e
 	@echo "$(GREEN)✅ All tests passed$(NC)"
 
-test-all-ci: test-atomic test-unit-fast test-integration-ci test-e2e-ci-parallel
+test-all-ci: test-atomic test-unit-fast test-integration-ci test-e2e
 	@echo "$(GREEN)✅ All CI tests passed$(NC)"
 
 # ============================================================================
@@ -910,7 +883,8 @@ help:
 	@echo "  $(GREEN)make test-atomic$(NC)           Fast schema tests (no DB, ~5s)"
 	@echo "  $(GREEN)make test-unit-fast$(NC)        Unit tests (~30s)"
 	@echo "  $(GREEN)make test-integration$(NC)      Integration tests (~2min)"
-	@echo "  $(GREEN)make test-e2e$(NC)              End-to-end tests (~5min)"
+	@echo "  $(GREEN)make test-e2e$(NC)              Real HTTP E2E (isolated, sequential)"
+	@echo "  $(GREEN)make test-e2e-parallel$(NC)     Optional isolated parallel HTTP E2E"
 	@echo "  $(GREEN)make test-all$(NC)              Run all tests"
 	@echo "  $(GREEN)make coverage$(NC)              Generate coverage report"
 	@echo ""
