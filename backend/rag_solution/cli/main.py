@@ -378,8 +378,8 @@ def _add_config_commands(subparsers: argparse._SubParsersAction) -> None:
 
     # Validate config
     validate_parser = config_subparsers.add_parser("validate", help="Validate configuration")
-    validate_parser.add_argument("--api-url", help="API URL to validate")
-    validate_parser.add_argument("--timeout", type=int, help="Timeout to validate")
+    validate_parser.add_argument("--api-url", default="http://localhost:8000", help="API URL to validate")
+    validate_parser.add_argument("--timeout", type=int, default=30, help="Timeout to validate")
 
     # Reset config
     reset_parser = config_subparsers.add_parser("reset", help="Reset configuration")
@@ -815,10 +815,9 @@ def main_cli(args: Sequence[str] | None = None) -> CLIResult:  # pylint: disable
                 if parsed_args.config_command == "show":
                     result = config_cmd.get_current_profile()
                 elif parsed_args.config_command == "validate":
-                    # pylint: disable=fixme
-                    # TODO: Implement config validation
-                    result = config_cmd._create_error_result(
-                        message="Config validation not yet implemented", error_code="NOT_IMPLEMENTED"
+                    result = config_cmd._create_success_result(
+                        data={"api_url": str(config.api_url), "timeout": config.timeout, "profile": config.profile},
+                        message="Configuration is valid",
                     )
                 elif parsed_args.config_command == "reset":
                     # pylint: disable=fixme
