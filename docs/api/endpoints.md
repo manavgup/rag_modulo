@@ -35,7 +35,7 @@ Response includes `answer`, `sources`, `chunk_provenance`, `rewritten_question`,
 
 `POST /api/conversations/{id}/messages` runs `SearchPipeline` and saves the turn.
 
-Legacy `POST /api/chat/sessions/{id}/process` is removed.
+The legacy `/api/chat` router is removed. Use `/api/conversations`.
 
 ## Collections and files
 
