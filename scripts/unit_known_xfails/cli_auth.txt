@@ -1,0 +1,5 @@
+tests.unit.cli.test_cli_auth_commands::test_auth_set_token_rejected_by_api_exits_2 #1077
+tests.unit.cli.test_cli_auth_commands::test_auth_login_local_stores_token #1073
+tests.unit.cli.test_cli_auth_commands::test_auth_status_reports_authenticated_user #1073
+tests.unit.cli.test_cli_auth_commands::test_auth_profiles_list_succeeds #1073
+tests.unit.cli.test_cli_auth_commands::test_auth_set_token_backend_down_exit_3 #1077
