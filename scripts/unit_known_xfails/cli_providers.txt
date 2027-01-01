@@ -1,0 +1,6 @@
+tests.unit.cli.test_cli_provider_commands::test_providers_list_uses_uuid #1097
+tests.unit.cli.test_cli_provider_commands::test_providers_show_uses_uuid #1097
+tests.unit.cli.test_cli_provider_commands::test_providers_create_uses_uuid #1097
+tests.unit.cli.test_cli_provider_commands::test_providers_update_uses_uuid #1097
+tests.unit.cli.test_cli_provider_commands::test_providers_test_succeeds #1097
+tests.unit.cli.test_cli_provider_commands::test_providers_delete_uses_user_route #1097
