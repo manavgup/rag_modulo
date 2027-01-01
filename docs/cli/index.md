@@ -28,4 +28,4 @@ Example:
 
 The backend must be running at `http://localhost:8000` unless `--api-url` is set.
 
-Note: some conversation CLI commands still call the deprecated `/api/chat` routes. Prefer the REST conversation API documented in [Endpoints](../api/endpoints.md).
+`rag-cli` does not ship a conversations command. Use the REST conversation API documented in [Endpoints](../api/endpoints.md).

@@ -361,9 +361,8 @@ Success: exit `0`.
 
 `rag-cli` does not register a conversations command.
 
-`commands/conversations.py` still calls `/api/chat/...`.
 The current conversation API is `/api/conversations`.
-Issue #1019 tracks that cleanup.
+Issue #1019 tracks removal of the leftover `/api/chat` router.
 
 ## Failure paths
 
