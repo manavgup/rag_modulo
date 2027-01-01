@@ -42,9 +42,9 @@ RERANKER_TOP_K=5
 
 Default embedding model is set by `EMBEDDING_MODEL`. An optional OpenAI-compatible local embedding server can be selected with `EMBEDDING_PROVIDER=openai-compatible`.
 
-## WatsonX
+## Providers
 
-WatsonX settings may still appear in `.env.example` while retirement is in progress. Do not treat WatsonX as a supported default provider.
+Supported providers are OpenAI and Anthropic.
 
 ## Frontend
 

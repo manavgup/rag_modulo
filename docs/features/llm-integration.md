@@ -7,7 +7,6 @@ Documented providers for current use:
 - OpenAI (`OPENAI_API_KEY`)
 - Anthropic (`ANTHROPIC_API_KEY`)
 
-WatsonX code may still exist while retirement is in progress ([#919](https://github.com/manavgup/rag_modulo/issues/919)). Do not treat WatsonX as a supported default.
 
 ## How a request uses a provider
 
