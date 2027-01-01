@@ -577,9 +577,30 @@ def main_cli(args: Sequence[str] | None = None) -> CLIResult:  # pylint: disable
                         vector_db=getattr(parsed_args, "vector_db", "milvus"),
                         is_private=getattr(parsed_args, "private", False),
                     )
-                elif parsed_args.collections_command == "get":
+                elif parsed_args.collections_command == "show":
                     result = collections_cmd.get_collection(
-                        collection_id=parsed_args.collection_id, include_stats=getattr(parsed_args, "stats", False)
+                        collection_id=parsed_args.collection_id,
+                        include_stats=getattr(parsed_args, "include_stats", False),
+                    )
+                elif parsed_args.collections_command == "update":
+                    result = collections_cmd.update_collection(
+                        collection_id=parsed_args.collection_id,
+                        name=getattr(parsed_args, "name", None),
+                        description=getattr(parsed_args, "description", None),
+                    )
+                elif parsed_args.collections_command == "delete":
+                    result = collections_cmd.delete_collection(
+                        collection_id=parsed_args.collection_id,
+                        force=getattr(parsed_args, "force", False),
+                    )
+                elif parsed_args.collections_command == "share":
+                    users = getattr(parsed_args, "users", None) or []
+                    if not users:
+                        return CLIResult(exit_code=1, error="collections share requires --users")
+                    result = collections_cmd.share_collection(
+                        collection_id=parsed_args.collection_id,
+                        user_email=users[0],
+                        permission=getattr(parsed_args, "permission", "read"),
                     )
                 else:
                     return CLIResult(
