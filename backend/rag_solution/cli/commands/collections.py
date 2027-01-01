@@ -110,68 +110,6 @@ class CollectionCommands(BaseCommand):
         except (APIError, AuthenticationError, RAGCLIError) as e:
             return self._handle_api_error(e)
 
-    def create_collection_with_documents(self, name: str, files: list[str], is_private: bool = False) -> CommandResult:
-        """Create a new collection with documents.
-
-        This method calls the create_collection_with_documents endpoint which:
-        - Creates the collection
-        - Uploads the provided files
-        - Triggers background document processing
-        - Processes documents into vector store
-
-        Args:
-            name: Collection name
-            files: List of file paths to upload
-            is_private: Whether collection is private
-
-        Returns:
-            CommandResult with created collection data
-        """
-        self._require_authentication()
-
-        try:
-            import os
-
-            # Prepare form data
-            form_data = {"collection_name": name, "is_private": str(is_private).lower()}
-
-            # Prepare files for upload
-            file_objects = []
-            try:
-                for file_path in files:
-                    if not os.path.exists(file_path):
-                        return self._create_error_result(f"File not found: {file_path}")
-
-                    with open(file_path, "rb") as file_obj:
-                        file_objects.append(
-                            ("files", (os.path.basename(file_path), file_obj.read(), "application/octet-stream"))
-                        )
-
-                # Use the API client's session to make form-data request
-                response = self.api_client.session.post(
-                    f"{self.api_client.config.api_url}/api/collections",
-                    data=form_data,
-                    files=file_objects,
-                    timeout=120,  # Longer timeout for file uploads
-                )
-
-                response.raise_for_status()
-                result_data = response.json()
-
-                return self._create_success_result(
-                    data=result_data,
-                    message=f"Collection '{name}' created with {len(files)} documents. Processing started in background.",
-                )
-
-            finally:
-                # Files are now read into memory, no need to close them
-                pass
-
-        except (APIError, AuthenticationError, RAGCLIError) as e:
-            return self._handle_api_error(e)
-        except Exception as e:
-            return self._create_error_result(f"Failed to create collection with documents: {e!s}")
-
     def get_collection(self, collection_id: str, include_stats: bool = False) -> CommandResult:
         """Get collection details.
 
@@ -192,35 +130,6 @@ class CollectionCommands(BaseCommand):
             response = self.api_client.get(f"/api/collections/{collection_id}", params=params)
 
             return self._create_success_result(data=response, message="Collection details retrieved successfully")
-
-        except (APIError, AuthenticationError, RAGCLIError) as e:
-            return self._handle_api_error(e)
-
-    def get_collection_status(self, collection_id: str) -> CommandResult:
-        """Get collection processing status.
-
-        Args:
-            collection_id: Collection identifier
-
-        Returns:
-            CommandResult with collection status information
-        """
-        self._require_authentication()
-
-        try:
-            response = self.api_client.get(f"/api/collections/{collection_id}")
-
-            # Extract just the status information
-            status_data = {
-                "id": response.get("id"),
-                "status": response.get("status"),
-                "name": response.get("name"),
-                "message": response.get("message", ""),
-            }
-
-            return self._create_success_result(
-                data=status_data, message=f"Collection status: {status_data.get('status', 'unknown')}"
-            )
 
         except (APIError, AuthenticationError, RAGCLIError) as e:
             return self._handle_api_error(e)
@@ -306,66 +215,6 @@ class CollectionCommands(BaseCommand):
             response = self.api_client.post(f"/api/collections/{collection_id}/share", data=data)
 
             return self._create_success_result(data=response, message=f"Collection shared with {user_email}")
-
-        except (APIError, AuthenticationError, RAGCLIError) as e:
-            return self._handle_api_error(e)
-
-    def list_collection_shares(self, collection_id: str) -> CommandResult:
-        """List collection sharing permissions.
-
-        Args:
-            collection_id: Collection identifier
-
-        Returns:
-            CommandResult with sharing information
-        """
-        self._require_authentication()
-
-        try:
-            response = self.api_client.get(f"/api/collections/{collection_id}/shares")
-
-            return self._create_success_result(data=response, message="Collection sharing information retrieved")
-
-        except (APIError, AuthenticationError, RAGCLIError) as e:
-            return self._handle_api_error(e)
-
-    def update_collection_share(self, share_id: str, permission: str) -> CommandResult:
-        """Update collection sharing permission.
-
-        Args:
-            share_id: Share record identifier
-            permission: New permission level
-
-        Returns:
-            CommandResult with updated sharing data
-        """
-        self._require_authentication()
-
-        try:
-            data = {"permission": permission}
-
-            response = self.api_client.put(f"/api/collection-shares/{share_id}", data=data)
-
-            return self._create_success_result(data=response, message="Sharing permission updated successfully")
-
-        except (APIError, AuthenticationError, RAGCLIError) as e:
-            return self._handle_api_error(e)
-
-    def remove_collection_share(self, share_id: str) -> CommandResult:
-        """Remove collection sharing.
-
-        Args:
-            share_id: Share record identifier
-
-        Returns:
-            CommandResult with removal status
-        """
-        self._require_authentication()
-
-        try:
-            response = self.api_client.delete(f"/api/collection-shares/{share_id}")
-
-            return self._create_success_result(data=response, message="Collection sharing removed successfully")
 
         except (APIError, AuthenticationError, RAGCLIError) as e:
             return self._handle_api_error(e)
