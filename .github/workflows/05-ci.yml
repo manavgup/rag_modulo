@@ -1,15 +1,12 @@
 name: Main - Atomic Tests & Static Checks
 
-# Legacy main atomic verification (PR runs only for changes to this gate). Full unit tests run in 04-pytest.yml;
+# Main atomic verification. Runs on every PR to main so collection import
+# errors cannot land unnoticed. Full unit tests still run in 04-pytest.yml;
 # this workflow does not perform integration tests or build containers.
 
 on:
   pull_request:
     branches: [main]
-    paths:
-      - ".github/workflows/05-ci.yml"
-      - "scripts/check_ci_junit.py"
-      - "tests/unit/test_ci_truthfulness.py"
   push:
     branches: [main] # Only on merge to main
   workflow_dispatch: # Manual trigger

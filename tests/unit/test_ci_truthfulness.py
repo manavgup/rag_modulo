@@ -75,6 +75,16 @@ def test_job_summary_rejects_non_success(tmp_path: Path, required: str, outcome:
     assert subprocess.run(["bash", "-e", "-o", "pipefail", "-c", report], env=env, check=False).returncode != 0
 
 
+def test_atomic_workflow_runs_on_every_main_pull_request() -> None:
+    raw = WORKFLOW.read_text()
+    workflow = yaml.safe_load(raw)
+    trigger = workflow.get("on", workflow.get(True))
+    pull_request = trigger["pull_request"]
+    assert pull_request["branches"] == ["main"]
+    assert "paths" not in pull_request
+    assert "pytest tests/ -m atomic" in raw
+
+
 def test_required_tests_and_checks_do_not_suppress_exit_status() -> None:
     steps = {step.get("id"): step for step in load_steps("lint-and-unit")}
     for name in ("format", "lint", "atomic"):

@@ -99,6 +99,11 @@ jobs:
       - name: 📥 Install dependencies
         run: poetry install --with dev,test
 
+      # Collect every tests/ module, including unmarked integration files.
+      # 05-ci.yml uses the same collection surface; Unit Tests is a required PR check.
+      - name: Collect tests/ for import errors
+        run: poetry run pytest tests/ --collect-only -q --tb=short
+
       # 6️⃣ Run unit/atomic tests with coverage
       - name: 🧪 Run unit tests with coverage
         run: |
