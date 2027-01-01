@@ -1,0 +1,2 @@
+# Strict expected failures for the conversation service coverage PR.
+tests.unit.services.test_conversation_service_sqlite::test_get_messages_hides_unowned_and_missing_sessions #1092
