@@ -97,35 +97,6 @@ class SearchCommands(BaseCommand):
         except Exception as e:
             return self._handle_api_error(e)
 
-    def batch_search(self, collection_id: str, queries: list[str]) -> CommandResult:
-        """Execute multiple search queries in batch.
-
-        Args:
-            collection_id: Collection to search in
-            queries: List of search queries
-
-        Returns:
-            CommandResult with batch search results
-        """
-        self._require_authentication()
-
-        try:
-            data = {"collection_id": collection_id, "queries": queries}
-
-            response = self.api_client.post("/api/search/batch", data=data)
-
-            successful_queries = response.get("successful", 0)
-            failed_queries = response.get("failed", 0)
-
-            message = f"Processed {successful_queries} queries successfully"
-            if failed_queries > 0:
-                message += f" with {failed_queries} failures"
-
-            return self._create_success_result(data=response, message=message)
-
-        except Exception as e:
-            return self._handle_api_error(e)
-
     def semantic_search(
         self, collection_id: str, query: str, similarity_threshold: float = 0.7, max_results: int = 10
     ) -> CommandResult:
@@ -215,90 +186,6 @@ class SearchCommands(BaseCommand):
 
             return self._create_success_result(
                 data=response, message=f"Found {len(response.get('similar_documents', []))} similar documents"
-            )
-
-        except Exception as e:
-            return self._handle_api_error(e)
-
-    def get_search_history(self, limit: int = 20, collection_id: str | None = None) -> CommandResult:
-        """Get search history for the current user.
-
-        Args:
-            limit: Maximum number of searches to return
-            collection_id: Optional collection filter
-
-        Returns:
-            CommandResult with search history
-        """
-        self._require_authentication()
-
-        try:
-            from typing import Any
-
-            params: dict[str, Any] = {"limit": limit}
-            if collection_id:
-                params["collection_id"] = collection_id
-
-            response = self.api_client.get("/api/search/history", params=params)
-
-            return self._create_success_result(
-                data=response, message=f"Retrieved {len(response.get('searches', []))} search history items"
-            )
-
-        except Exception as e:
-            return self._handle_api_error(e)
-
-    def save_search(
-        self, query: str, collection_id: str, name: str | None = None, description: str | None = None
-    ) -> CommandResult:
-        """Save a search query for later use.
-
-        Args:
-            query: Search query to save
-            collection_id: Collection the search applies to
-            name: Optional name for the saved search
-            description: Optional description
-
-        Returns:
-            CommandResult with saved search data
-        """
-        self._require_authentication()
-
-        try:
-            data = {"query": query, "collection_id": collection_id}
-
-            if name:
-                data["name"] = name
-            if description:
-                data["description"] = description
-
-            response = self.api_client.post("/api/search/saved-searches", data=data)
-
-            return self._create_success_result(data=response, message="Search saved successfully")
-
-        except Exception as e:
-            return self._handle_api_error(e)
-
-    def list_saved_searches(self, collection_id: str | None = None) -> CommandResult:
-        """List saved searches for the current user.
-
-        Args:
-            collection_id: Optional collection filter
-
-        Returns:
-            CommandResult with saved searches
-        """
-        self._require_authentication()
-
-        try:
-            params = {}
-            if collection_id:
-                params["collection_id"] = collection_id
-
-            response = self.api_client.get("/api/search/saved-searches", params=params)
-
-            return self._create_success_result(
-                data=response, message=f"Retrieved {len(response.get('saved_searches', []))} saved searches"
             )
 
         except Exception as e:

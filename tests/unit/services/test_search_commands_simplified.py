@@ -184,18 +184,9 @@ class TestSearchCommandsSimplified:
         assert result.success is False
         assert "No default pipeline found for user" in str(result.message) or "error" in result.message.lower()
 
-    def test_batch_search_method_signature_update(self, search_commands):
-        """Test that batch_search method signature is updated to remove pipeline_id."""
-        # This test will fail until batch_search is updated
-        import inspect
-
-        sig = inspect.signature(search_commands.batch_search)
-        params = list(sig.parameters.keys())
-
-        # Should have collection_id and queries, but not pipeline_id
-        assert "collection_id" in params
-        assert "queries" in params
-        assert "pipeline_id" not in params
+    def test_batch_search_method_is_deleted(self, search_commands):
+        """batch_search is undispatched and the spec says search batch is not implemented."""
+        assert not hasattr(search_commands, "batch_search")
 
     def test_query_maintains_config_metadata_support(self, search_commands, mock_api_client, sample_user_response):
         """Test that config_metadata is properly passed to backend."""
