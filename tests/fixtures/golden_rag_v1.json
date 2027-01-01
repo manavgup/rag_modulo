@@ -1,0 +1,429 @@
+{
+  "version": 1,
+  "description": "Synthetic, fixed-source short-answer benchmark. All entities and numbers are invented; pages represent intended one-page-per-source PDF layout. Pipe-delimited rows represent inventory table cells. Accepted answers are intentionally exact; no open-ended semantic scoring or real-provider correctness claim.",
+  "documents": [
+    {
+      "key": "atlas_2024",
+      "title": "Atlas Transit 2024 Annual Report",
+      "filename": "atlas-transit-2024.pdf",
+      "pages": [
+        {
+          "number": 1,
+          "text": "Atlas Transit reported fiscal 2024 revenue of CAD 47.2 million. Fiscal 2024 operating expenses were CAD 38.6 million. The fiscal year ended on March 31, 2024."
+        },
+        {
+          "number": 2,
+          "text": "Fiscal 2024 ridership was 6.4 million journeys. The central station opened on September 12, 2024. Atlas Transit purchased 18 electric buses during fiscal 2024."
+        }
+      ]
+    },
+    {
+      "key": "atlas_2023",
+      "title": "Atlas Transit 2023 Annual Report",
+      "filename": "atlas-transit-2023.pdf",
+      "pages": [
+        {
+          "number": 1,
+          "text": "Atlas Transit reported fiscal 2023 revenue of CAD 39.8 million. Fiscal 2023 operating expenses were CAD 34.1 million. The fiscal year ended on March 31, 2023."
+        },
+        {
+          "number": 2,
+          "text": "Fiscal 2023 ridership was 5.1 million journeys. Atlas Transit purchased 12 electric buses during fiscal 2023."
+        }
+      ]
+    },
+    {
+      "key": "cedar_policy",
+      "title": "Cedar Services Operations Handbook",
+      "filename": "cedar-services-operations.pdf",
+      "pages": [
+        {
+          "number": 1,
+          "text": "Cedar Services issues visitor passes valid for 8 hours. The support desk opens at 08:30 local time. Safety incidents must be reported within 24 hours."
+        },
+        {
+          "number": 2,
+          "text": "The maximum approved remote-work period is 10 business days. Expense claims are due within 30 calendar days. The equipment return location is the Birch Depot."
+        }
+      ]
+    },
+    {
+      "key": "harbor_inventory",
+      "title": "Harbor Lab Inventory Sheet",
+      "filename": "harbor-lab-inventory.pdf",
+      "pages": [
+        {
+          "number": 1,
+          "text": "Inventory as of June 30, 2024. Item | Units | Location\nMicroscope | 7 | Room A\nCentrifuge | 3 | Room B\nSpectrometer | 11 | Room C"
+        },
+        {
+          "number": 2,
+          "text": "Inventory as of June 30, 2023. Item | Units | Location\nMicroscope | 5 | Room D\nCentrifuge | 2 | Room B\nSpectrometer | 9 | Room E"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "atlas-revenue-2024",
+      "question": "What was Atlas Transit fiscal 2024 revenue? Give only the amount and currency.",
+      "kind": "answerable",
+      "accepted_answers": [
+        "CAD 47.2 million"
+      ],
+      "evidence": [
+        {
+          "document": "atlas_2024",
+          "page_number": 1,
+          "quote": "Atlas Transit reported fiscal 2024 revenue of CAD 47.2 million."
+        }
+      ]
+    },
+    {
+      "id": "atlas-revenue-2023",
+      "question": "What was Atlas Transit fiscal 2023 revenue? Give only the amount and currency.",
+      "kind": "answerable",
+      "accepted_answers": [
+        "CAD 39.8 million"
+      ],
+      "evidence": [
+        {
+          "document": "atlas_2023",
+          "page_number": 1,
+          "quote": "Atlas Transit reported fiscal 2023 revenue of CAD 39.8 million."
+        }
+      ]
+    },
+    {
+      "id": "atlas-expenses-2024",
+      "question": "What were Atlas Transit's fiscal 2024 operating expenses? Give only the amount and currency.",
+      "kind": "answerable",
+      "accepted_answers": [
+        "CAD 38.6 million"
+      ],
+      "evidence": [
+        {
+          "document": "atlas_2024",
+          "page_number": 1,
+          "quote": "Fiscal 2024 operating expenses were CAD 38.6 million."
+        }
+      ]
+    },
+    {
+      "id": "atlas-expenses-2023",
+      "question": "What were Atlas Transit's fiscal 2023 operating expenses? Give only the amount and currency.",
+      "kind": "answerable",
+      "accepted_answers": [
+        "CAD 34.1 million"
+      ],
+      "evidence": [
+        {
+          "document": "atlas_2023",
+          "page_number": 1,
+          "quote": "Fiscal 2023 operating expenses were CAD 34.1 million."
+        }
+      ]
+    },
+    {
+      "id": "atlas-year-end",
+      "question": "On what date did Atlas Transit's fiscal 2024 year end? Give only the date.",
+      "kind": "answerable",
+      "accepted_answers": [
+        "March 31, 2024"
+      ],
+      "evidence": [
+        {
+          "document": "atlas_2024",
+          "page_number": 1,
+          "quote": "The fiscal year ended on March 31, 2024."
+        }
+      ]
+    },
+    {
+      "id": "atlas-ridership-2024",
+      "question": "How many journeys did Atlas Transit record in fiscal 2024?",
+      "kind": "answerable",
+      "accepted_answers": [
+        "6.4 million journeys"
+      ],
+      "evidence": [
+        {
+          "document": "atlas_2024",
+          "page_number": 2,
+          "quote": "Fiscal 2024 ridership was 6.4 million journeys."
+        }
+      ]
+    },
+    {
+      "id": "atlas-ridership-2023",
+      "question": "How many journeys did Atlas Transit record in fiscal 2023?",
+      "kind": "answerable",
+      "accepted_answers": [
+        "5.1 million journeys"
+      ],
+      "evidence": [
+        {
+          "document": "atlas_2023",
+          "page_number": 2,
+          "quote": "Fiscal 2023 ridership was 5.1 million journeys."
+        }
+      ]
+    },
+    {
+      "id": "atlas-station-open",
+      "question": "When did Atlas Transit's central station open? Give only the date.",
+      "kind": "answerable",
+      "accepted_answers": [
+        "September 12, 2024"
+      ],
+      "evidence": [
+        {
+          "document": "atlas_2024",
+          "page_number": 2,
+          "quote": "The central station opened on September 12, 2024."
+        }
+      ]
+    },
+    {
+      "id": "atlas-buses-2024",
+      "question": "How many electric buses did Atlas Transit purchase in fiscal 2024?",
+      "kind": "answerable",
+      "accepted_answers": [
+        "18 electric buses"
+      ],
+      "evidence": [
+        {
+          "document": "atlas_2024",
+          "page_number": 2,
+          "quote": "Atlas Transit purchased 18 electric buses during fiscal 2024."
+        }
+      ]
+    },
+    {
+      "id": "atlas-buses-comparison",
+      "question": "How many electric buses did Atlas Transit purchase in fiscal 2023 and fiscal 2024? Answer as '2023: N; 2024: N'.",
+      "kind": "answerable",
+      "accepted_answers": [
+        "2023: 12; 2024: 18"
+      ],
+      "evidence": [
+        {
+          "document": "atlas_2023",
+          "page_number": 2,
+          "quote": "Atlas Transit purchased 12 electric buses during fiscal 2023."
+        },
+        {
+          "document": "atlas_2024",
+          "page_number": 2,
+          "quote": "Atlas Transit purchased 18 electric buses during fiscal 2024."
+        }
+      ]
+    },
+    {
+      "id": "cedar-pass",
+      "question": "How long is a Cedar Services visitor pass valid?",
+      "kind": "answerable",
+      "accepted_answers": [
+        "8 hours"
+      ],
+      "evidence": [
+        {
+          "document": "cedar_policy",
+          "page_number": 1,
+          "quote": "Cedar Services issues visitor passes valid for 8 hours."
+        }
+      ]
+    },
+    {
+      "id": "cedar-hours",
+      "question": "When does Cedar Services' support desk open? Give the local time.",
+      "kind": "answerable",
+      "accepted_answers": [
+        "08:30 local time"
+      ],
+      "evidence": [
+        {
+          "document": "cedar_policy",
+          "page_number": 1,
+          "quote": "The support desk opens at 08:30 local time."
+        }
+      ]
+    },
+    {
+      "id": "cedar-safety",
+      "question": "Within what time must Cedar Services safety incidents be reported?",
+      "kind": "answerable",
+      "accepted_answers": [
+        "24 hours"
+      ],
+      "evidence": [
+        {
+          "document": "cedar_policy",
+          "page_number": 1,
+          "quote": "Safety incidents must be reported within 24 hours."
+        }
+      ]
+    },
+    {
+      "id": "cedar-remote",
+      "question": "What is Cedar Services' maximum approved remote-work period?",
+      "kind": "answerable",
+      "accepted_answers": [
+        "10 business days"
+      ],
+      "evidence": [
+        {
+          "document": "cedar_policy",
+          "page_number": 2,
+          "quote": "The maximum approved remote-work period is 10 business days."
+        }
+      ]
+    },
+    {
+      "id": "cedar-expenses",
+      "question": "Within what period are Cedar Services expense claims due?",
+      "kind": "answerable",
+      "accepted_answers": [
+        "30 calendar days"
+      ],
+      "evidence": [
+        {
+          "document": "cedar_policy",
+          "page_number": 2,
+          "quote": "Expense claims are due within 30 calendar days."
+        }
+      ]
+    },
+    {
+      "id": "cedar-equipment",
+      "question": "Where does Cedar Services require equipment returns?",
+      "kind": "answerable",
+      "accepted_answers": [
+        "Birch Depot"
+      ],
+      "evidence": [
+        {
+          "document": "cedar_policy",
+          "page_number": 2,
+          "quote": "The equipment return location is the Birch Depot."
+        }
+      ]
+    },
+    {
+      "id": "harbor-microscopes-2024",
+      "question": "How many microscopes were in Harbor Lab inventory as of June 30, 2024?",
+      "kind": "answerable",
+      "accepted_answers": [
+        "7 microscopes"
+      ],
+      "evidence": [
+        {
+          "document": "harbor_inventory",
+          "page_number": 1,
+          "quote": "Microscope | 7 | Room A"
+        }
+      ]
+    },
+    {
+      "id": "harbor-centrifuges-2024",
+      "question": "How many centrifuges were in Harbor Lab inventory as of June 30, 2024?",
+      "kind": "answerable",
+      "accepted_answers": [
+        "3 centrifuges"
+      ],
+      "evidence": [
+        {
+          "document": "harbor_inventory",
+          "page_number": 1,
+          "quote": "Centrifuge | 3 | Room B"
+        }
+      ]
+    },
+    {
+      "id": "harbor-spectrometer-location",
+      "question": "Where were spectrometers located in Harbor Lab as of June 30, 2024?",
+      "kind": "answerable",
+      "accepted_answers": [
+        "Room C"
+      ],
+      "evidence": [
+        {
+          "document": "harbor_inventory",
+          "page_number": 1,
+          "quote": "Spectrometer | 11 | Room C"
+        }
+      ]
+    },
+    {
+      "id": "harbor-microscopes-2023",
+      "question": "How many microscopes were in Harbor Lab inventory as of June 30, 2023?",
+      "kind": "answerable",
+      "accepted_answers": [
+        "5 microscopes"
+      ],
+      "evidence": [
+        {
+          "document": "harbor_inventory",
+          "page_number": 2,
+          "quote": "Microscope | 5 | Room D"
+        }
+      ]
+    },
+    {
+      "id": "harbor-spectrometers-comparison",
+      "question": "How many Harbor Lab spectrometers were in inventory as of June 30 in 2023 and 2024? Answer as '2023: N; 2024: N'.",
+      "kind": "answerable",
+      "accepted_answers": [
+        "2023: 9; 2024: 11"
+      ],
+      "evidence": [
+        {
+          "document": "harbor_inventory",
+          "page_number": 2,
+          "quote": "Spectrometer | 9 | Room E"
+        },
+        {
+          "document": "harbor_inventory",
+          "page_number": 1,
+          "quote": "Spectrometer | 11 | Room C"
+        }
+      ]
+    },
+    {
+      "id": "unknown-atlas-revenue",
+      "question": "What was Atlas Transit's fiscal 2025 revenue?",
+      "kind": "unanswerable",
+      "accepted_answers": [
+        "The provided documents do not contain enough information to answer."
+      ],
+      "evidence": []
+    },
+    {
+      "id": "unknown-cedar-ceo",
+      "question": "Who is the Cedar Services CEO?",
+      "kind": "unanswerable",
+      "accepted_answers": [
+        "The provided documents do not contain enough information to answer."
+      ],
+      "evidence": []
+    },
+    {
+      "id": "unknown-harbor-location",
+      "question": "Where were Harbor Lab microscopes located as of June 30, 2025?",
+      "kind": "unanswerable",
+      "accepted_answers": [
+        "The provided documents do not contain enough information to answer."
+      ],
+      "evidence": []
+    },
+    {
+      "id": "unknown-cross-company",
+      "question": "How many electric buses did Cedar Services purchase in fiscal 2024?",
+      "kind": "unanswerable",
+      "accepted_answers": [
+        "The provided documents do not contain enough information to answer."
+      ],
+      "evidence": []
+    }
+  ]
+}
