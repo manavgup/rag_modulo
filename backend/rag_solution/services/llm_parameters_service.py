@@ -42,6 +42,9 @@ class LLMParametersService:
             LLMParametersOutput: Created parameters
         """
         created = self.repository.create(parameters)
+        from rag_solution.services.user_search_config_store import invalidate_user_search_config
+
+        invalidate_user_search_config(parameters.user_id, self.repository.db)
         return self._to_output(created)
 
     def get_parameters(self, parameter_id: UUID4) -> LLMParametersOutput | None:
@@ -93,6 +96,9 @@ class LLMParametersService:
             NotFoundException: If parameters not found
         """
         updated = self.repository.update(parameter_id, parameters)
+        from rag_solution.services.user_search_config_store import invalidate_user_search_config
+
+        invalidate_user_search_config(parameters.user_id, self.repository.db)
         return self._to_output(updated)
 
     def delete_parameters(self, parameter_id: UUID4) -> None:
@@ -104,7 +110,11 @@ class LLMParametersService:
         Raises:
             NotFoundException: If parameters not found
         """
+        existing = self.repository.get_parameters(parameter_id)
         self.repository.delete(parameter_id)
+        from rag_solution.services.user_search_config_store import invalidate_user_search_config
+
+        invalidate_user_search_config(existing.user_id, self.repository.db)
 
     def set_default_parameters(self, parameter_id: UUID4) -> LLMParametersOutput:
         """Set specific parameters as default for the user.
@@ -134,6 +144,9 @@ class LLMParametersService:
         update_params.is_default = True
 
         updated = self.repository.update(parameter_id, update_params)
+        from rag_solution.services.user_search_config_store import invalidate_user_search_config
+
+        invalidate_user_search_config(existing_params.user_id, self.repository.db)
         return self._to_output(updated)
 
     def initialize_default_parameters(self, user_id: UUID4) -> LLMParametersOutput:

@@ -149,6 +149,10 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
             factory.cleanup_all()
             logger.info("Cleared cached provider instances")
 
+            from rag_solution.services.user_search_config_store import get_user_search_config_store
+
+            get_user_search_config_store()
+
             system_init_service = SystemInitializationService(db, settings)
             providers = system_init_service.initialize_providers(raise_on_error=True)
             logger.info("Initialized providers: %s", ", ".join(p.name for p in providers))

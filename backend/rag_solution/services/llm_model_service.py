@@ -44,7 +44,11 @@ class LLMModelService:
         """Create a new model."""
         try:
             self._validate_model_input(model_input)
-            return self.repository.create_model(model_input)
+            created = self.repository.create_model(model_input)
+            from rag_solution.services.user_search_config_store import invalidate_all_search_config
+
+            invalidate_all_search_config(self.session)
+            return created
         except (ModelValidationError, ModelConfigError):
             raise
         except Exception as e:
@@ -112,6 +116,11 @@ class LLMModelService:
 
     def get_models_by_provider(self, provider_id: UUID4) -> list[LLMModelOutput]:
         """Get all models for a provider."""
+        from rag_solution.services.user_search_config_store import current_user_search_config
+
+        bound = current_user_search_config()
+        if bound is not None and bound.provider.id == provider_id:
+            return list(bound.models)
         try:
             return self.repository.get_models_by_provider(provider_id)
         except Exception as e:
@@ -143,7 +152,11 @@ class LLMModelService:
             No duplicate fetching or manual field construction needed.
         """
         try:
-            return self.repository.update_model(model_id, updates)
+            updated = self.repository.update_model(model_id, updates)
+            from rag_solution.services.user_search_config_store import invalidate_all_search_config
+
+            invalidate_all_search_config(self.session)
+            return updated
         except Exception as e:
             raise LLMProviderError(provider=str(model_id), error_type="model_update", message=str(e)) from e
 
@@ -151,6 +164,9 @@ class LLMModelService:
         """Soft delete a model."""
         try:
             self.repository.delete_model(model_id)
+            from rag_solution.services.user_search_config_store import invalidate_all_search_config
+
+            invalidate_all_search_config(self.session)
             return True
         except Exception as e:
             logger.error(f"Error deleting model {model_id}: {e}")

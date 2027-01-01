@@ -210,5 +210,8 @@ class UserService:
             preferred_provider_id=provider_id,
         )
         user = self.user_repository.update(user_id, user_update)
+        from rag_solution.services.user_search_config_store import invalidate_user_search_config
+
+        invalidate_user_search_config(user_id, self.db)
         logger.info("User %s preferred provider updated successfully", user_id)
         return user

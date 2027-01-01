@@ -396,12 +396,10 @@ class PipelineService:
         Returns:
             Optional[PipelineConfigOutput]: Default pipeline configuration if found
         """
-        try:
-            return self.pipeline_repository.get_user_default(user_id)
-        except Exception as e:  # pylint: disable=broad-exception-caught
-            # Justification: Return None as fallback for any failure when fetching default pipeline
-            logger.error("Failed to get default pipeline: %s", e)
-            return None
+        from rag_solution.services.user_search_config_store import get_user_search_config_store
+
+        config = get_user_search_config_store().get(user_id, db=self.db)
+        return None if config is None else config.pipeline
 
     def initialize_user_pipeline(self, user_id: UUID4, provider_id: UUID4) -> PipelineConfigOutput:
         """Initialize default pipeline for a new user.
@@ -448,7 +446,11 @@ class PipelineService:
         if not self.llm_provider_service.get_provider_by_id(config_input.provider_id):
             raise ValidationError("Invalid provider ID")
 
-        return self.pipeline_repository.create(config_input)
+        created = self.pipeline_repository.create(config_input)
+        from rag_solution.services.user_search_config_store import invalidate_user_search_config
+
+        invalidate_user_search_config(created.user_id, self.db)
+        return created
 
     def update_pipeline(self, pipeline_id: UUID4, config_input: PipelineConfigInput) -> PipelineConfigOutput:
         """Update an existing pipeline configuration."""
@@ -462,6 +464,9 @@ class PipelineService:
 
         # Update the pipeline
         updated_pipeline = self.pipeline_repository.update(pipeline_id, config_input)
+        from rag_solution.services.user_search_config_store import invalidate_user_search_config
+
+        invalidate_user_search_config(updated_pipeline.user_id, self.db)
         return PipelineConfigOutput.model_validate(updated_pipeline)
 
     def delete_pipeline(self, pipeline_id: UUID4) -> bool:
@@ -470,7 +475,11 @@ class PipelineService:
         if not pipeline:
             raise NotFoundError(resource_id=str(pipeline_id), resource_type="PipelineConfig")
 
-        return self.pipeline_repository.delete(pipeline_id)
+        deleted = self.pipeline_repository.delete(pipeline_id)
+        from rag_solution.services.user_search_config_store import invalidate_user_search_config
+
+        invalidate_user_search_config(pipeline.user_id, self.db)
+        return deleted
 
     def validate_pipeline(self, pipeline_id: UUID4) -> PipelineResult:
         """Validate pipeline configuration."""
@@ -555,7 +564,11 @@ class PipelineService:
         update_data["is_default"] = True  # Override the is_default field
 
         # Update using input schema
-        return self.pipeline_repository.update(pipeline_id, PipelineConfigInput(**update_data))
+        updated = self.pipeline_repository.update(pipeline_id, PipelineConfigInput(**update_data))
+        from rag_solution.services.user_search_config_store import invalidate_user_search_config
+
+        invalidate_user_search_config(updated.user_id, self.db)
+        return updated
 
     def _prepare_query(self, query: str) -> str:
         """Sanitize and prepare query for execution."""
@@ -581,64 +594,59 @@ class PipelineService:
             ConfigurationError: If validation fails
         """
         logger.info("**** Validating configuration for user_id: %s", user_id)
-        # Get pipeline configuration
-        pipeline_config = self.pipeline_repository.get_by_id(pipeline_id)
-        if not pipeline_config:
-            raise NotFoundError(resource_type="PipelineConfig", resource_id=str(pipeline_id))
+        from rag_solution.services.user_search_config_store import (
+            bind_user_search_config,
+            get_user_search_config_store,
+        )
 
-        llm_parameters = self.llm_parameters_service.get_latest_or_default_parameters(user_id)
-        if not llm_parameters:
-            raise ConfigurationError("llm_parameters", "No default LLM parameters found")
-
-        provider_output = self.llm_provider_service.get_provider_by_id(pipeline_config.provider_id)
-        if not provider_output:
-            raise NotFoundError(
-                resource_type="LLMProvider",
-                resource_id=str(pipeline_config.provider_id),
-            )
-
-        if self._provider_factory is None:
-            self._provider_factory = LLMProviderFactory(self.db, self.settings)
-        provider = self._provider_factory.get_provider(provider_output.name)
-        if not provider:
-            raise ConfigurationError("llm_provider", "Failed to initialize LLM provider")
-
-        return (pipeline_config, llm_parameters.to_input(), provider)
-
-    def bind_search_config(self, context: "SearchContext") -> None:
-        """Load pipeline, provider, parameters, and RAG template once onto the search context."""
-        if context.pipeline_id is None:
-            default_pipeline = self.get_default_pipeline(context.user_id)
-            if default_pipeline is None:
-                default_provider = self.llm_provider_service.get_user_provider(context.user_id)
-                if not default_provider:
-                    raise ConfigurationError("llm_provider", "No LLM provider available for pipeline creation")
-                default_pipeline = self.initialize_user_pipeline(context.user_id, default_provider.id)
-            context.pipeline_config = default_pipeline
-            context.pipeline_id = default_pipeline.id
-
-        pipeline_config = context.pipeline_config
-        if pipeline_config is None:
-            pipeline_config = self.pipeline_repository.get_by_id(context.pipeline_id)
-            context.pipeline_config = pipeline_config
-
-        llm_parameters = self.llm_parameters_service.get_latest_or_default_parameters(context.user_id)
-        if not llm_parameters:
-            raise ConfigurationError("llm_parameters", "No default LLM parameters found")
-
-        provider_name = pipeline_config.provider.name if pipeline_config.provider else None
-        if provider_name is None:
+        config = get_user_search_config_store().get(user_id, db=self.db)
+        bind_user_search_config(config)
+        if config is None:
+            pipeline_config = self.pipeline_repository.get_by_id(pipeline_id)
+            if not pipeline_config:
+                raise NotFoundError(resource_type="PipelineConfig", resource_id=str(pipeline_id))
+            llm_parameters = self.llm_parameters_service.get_latest_or_default_parameters(user_id)
+            if not llm_parameters:
+                raise ConfigurationError("llm_parameters", "No default LLM parameters found")
             provider_output = self.llm_provider_service.get_provider_by_id(pipeline_config.provider_id)
             if not provider_output:
                 raise NotFoundError(resource_type="LLMProvider", resource_id=str(pipeline_config.provider_id))
             provider_name = provider_output.name
+            parameters = llm_parameters.to_input()
+        else:
+            pipeline_config = config.pipeline
+            if pipeline_config.id != pipeline_id:
+                loaded = self.pipeline_repository.get_by_id(pipeline_id)
+                if not loaded:
+                    raise NotFoundError(resource_type="PipelineConfig", resource_id=str(pipeline_id))
+                pipeline_config = loaded
+            provider_name = config.provider.name
+            parameters = config.parameters.to_input()
+
         if self._provider_factory is None:
             self._provider_factory = LLMProviderFactory(self.db, self.settings)
         provider = self._provider_factory.get_provider(provider_name)
-        rag_template, _ = self._get_templates(context.user_id)
-        context.llm_parameters = llm_parameters.to_input()
-        context.llm_provider = provider
-        context.rag_template = rag_template
+        if not provider:
+            raise ConfigurationError("llm_provider", "Failed to initialize LLM provider")
+
+        return (pipeline_config, parameters, provider)
+
+    def bind_search_config(self, context: "SearchContext") -> None:
+        """Load pipeline, provider, parameters, and RAG template once onto the search context."""
+        from rag_solution.services.user_search_config_store import (
+            bind_user_search_config,
+            get_user_search_config_store,
+        )
+
+        config = get_user_search_config_store().get(context.user_id, db=self.db)
+        bind_user_search_config(config)
+        context.pipeline_config = config.pipeline
+        context.pipeline_id = config.pipeline.id
+        if self._provider_factory is None:
+            self._provider_factory = LLMProviderFactory(self.db, self.settings)
+        context.llm_parameters = config.parameters.to_input()
+        context.llm_provider = self._provider_factory.get_provider(config.provider.name)
+        context.rag_template = config.rag_template
 
     def _get_templates(self, user_id: UUID4) -> tuple[PromptTemplateOutput, PromptTemplateOutput | None]:
         """

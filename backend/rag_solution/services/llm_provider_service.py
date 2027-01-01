@@ -46,6 +46,9 @@ class LLMProviderService:
         try:
             self._validate_provider_input(provider_input)
             provider = self.repository.create_provider(provider_input)
+            from rag_solution.services.user_search_config_store import invalidate_all_search_config
+
+            invalidate_all_search_config(self.session)
             return LLMProviderOutput.model_validate(provider)
         except Exception as e:
             raise LLMProviderError(provider=provider_input.name, error_type="creation", message=str(e)) from e
@@ -84,6 +87,9 @@ class LLMProviderService:
         """
         try:
             provider = self.repository.update_provider(provider_id, updates)
+            from rag_solution.services.user_search_config_store import invalidate_all_search_config
+
+            invalidate_all_search_config(self.session)
             return LLMProviderOutput.model_validate(provider)
         except Exception as e:
             raise LLMProviderError(provider=str(provider_id), error_type="update", message=str(e)) from e
@@ -92,6 +98,9 @@ class LLMProviderService:
         """Soft delete a provider."""
         try:
             self.repository.delete_provider(provider_id)
+            from rag_solution.services.user_search_config_store import invalidate_all_search_config
+
+            invalidate_all_search_config(self.session)
             return True
         except Exception as e:
             logger.error(f"Error deleting provider {provider_id}: {e}")

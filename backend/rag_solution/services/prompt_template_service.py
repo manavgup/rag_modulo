@@ -29,6 +29,9 @@ class PromptTemplateService:
     def create_template(self, template: PromptTemplateInput) -> PromptTemplateOutput:
         try:
             prompt_template = self.repository.create_template(template)
+            from rag_solution.services.user_search_config_store import invalidate_user_search_config
+
+            invalidate_user_search_config(prompt_template.user_id, self.repository.db)
             return PromptTemplateOutput.model_validate(prompt_template)
         except Exception as e:
             raise ValidationError(f"Failed to create template: {e!s}") from e
@@ -127,6 +130,9 @@ class PromptTemplateService:
     def delete_template(self, user_id: UUID4, template_id: UUID4) -> bool:
         try:
             self.repository.delete_user_template(user_id, template_id)
+            from rag_solution.services.user_search_config_store import invalidate_user_search_config
+
+            invalidate_user_search_config(user_id, self.repository.db)
             return True
         except Exception as e:
             raise ValidationError(f"Failed to delete template: {e!s}") from e
@@ -146,6 +152,9 @@ class PromptTemplateService:
         """
         try:
             updated_template = self.repository.update(template_id, template_input.model_dump(exclude_unset=True))
+            from rag_solution.services.user_search_config_store import invalidate_user_search_config
+
+            invalidate_user_search_config(updated_template.user_id, self.repository.db)
             return PromptTemplateOutput.model_validate(updated_template)
         except Exception as e:
             raise ValidationError(f"Failed to update template: {e!s}") from e
@@ -175,6 +184,9 @@ class PromptTemplateService:
 
             # Set this template as default
             updated_template = self.repository.update(template_id, {"is_default": True})
+            from rag_solution.services.user_search_config_store import invalidate_user_search_config
+
+            invalidate_user_search_config(updated_template.user_id, self.repository.db)
             return PromptTemplateOutput.model_validate(updated_template)
         except Exception as e:
             raise ValidationError(f"Failed to set default template: {e!s}") from e
