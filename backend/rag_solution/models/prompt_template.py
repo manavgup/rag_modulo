@@ -30,7 +30,7 @@ class PromptTemplate(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False, unique=False)
     __table_args__ = (UniqueConstraint("name", "user_id", name="uix_name_user"),)
     template_type: Mapped[PromptTemplateType] = mapped_column(
-        SQLAlchemyEnum(PromptTemplateType, name="prompttemplatetype", create_type=False), nullable=False
+        SQLAlchemyEnum(PromptTemplateType, name="prompttemplatetype"), nullable=False
     )
     system_prompt: Mapped[str | None] = mapped_column(
         Text, nullable=True, server_default="You are a helpful AI assistant."

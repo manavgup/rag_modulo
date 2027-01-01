@@ -39,7 +39,7 @@ class Collection(Base):  # pylint: disable=too-few-public-methods
         String, nullable=False
     )  # Name of the collection in the vector database (e.g., Milvus)
     status: Mapped[CollectionStatus] = mapped_column(
-        Enum(CollectionStatus, name="collectionstatus", create_type=False), default=CollectionStatus.CREATED
+        Enum(CollectionStatus, name="collectionstatus"), default=CollectionStatus.CREATED
     )
 
     # 🟢 Flags
