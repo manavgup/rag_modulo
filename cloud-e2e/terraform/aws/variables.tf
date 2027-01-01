@@ -42,3 +42,13 @@ variable "runner_cidr" {
   type        = string
   default     = "127.0.0.1/32"
 }
+
+variable "shutdown_minutes" {
+  description = "Independent EC2 shutdown from boot, zero disables (legacy workflow)"
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.shutdown_minutes == 0 || (var.shutdown_minutes >= 60 && var.shutdown_minutes <= 180 && floor(var.shutdown_minutes) == var.shutdown_minutes)
+    error_message = "shutdown_minutes must be zero or an integer from 60 to 180"
+  }
+}
