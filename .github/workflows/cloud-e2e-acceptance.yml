@@ -3,6 +3,10 @@ name: Cloud E2E Acceptance
 on:
   workflow_dispatch:
     inputs:
+      candidate_sha:
+        description: "AWS-only exact-source pilot: full reviewed candidate commit SHA (blank = original workflow)"
+        type: string
+        default: ""
       skip_aws:
         description: "Skip AWS E2E (debugging only)"
         type: boolean
@@ -38,11 +42,104 @@ env:
   BUDGET_USD: "5"
 
 jobs:
+  candidate-images:
+    name: Build exact candidate images (no cloud credentials)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_sha != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      lock_sha: ${{ steps.source.outputs.lock_sha }}
+      backend_image: ghcr.io/manavgup/rag_modulo/backend@${{ steps.backend.outputs.digest }}
+      frontend_image: ghcr.io/manavgup/rag_modulo/frontend@${{ steps.frontend.outputs.digest }}
+    steps:
+      - name: Validate pilot parameters
+        env:
+          REQUESTED_SHA: ${{ inputs.candidate_sha }}
+          SKIP_AWS: ${{ inputs.skip_aws }}
+        run: |
+          set -euo pipefail
+          [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$SKIP_AWS" != true
+      - name: Checkout candidate source (not deployment harness)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          path: candidate
+          persist-credentials: false
+      - name: Verify exact candidate source
+        id: source
+        working-directory: candidate
+        env:
+          REQUESTED_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          SHA=$(git rev-parse HEAD)
+          test "$SHA" = "$REQUESTED_SHA"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "lock_sha=$(sha256sum poetry.lock | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Configure Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Log in to GHCR (verification tags only)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish exact candidate frontend
+        id: frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./candidate/frontend
+          file: ./candidate/frontend/Dockerfile.frontend
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/manavgup/rag_modulo/frontend:verification-${{ github.run_id }}-${{ github.run_attempt }}
+          labels: org.opencontainers.image.revision=${{ steps.source.outputs.sha }}
+          cache-from: type=gha,scope=verification-frontend
+          cache-to: type=gha,scope=verification-frontend,mode=max
+      - name: Build and publish exact candidate backend
+        id: backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./candidate
+          file: ./candidate/backend/Dockerfile.backend
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/manavgup/rag_modulo/backend:verification-${{ github.run_id }}-${{ github.run_attempt }}
+          labels: org.opencontainers.image.revision=${{ steps.source.outputs.sha }}
+          cache-from: type=gha,scope=verification-backend
+          cache-to: type=gha,scope=verification-backend,mode=max
+      - name: Record immutable candidate manifest
+        env:
+          SHA: ${{ steps.source.outputs.sha }}
+          LOCK_SHA: ${{ steps.source.outputs.lock_sha }}
+          BACKEND_DIGEST: ${{ steps.backend.outputs.digest }}
+          FRONTEND_DIGEST: ${{ steps.frontend.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$BACKEND_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$FRONTEND_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          jq -n --arg sha "$SHA" --arg lock "$LOCK_SHA" \
+            --arg backend "ghcr.io/manavgup/rag_modulo/backend@$BACKEND_DIGEST" \
+            --arg frontend "ghcr.io/manavgup/rag_modulo/frontend@$FRONTEND_DIGEST" \
+            '{candidate_sha:$sha,lock_sha256:$lock,backend_image:$backend,frontend_image:$frontend}' | tee candidate-images.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-images-${{ github.run_id }}
+          path: candidate-images.json
+          if-no-files-found: error
+          retention-days: 30
+
   aws-e2e:
     name: AWS E2E
-    if: ${{ !inputs.skip_aws }}
+    needs: candidate-images
+    if: ${{ always() && !cancelled() && !inputs.skip_aws && (inputs.candidate_sha == '' || needs.candidate-images.result == 'success') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: ${{ inputs.candidate_sha != '' && 180 || 300 }}
     environment: rag-cloud-e2e
     permissions:
       id-token: write
@@ -51,6 +148,8 @@ jobs:
       AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID || '963649716063' }}
       AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN || 'arn:aws:iam::963649716063:role/rag-modulo-github-e2e' }}
       AWS_TFSTATE_BUCKET: ${{ vars.AWS_TFSTATE_BUCKET || 'rag-modulo-tfstate-963649716063' }}
+      AWS_TTL_HOURS: ${{ inputs.candidate_sha != '' && '3' || '5' }}
+      AWS_SHUTDOWN_MINUTES: ${{ inputs.candidate_sha != '' && '150' || '0' }}
     outputs:
       status: ${{ steps.summary.outputs.status }}
       evidence_artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -59,6 +158,29 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Verify reviewed candidate build handoff before AWS authentication
+        if: ${{ inputs.candidate_sha != '' }}
+        env:
+          REQUESTED_SHA: ${{ inputs.candidate_sha }}
+          BUILT_SHA: ${{ needs.candidate-images.outputs.sha }}
+          LOCK_SHA: ${{ needs.candidate-images.outputs.lock_sha }}
+          BACKEND_REF: ${{ needs.candidate-images.outputs.backend_image }}
+          FRONTEND_REF: ${{ needs.candidate-images.outputs.frontend_image }}
+        run: |
+          set -euo pipefail
+          [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$REQUESTED_SHA" = "$BUILT_SHA"
+          [[ "$LOCK_SHA" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$BACKEND_REF" =~ ^ghcr\.io/manavgup/rag_modulo/backend@sha256:[0-9a-f]{64}$ ]]
+          [[ "$FRONTEND_REF" =~ ^ghcr\.io/manavgup/rag_modulo/frontend@sha256:[0-9a-f]{64}$ ]]
+          {
+            echo "CANDIDATE_SHA=$BUILT_SHA"
+            echo "CANDIDATE_LOCK_SHA=$LOCK_SHA"
+            echo "BACKEND_IMAGE=$BACKEND_REF"
+            echo "FRONTEND_IMAGE=$FRONTEND_REF"
+            echo "MAX_ACCEPTANCE_MINUTES=120"
+          } >> "$GITHUB_ENV"
 
       - name: Configure AWS credentials via OIDC
         uses: aws-actions/configure-aws-credentials@v4
@@ -93,11 +215,16 @@ jobs:
         run: |
           RUNNER_IP=$(curl -fsS --retry 3 https://checkip.amazonaws.com | tr -d '[:space:]')
           [[ "$RUNNER_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          bash ../../scripts/provision.sh aws \
+          provision=(bash ../../scripts/provision.sh aws)
+          if [ -n "${CANDIDATE_SHA:-}" ]; then
+            provision=(timeout --kill-after=2m 20m "${provision[@]}")
+          fi
+          "${provision[@]}" \
             -var="runner_cidr=${RUNNER_IP}/32" \
             -var="run_id=${{ steps.runid.outputs.run_id }}" \
             -var="github_sha=${{ github.sha }}" \
-            -var="ttl_hours=5" \
+            -var="ttl_hours=${AWS_TTL_HOURS}" \
+            -var="shutdown_minutes=${AWS_SHUTDOWN_MINUTES}" \
             -var="disk_size_gb=80"
 
           echo "instance_id=$(terraform output -raw instance_id)" >> $GITHUB_OUTPUT
@@ -171,7 +298,8 @@ jobs:
             if terraform destroy -auto-approve \
               -var="run_id=${{ steps.runid.outputs.run_id }}" \
               -var="github_sha=${{ github.sha }}" \
-              -var="ttl_hours=5" \
+              -var="ttl_hours=${AWS_TTL_HOURS}" \
+            -var="shutdown_minutes=${AWS_SHUTDOWN_MINUTES}" \
               -var="disk_size_gb=80"; then
               exit 0
             fi
@@ -272,7 +400,7 @@ jobs:
 
   azure-e2e:
     name: Azure E2E
-    if: ${{ !inputs.skip_azure }}
+    if: ${{ !inputs.skip_azure && inputs.candidate_sha == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     environment: rag-cloud-e2e
@@ -578,7 +706,7 @@ jobs:
 
   evidence-locker:
     name: Generate Evidence Locker
-    needs: [aws-e2e, azure-e2e]
+    needs: [candidate-images, aws-e2e, azure-e2e]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -625,12 +753,34 @@ jobs:
           retention-days: 90
 
       - name: Fail if acceptance did not fully pass
+        env:
+          REQUESTED_CANDIDATE: ${{ inputs.candidate_sha }}
+          BUILT_CANDIDATE: ${{ needs.candidate-images.outputs.sha }}
+          CANDIDATE_BACKEND: ${{ needs.candidate-images.outputs.backend_image }}
+          CANDIDATE_FRONTEND: ${{ needs.candidate-images.outputs.frontend_image }}
         run: |
           AWS_STATUS="${{ needs.aws-e2e.outputs.status || 'skipped' }}"
           AZURE_STATUS="${{ needs.azure-e2e.outputs.status || 'skipped' }}"
           echo "AWS=${AWS_STATUS} Azure=${AZURE_STATUS}"
           FAILED=0
-          for CLOUD in aws azure; do
+          CLOUDS=(aws azure)
+          MIN_SCREENSHOTS=32
+          if [ -n "$REQUESTED_CANDIDATE" ]; then
+            CLOUDS=(aws)
+            MIN_SCREENSHOTS=16
+            test "$REQUESTED_CANDIDATE" = "$BUILT_CANDIDATE" || FAILED=1
+            test "$AZURE_STATUS" = skipped || FAILED=1
+            jq -e --arg sha "$BUILT_CANDIDATE" --arg b "$CANDIDATE_BACKEND" --arg f "$CANDIDATE_FRONTEND" '
+              .acceptance_details.deployment.candidate.sha == $sha
+              and .acceptance_details.deployment.candidate.backend_image == $b
+              and .acceptance_details.deployment.candidate.frontend_image == $f
+              and .acceptance_details.deployment.candidate.running_image_ids_verified == true
+              and .acceptance_details.deployment.candidate.authentication_bypassed == true
+            ' evidence/aws/evidence.json > /dev/null 2>&1 || FAILED=1
+          else
+            test "$AZURE_STATUS" = success || FAILED=1
+          fi
+          for CLOUD in "${CLOUDS[@]}"; do
             FILE="evidence/${CLOUD}/evidence.json"
             jq -c '{acceptance: .acceptance.overall_status, storage: .acceptance_details.storage_verification.status,
                     teardown: .teardown.status, cost: .cost.estimated_usd, reason: .acceptance_details.failure_reason}' "$FILE" 2>/dev/null \
@@ -664,9 +814,9 @@ jobs:
           test -s evidence/evidence-locker.html || FAILED=1
           grep -q "actions/runs/${{ github.run_id }}" evidence/evidence-locker.html || FAILED=1
           grep -q "commit/${{ github.sha }}" evidence/evidence-locker.html || FAILED=1
-          test "$(grep -o 'data:image/jpeg;base64,' evidence/evidence-locker.html | wc -l)" -ge 32 || FAILED=1
-          if [ "$AWS_STATUS" != "success" ] || [ "$AZURE_STATUS" != "success" ] || [ "$FAILED" != "0" ]; then
-            echo "Cloud E2E acceptance did not fully pass on both providers"
+          test "$(grep -o 'data:image/jpeg;base64,' evidence/evidence-locker.html | wc -l)" -ge "$MIN_SCREENSHOTS" || FAILED=1
+          if [ "$AWS_STATUS" != "success" ] || [ "$FAILED" != "0" ]; then
+            echo "Cloud E2E acceptance did not fully pass for requested providers"
             exit 1
           fi
 

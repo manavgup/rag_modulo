@@ -22,6 +22,8 @@ PLAYWRIGHT_DIR="${PLAYWRIGHT_DIR:-/tmp/cloud-e2e-playwright}"
 
 BACKEND_IMAGE="${BACKEND_IMAGE:-ghcr.io/manavgup/rag_modulo/backend:latest}"
 FRONTEND_IMAGE="${FRONTEND_IMAGE:-ghcr.io/manavgup/rag_modulo/frontend:latest}"
+CANDIDATE_SHA="${CANDIDATE_SHA:-}"
+CANDIDATE_LOCK_SHA="${CANDIDATE_LOCK_SHA:-}"
 GENERATION_MODEL="Qwen/Qwen3-1.7B"
 EMBEDDING_MODEL="Qwen/Qwen3-Embedding-0.6B"
 EMBEDDING_DIM=1024
@@ -131,6 +133,17 @@ log "Starting ${CLOUD_PROVIDER} acceptance for run ${RUN_ID} on ${VM_IP:-<unset>
 jq -e '[.documents[] | "\(.company):\(.year)"] | sort == ["IBM:2024","IBM:2025","RBC:2024","RBC:2025"]' \
     "${MANIFEST_FILE}" > /dev/null || fail "Manifest must list IBM and RBC 2024 and 2025 reports"
 
+if [ -n "$CANDIDATE_SHA" ]; then
+    [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "Invalid candidate SHA"
+    [[ "$CANDIDATE_LOCK_SHA" =~ ^[0-9a-f]{64}$ ]] || fail "Invalid candidate lock hash"
+    [[ "$BACKEND_IMAGE" =~ ^ghcr\.io/manavgup/rag_modulo/backend@sha256:[0-9a-f]{64}$ ]] \
+        || fail "Candidate backend image must be digest pinned"
+    [[ "$FRONTEND_IMAGE" =~ ^ghcr\.io/manavgup/rag_modulo/frontend@sha256:[0-9a-f]{64}$ ]] \
+        || fail "Candidate frontend image must be digest pinned"
+    update_results --arg sha "$CANDIDATE_SHA" --arg lock "$CANDIDATE_LOCK_SHA" \
+        --arg backend "$BACKEND_IMAGE" --arg frontend "$FRONTEND_IMAGE" \
+        '.metadata.candidate = {sha:$sha,lock_sha256:$lock,backend_image:$backend,frontend_image:$frontend,authentication_bypassed:true}'
+fi
 log "Using local generation model ${GENERATION_MODEL} and embedding model ${EMBEDDING_MODEL} (${EMBEDDING_DIM} dims)"
 step_done "preflight"
 
@@ -217,18 +230,31 @@ if [[ "${DOCLING_NUM_THREADS}" -lt 1 ]]; then
 fi
 log "Docling file concurrency=${INGESTION_FILE_CONCURRENCY}, threads per converter=${DOCLING_NUM_THREADS}"
 mkdir -p "${WORK_DIR}/stack"
-cp "${CLOUD_E2E_DIR}/docker-compose.yml" "${WORK_DIR}/stack/docker-compose.yml"
 cp "${SCRIPT_DIR}/fetch-models.sh" "${SCRIPT_DIR}/verify-storage.py" "${WORK_DIR}/stack/"
 chmod 644 "${WORK_DIR}/stack/verify-storage.py"
-mkdir -p "${WORK_DIR}/stack/backend"
-(cd "${REPO_ROOT}/backend" && tar --exclude='__pycache__' -cf - main.py healthcheck.py rag_solution auth core cli vectordbs) \
-    | tar -C "${WORK_DIR}/stack/backend" -xf -
-# Long-running RAG answers need more than nginx's default 60s proxy timeout.
-# Inject 300s only into location /api/ — never touch location /ws (86400s).
-bash "${SCRIPT_DIR}/prepare-nginx-conf.sh" \
-    "${REPO_ROOT}/frontend/default.conf" \
-    "${WORK_DIR}/stack/nginx.conf" \
-    || fail "Could not prepare nginx config"
+if [ -n "$CANDIDATE_SHA" ]; then
+    # Only the reviewed harness supplies deployment scripts and Compose input.
+    # Candidate application images are used as built, without source overlays
+    # or nginx config mounts. Model servers get their own support image.
+    python3 "${SCRIPT_DIR}/candidate-compose.py" \
+        "${CLOUD_E2E_DIR}/docker-compose.yml" "${WORK_DIR}/stack/docker-compose.yml" \
+        || fail "Could not prepare exact-source Compose configuration"
+    cat > "${WORK_DIR}/stack/Dockerfile.models" <<'MODELS'
+FROM python:3.12-slim-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 libcurl4 && rm -rf /var/lib/apt/lists/*
+MODELS
+else
+    cp "${CLOUD_E2E_DIR}/docker-compose.yml" "${WORK_DIR}/stack/docker-compose.yml"
+    mkdir -p "${WORK_DIR}/stack/backend"
+    (cd "${REPO_ROOT}/backend" && tar --exclude='__pycache__' -cf - main.py healthcheck.py rag_solution auth core cli vectordbs) \
+        | tar -C "${WORK_DIR}/stack/backend" -xf -
+    # Long-running RAG answers need more than nginx's default 60s proxy timeout.
+    # Inject 300s only into location /api/ — never touch location /ws (86400s).
+    bash "${SCRIPT_DIR}/prepare-nginx-conf.sh" \
+        "${REPO_ROOT}/frontend/default.conf" \
+        "${WORK_DIR}/stack/nginx.conf" \
+        || fail "Could not prepare nginx config"
+fi
 
 (
     umask 077
@@ -250,8 +276,15 @@ DEPLOYED=1
 # Fetch the local models while the container images download.
 remote 'cd ~/rag-e2e && bash fetch-models.sh models' > "${WORK_DIR}/models.log" 2>&1 &
 MODELS_PID=$!
-retry 3 remote "sudo docker pull --quiet '${BACKEND_IMAGE}' && cd ~/rag-e2e && sudo docker compose pull --quiet --ignore-buildable" \
-    || fail "Docker image pull failed"
+if [ -n "$CANDIDATE_SHA" ]; then
+    retry 3 remote "sudo docker pull --quiet '${BACKEND_IMAGE}' && cd ~/rag-e2e && sudo docker compose pull --quiet postgres minio milvus-etcd milvus frontend" \
+        || fail "Candidate image pull failed"
+    retry 3 remote 'cd ~/rag-e2e && sudo docker build -f Dockerfile.models -t rag-modulo-cloud-e2e-models:local .' \
+        || fail "Model runtime image build failed"
+else
+    retry 3 remote "sudo docker pull --quiet '${BACKEND_IMAGE}' && cd ~/rag-e2e && sudo docker compose pull --quiet --ignore-buildable" \
+        || fail "Docker image pull failed"
+fi
 models_code=0
 wait "${MODELS_PID}" || models_code=$?
 MODELS_PID=""
@@ -259,9 +292,13 @@ cat "${WORK_DIR}/models.log"
 [ "${models_code}" -eq 0 ] || fail "Local model download failed"
 step_done "image-and-model-download"
 image_lock="$(remote "sudo docker run --rm --entrypoint sha256sum '${BACKEND_IMAGE}' /app/poetry.lock" | cut -d' ' -f1)"
-[ "${image_lock}" = "$(sha256sum "${REPO_ROOT}/poetry.lock" | cut -d' ' -f1)" ] \
-    || fail "${BACKEND_IMAGE} was built from a different poetry.lock than this commit"
-retry 3 remote 'cd ~/rag-e2e && sudo docker compose build --quiet backend' || fail "Backend image build failed"
+if [ -n "$CANDIDATE_SHA" ]; then
+    [ "$image_lock" = "$CANDIDATE_LOCK_SHA" ] || fail "Candidate backend lock hash mismatch"
+else
+    [ "${image_lock}" = "$(sha256sum "${REPO_ROOT}/poetry.lock" | cut -d' ' -f1)" ] \
+        || fail "${BACKEND_IMAGE} was built from a different poetry.lock than this commit"
+    retry 3 remote 'cd ~/rag-e2e && sudo docker compose build --quiet backend' || fail "Backend image build failed"
+fi
 # Cache the Docling and reranker models before the backend starts serving.
 retry 3 remote 'cd ~/rag-e2e && sudo docker compose run --rm --no-deps -T backend python -c "
 from core.config import get_settings
@@ -273,7 +310,22 @@ DoclingProcessor(s).converter.initialize_pipeline(InputFormat.PDF)
 CrossEncoder(s.cross_encoder_model)
 print(\"Docling and reranker models ready\")
 "' || fail "Could not prepare Docling and reranker models"
-retry 3 remote 'cd ~/rag-e2e && sudo docker compose up -d' || fail "docker compose up failed"
+if [ -n "$CANDIDATE_SHA" ]; then
+    retry 3 remote 'cd ~/rag-e2e && sudo docker compose up -d --no-build' || fail "Candidate docker compose up failed"
+    for component in backend frontend; do
+        if [ "$component" = backend ]; then ref="$BACKEND_IMAGE"; else ref="$FRONTEND_IMAGE"; fi
+        cid="$(remote "cd ~/rag-e2e && sudo docker compose ps -q $component")"
+        [ -n "$cid" ] || fail "Missing candidate $component container"
+        expected_id="$(remote "sudo docker image inspect --format '{{.Id}}' '$ref'")"
+        running_id="$(remote "sudo docker inspect --format '{{.Image}}' '$cid'")"
+        revision="$(remote "sudo docker image inspect --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}' '$ref'")"
+        [ "$expected_id" = "$running_id" ] && [ "$revision" = "$CANDIDATE_SHA" ] \
+            || fail "Candidate $component image/container identity mismatch"
+        log "Verified candidate $component source $revision and running image $running_id"
+    done
+else
+    retry 3 remote 'cd ~/rag-e2e && sudo docker compose up -d' || fail "docker compose up failed"
+fi
 step_done "deploy"
 
 # -----------------------------------------------------------------------------
@@ -325,6 +377,9 @@ update_results --slurpfile health "${WORK_DIR}/health.json" --argjson services "
     '.deployment = {status: "PASSED", backend_health: $health[0], frontend_status: 200, services: $services,
                     image_digests: $digests, generation_model: $llm, embedding_model: $emb, embedding_dim: $dim,
                     model_runtime: "llama.cpp b13735 (local CPU)", vcpus: $threads}'
+if [ -n "$CANDIDATE_SHA" ]; then
+    update_results '.deployment.candidate = (.metadata.candidate + {running_image_ids_verified:true})'
+fi
 step_done "health"
 
 # -----------------------------------------------------------------------------

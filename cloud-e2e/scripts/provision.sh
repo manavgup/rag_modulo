@@ -8,7 +8,9 @@ CLOUD="${1:?usage: provision.sh aws|azure [terraform vars...]}"
 shift
 BUDGET_USD="${BUDGET_USD:-5}"
 OVERHEAD_USD=0.05
-MAX_ACCEPTANCE_MINUTES=240
+MAX_ACCEPTANCE_MINUTES="${MAX_ACCEPTANCE_MINUTES:-240}"
+[[ "$MAX_ACCEPTANCE_MINUTES" =~ ^[0-9]+$ ]] && [ "$MAX_ACCEPTANCE_MINUTES" -ge 1 ] && [ "$MAX_ACCEPTANCE_MINUTES" -le 240 ] \
+    || { echo "Invalid acceptance timeout cap" >&2; exit 1; }
 
 # size:vcpus:hourly compute USD (Linux on-demand, Canada Central)
 case "${CLOUD}" in

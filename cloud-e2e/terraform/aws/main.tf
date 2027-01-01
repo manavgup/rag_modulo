@@ -144,6 +144,7 @@ resource "aws_instance" "e2e" {
   key_name                    = aws_key_pair.e2e.key_name
   monitoring                  = false
   ebs_optimized               = true
+  instance_initiated_shutdown_behavior = var.shutdown_minutes > 0 ? "terminate" : "stop"
 
   metadata_options {
     http_endpoint               = "enabled"
@@ -163,6 +164,7 @@ resource "aws_instance" "e2e" {
   user_data = base64encode(templatefile("${path.module}/cloud-init.yaml", {
     run_id     = var.run_id
     github_sha = var.github_sha
+    shutdown_minutes = var.shutdown_minutes
   }))
 
   tags        = merge(local.common_tags, { Name = local.prefix })

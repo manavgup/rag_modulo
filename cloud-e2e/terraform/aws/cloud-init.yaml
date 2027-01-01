@@ -2,6 +2,12 @@
 package_update: false
 package_upgrade: false
 
+%{ if shutdown_minutes > 0 ~}
+# Independent run-scoped failsafe, scheduled before package setup. EC2 treats
+# this shutdown as termination for the exact-source pilot.
+bootcmd:
+  - [shutdown, -h, "+${shutdown_minutes}"]
+%{ endif ~}
 runcmd:
   - |
     set -e
