@@ -299,7 +299,7 @@ jobs:
               -var="run_id=${{ steps.runid.outputs.run_id }}" \
               -var="github_sha=${{ github.sha }}" \
               -var="ttl_hours=${AWS_TTL_HOURS}" \
-            -var="shutdown_minutes=${AWS_SHUTDOWN_MINUTES}" \
+              -var="shutdown_minutes=${AWS_SHUTDOWN_MINUTES}" \
               -var="disk_size_gb=80"; then
               exit 0
             fi

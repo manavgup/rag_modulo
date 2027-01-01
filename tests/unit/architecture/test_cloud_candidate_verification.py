@@ -43,7 +43,9 @@ def test_candidate_compose_refuses_unexpected_trusted_shape():
     for changed in (
         source.replace("  backend:\n", "  app:\n"),
         source.replace("    build:\n", "    build_changed:\n"),
-        source.replace("./nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./other.conf:/etc/nginx/conf.d/default.conf:ro"),
+        source.replace(
+            "./nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./other.conf:/etc/nginx/conf.d/default.conf:ro"
+        ),
     ):
         with pytest.raises(ValueError):
             _helper().candidate_compose(changed)
