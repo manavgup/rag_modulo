@@ -99,6 +99,26 @@ jobs:
       - name: 📥 Install dependencies
         run: poetry install --with dev,test
 
+      - name: Verify PostgreSQL fresh and repeated schema bootstrap
+        shell: bash
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 24)"
+          container="$(docker run --rm -d -e POSTGRES_DB=bootstrap_test \
+            -e POSTGRES_USER=bootstrap_test -e POSTGRES_PASSWORD="$password" \
+            -p 127.0.0.1::5432 postgres:13)"
+          trap 'docker stop "$container" >/dev/null' EXIT
+          for attempt in $(seq 1 30); do
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U bootstrap_test -d bootstrap_test; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec "$container" pg_isready -h 127.0.0.1 -U bootstrap_test -d bootstrap_test
+          port="$(docker port "$container" 5432/tcp | cut -d: -f2)"
+          BOOTSTRAP_TEST_PASSWORD="$password" BOOTSTRAP_TEST_PORT="$port" \
+            PYTHONPATH=backend poetry run python scripts/verify_postgresql_bootstrap.py
+
       # Collect every tests/ module, including unmarked integration files.
       # 05-ci.yml uses the same collection surface; Unit Tests is a required PR check.
       - name: Collect tests/ for import errors

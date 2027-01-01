@@ -87,11 +87,9 @@ class RuntimeConfig(Base):  # pylint: disable=too-few-public-methods
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=IdentityService.generate_id)
 
     # ⚙️ Configuration Attributes
-    scope: Mapped[ConfigScope] = mapped_column(
-        Enum(ConfigScope, name="configscope", create_type=False), nullable=False, index=True
-    )
+    scope: Mapped[ConfigScope] = mapped_column(Enum(ConfigScope, name="configscope"), nullable=False, index=True)
     category: Mapped[ConfigCategory] = mapped_column(
-        Enum(ConfigCategory, name="configcategory", create_type=False), nullable=False, index=True
+        Enum(ConfigCategory, name="configcategory"), nullable=False, index=True
     )
     config_key: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
 
