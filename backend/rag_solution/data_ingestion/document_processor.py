@@ -51,11 +51,10 @@ class DocumentProcessor:
         legacy_pdf = PdfProcessor(self.manager, settings)
         legacy_docx = WordProcessor(settings)
 
-        # Initialize Docling processor
-        docling_processor = DoclingProcessor(settings)
-
         # Configure processors based on feature flag
         if settings.enable_docling:
+            # Initialize model-dependent assets only when Docling is enabled.
+            docling_processor = DoclingProcessor(settings)
             # Use Docling for all supported formats
             self.processors: dict[str, BaseProcessor] = {
                 ".pdf": docling_processor,
