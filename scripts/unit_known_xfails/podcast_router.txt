@@ -1,0 +1,2 @@
+# Strict expected failures for the podcast router coverage PR.
+tests.unit.router.test_podcast_router_contract::test_missing_transcript_is_404 #1131
