@@ -1,0 +1,6 @@
+tests.unit.cli.test_cli_collection_commands::test_collections_show_prints_collection #1071
+tests.unit.cli.test_cli_collection_commands::test_collections_update_succeeds #1071
+tests.unit.cli.test_cli_collection_commands::test_collections_delete_succeeds #1071
+tests.unit.cli.test_cli_collection_commands::test_collections_share_succeeds #1071
+tests.unit.cli.test_cli_collection_commands::test_collections_list_requires_login_exit_2 #1077
+tests.unit.cli.test_cli_collection_commands::test_collections_list_backend_down_exit_3 #1077
