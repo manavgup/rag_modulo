@@ -1,0 +1,2 @@
+# Strict expected failures for the user identity coverage PR.
+tests.unit.services.test_user_identity_sqlite::test_duplicate_ibm_id_raises_already_exists #1081
